@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cplan</title>
+<style>
+:root { --paper: #efe6d2; --card: #fbf7ee; --ink: #2b2418; --muted: #5e5340; --accent: #a4441f; --rule: #b9ab8d; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.5 "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace; min-height: 100vh; display: flex; flex-direction: column; }
+button, input, select { font: inherit; color: inherit; }
+header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; padding: 16px 32px; border-bottom: 2px solid var(--ink); }
+.logo { font-weight: 700; font-size: 22px; }
+.tag { color: var(--muted); font-size: 14px; margin-left: 12px; }
+nav { display: flex; flex-wrap: wrap; gap: 4px; }
+nav button, .tabs button { background: none; border: 0; padding: 10px 12px; cursor: pointer; color: var(--muted); font-size: 14px; }
+nav button[aria-current], .tabs button[aria-selected="true"] { background: var(--ink); color: var(--card); font-weight: 700; }
+nav button.bad { color: var(--accent); }
+main { flex: 1; width: 100%; max-width: 1280px; margin: 0 auto; padding: 32px; display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start; }
+#step { flex: 1 1 440px; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
+h1 { margin: 0 0 6px; font-size: 24px; }
+.lead { margin: 0; color: var(--muted); }
+label.f { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+input[type=text], select { font-size: 15px; color: var(--ink); background: var(--card); border: 2px solid var(--ink); border-radius: 0; padding: 9px 10px; min-height: 44px; width: 100%; }
+input[type=text]:focus, select:focus, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--ink); }
+.check { display: flex; align-items: center; gap: 10px; color: var(--ink); font-size: 15px; min-height: 44px; }
+.hint { font-size: 13px; color: var(--muted); }
+.err { font-size: 13px; color: var(--accent); font-weight: 500; min-height: 0; }
+.err:empty { display: none; }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.box { border: 2px solid var(--ink); background: var(--card); overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th { text-align: left; font-weight: 400; font-size: 13px; color: var(--muted); padding: 10px 14px; border-bottom: 2px solid var(--ink); white-space: nowrap; }
+td { padding: 10px 14px; border-bottom: 1px dashed var(--rule); vertical-align: middle; }
+tr:last-child td { border-bottom: 0; }
+td input[type=text] { min-height: 40px; padding: 6px 8px; background: var(--paper); }
+.why { margin: 0; padding: 12px 16px; border: 2px dashed var(--rule); color: var(--muted); font-size: 14px; }
+.actions { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.btn { padding: 11px 20px; min-height: 44px; background: transparent; border: 2px solid var(--ink); border-radius: 0; cursor: pointer; }
+.btn.go { background: var(--accent); color: var(--card); font-weight: 700; box-shadow: 4px 4px 0 var(--ink); }
+.btn.go:active { box-shadow: none; transform: translate(4px, 4px); }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+#live { flex: 1 1 480px; min-width: 0; background: var(--card); border: 2px solid var(--ink); box-shadow: 6px 6px 0 var(--ink); display: flex; flex-direction: column; }
+.tabs { display: flex; flex-wrap: wrap; border-bottom: 2px solid var(--ink); }
+#out { margin: 0; padding: 20px; font: inherit; font-size: 13px; line-height: 1.75; overflow: auto; max-height: 70vh; white-space: pre; }
+.dim { color: var(--muted); }
+.acc { color: var(--accent); }
+.status { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 20px; border-top: 2px solid var(--ink); font-size: 14px; }
+footer { padding: 12px 32px; border-top: 2px solid var(--ink); font-size: 13px; color: var(--muted); }
+ul.checks { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+#msg { font-weight: 700; }
+#msg.bad { color: var(--accent); }
+@media (max-width: 640px) { header, main { padding: 16px; } .grid2 { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <div><span class="logo">cplan</span><span class="tag">plan a kubernetes platform</span></div>
+  <nav id="nav" aria-label="Steps"></nav>
+</header>
+<main>
+  <section id="step" aria-live="off"></section>
+  <section id="live" aria-label="Live plan">
+    <div class="tabs" role="tablist" id="tabs"></div>
+    <pre id="out" role="tabpanel"></pre>
+    <div class="status"><span id="status">loading…</span><span id="files" class="dim"></span></div>
+  </section>
+</main>
+<footer id="foot"></footer>
+
+<script>
+const STEPS = ['project', 'environments', 'capacity', 'network', 'review'];
+const TABS = [['address', 'address plan'], ['plan', 'plan'], ['steps', 'STEPS.md'], ['files', 'files']];
+const STEP_OF = f => f.startsWith('pods.') ? 2 : f === 'network' ? 3 : 0;
+let S = {}, V = null, step = 0, tab = 'address', seq = 0, timer = 0;
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const envs = () => V ? V.envNames : [];
+const on = (list, v) => (S[list] || []).includes(v) ? 'checked' : '';
+const opts = (list, cur) => list.map(o => `<option value="${esc(o.Value)}" ${o.Value ? '' : 'disabled'} ${o.Value === cur ? 'selected' : ''}>${esc(o.Label)}</option>`).join('');
+const err = k => `<span class="err" data-err="${esc(k)}"></span>`;
+
+async function post(url, body) {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error((await r.text()).trim());
+  return r.json();
+}
+
+async function refresh() {
+  const mine = ++seq, before = envs().join();
+  let v;
+  try { v = await post('/api/plan', S); } catch (e) { $('#status').textContent = 'error: ' + e.message; return; }
+  if (mine !== seq) return; // a newer edit is on its way
+  V = v; S = v.state;
+  if (before !== envs().join() && step !== 0) renderStep();
+  update();
+}
+
+function schedule() { clearTimeout(timer); timer = setTimeout(refresh, 120); }
+
+function go(i) { step = i; renderStep(); update(); $('#step h1').focus(); }
+
+function renderStep() {
+  const e = envs(), id = STEPS[step];
+  const body = {
+    project: () => `
+      <div class="grid2">
+        <label class="f">cloud<select data-k="provider">${opts(V.providers, S.provider)}</select></label>
+        <label class="f">name prefix<input type="text" data-k="prefix" value="${esc(S.prefix)}" autocomplete="off">${err('prefix')}<span class="hint" id="names"></span></label>
+      </div>
+      <label class="f">environments, least important first<input type="text" data-k="envs" value="${esc(S.envs)}" autocomplete="off">${err('envs')}</label>
+      <label class="f">region<input type="text" data-k="region" value="${esc(S.region)}" autocomplete="off">${err('region')}</label>
+      <label class="f">postgres<select data-k="database">${opts([
+        { Value: 'managed', Label: V.managedDB + ' · managed failover' },
+        { Value: 'cnpg', Label: 'CloudNativePG · in-cluster, cheaper' },
+        { Value: 'none', Label: 'none' }], S.database)}</select></label>
+      <label class="check"><input type="checkbox" data-k="ingress" ${S.ingress ? 'checked' : ''}> public HTTPS (static IP, managed cert, Gateway)</label>
+      <label class="f">domain<input type="text" data-k="domain" value="${esc(S.domain)}" autocomplete="off" ${S.ingress ? '' : 'disabled'}>${err('domain')}</label>`,
+    environments: () => `
+      <div class="box"><table>
+        <thead><tr><th scope="col">env</th><th scope="col">HA · 3 zones</th><th scope="col">Spot · cheap, can vanish</th></tr></thead>
+        <tbody>${e.map(n => `<tr><td><strong>${esc(n)}</strong></td>
+          <td><label class="check"><input type="checkbox" data-list="ha" value="${esc(n)}" ${on('ha', n)}><span class="dim">HA</span></label></td>
+          <td><label class="check"><input type="checkbox" data-list="spot" value="${esc(n)}" ${on('spot', n)}><span class="dim">Spot</span></label></td></tr>`).join('')}</tbody>
+      </table></div>
+      <div class="grid2">
+        <label class="f">typical pod<select data-k="podSize">${opts([
+          { Value: 'small', Label: 'small · 250m, 512Mi' }, { Value: 'medium', Label: 'medium · 500m, 1Gi' }, { Value: 'large', Label: 'large · 1 CPU, 2Gi' }], S.podSize)}</select></label>
+        <label class="f">machines<select data-k="machines">${opts(V.families, S.machines)}</select></label>
+      </div>
+      <p class="why">why: HA survives a zone outage and keeps the API up during upgrades, at 2-3x the cost. Most teams: HA for stg and prod, Spot for dev.</p>`,
+    capacity: () => `
+      <div class="box"><table>
+        <thead><tr><th scope="col">env</th><th scope="col">peak pods</th><th scope="col">nodes</th></tr></thead>
+        <tbody>${e.map(n => `<tr><td><strong>${esc(n)}</strong></td>
+          <td style="width:110px"><input type="text" inputmode="numeric" aria-label="peak pods for ${esc(n)}" data-k="pods" data-env="${esc(n)}" value="${esc(S.pods[n])}"></td>
+          <td><span data-cap="${esc(n)}"></span>${err('pods.' + n)}</td></tr>`).join('')}</tbody>
+      </table></div>
+      <p class="why">why: every replica at the busiest moment, HPA max included. Each pool stays at 6 nodes or fewer, then we pick a bigger machine.</p>`,
+    network: () => `
+      <fieldset class="box" style="padding: 12px 16px; margin: 0">
+        <legend class="hint" style="padding: 0 6px">keep clear</legend>
+        ${V.avoidOptions.map(r => `<label class="check"><input type="checkbox" data-list="avoid" value="${esc(r.CIDR)}" ${on('avoid', r.CIDR)}>${esc(r.CIDR.padEnd(15))} <span class="dim">${esc(r.Why)}</span></label>`).join('')}
+      </fieldset>
+      <label class="f">other ranges in use (on-prem, VPN, partners), comma-separated<input type="text" data-k="other" value="${esc(S.other)}" placeholder="e.g. 10.20.0.0/16" autocomplete="off"></label>
+      <div class="box"><table>
+        <thead><tr><th scope="col">env</th><th scope="col">/16 block · empty takes the suggestion</th></tr></thead>
+        <tbody>${e.map(n => `<tr><td><strong>${esc(n)}</strong></td>
+          <td><input type="text" aria-label="block for ${esc(n)}" data-k="blocks" data-env="${esc(n)}" data-block="${esc(n)}" value="${esc(S.blocks[n])}" autocomplete="off"></td></tr>`).join('')}</tbody>
+      </table></div>
+      ${err('network')}`,
+    review: () => `
+      <ul class="checks" id="checks"></ul>
+      <p class="hint" id="note"></p>`,
+  }[id]();
+
+  const n = String(step + 1).padStart(2, '0');
+  const next = step < STEPS.length - 1
+    ? `<button type="button" class="btn go" data-go="${step + 1}">next: ${STEPS[step + 1]} &gt;</button>`
+    : `<button type="button" class="btn go" id="write">write files</button>`;
+  $('#step').innerHTML = `
+    <div><h1 tabindex="-1">${n} / ${id}</h1></div>
+    ${body}
+    <p id="msg" role="status"></p>
+    <div class="actions">
+      ${step ? `<button type="button" class="btn" data-go="${step - 1}">&lt; back</button>` : '<span></span>'}
+      ${next}
+    </div>`;
+}
+
+function update() {
+  const errs = V.errors || {}, bad = new Set(Object.keys(errs).map(STEP_OF));
+  $('#nav').innerHTML = STEPS.map((s, i) =>
+    `<button type="button" data-go="${i}" class="${bad.has(i) ? 'bad' : ''}" ${i === step ? 'aria-current="step"' : ''}>[${bad.has(i) ? '!' : i < step ? 'x' : i === step ? '&gt;' : ' '}] ${s}</button>`).join('');
+  document.querySelectorAll('[data-err]').forEach(el => el.textContent = errs[el.dataset.err] || '');
+  document.querySelectorAll('[data-cap]').forEach(el => {
+    const p = V.pools[el.dataset.cap], peak = +S.pods[el.dataset.cap];
+    if (!p) { el.textContent = ''; return; }
+    const most = p.Max * p.PodsPerNode, fill = Math.min(8, Math.floor(8 * peak / Math.max(most, 1)));
+    el.innerHTML = `<span class="acc">${'█'.repeat(fill)}${'░'.repeat(8 - fill)}</span> ${p.Min}–${p.Max} × ${esc(p.MachineType)}${(S.spot || []).includes(el.dataset.cap) ? ' spot' : ''} <span class="dim">· ${peak} of ${most}</span>`;
+  });
+  document.querySelectorAll('[data-block]').forEach(el => el.placeholder = V.suggested[el.dataset.block] || '');
+  const names = $('#names');
+  if (names) names.textContent = `→ projects ${envs().map(n => S.prefix + '-' + n).join(' · ')} · state ${S.prefix}-tfstate`;
+  const checks = $('#checks');
+  if (checks) {
+    checks.innerHTML = V.buildError
+      ? `<li class="acc">✗ ${esc(V.buildError)}</li>`
+      : (V.checks || []).map(c => `<li><span class="acc">!</span> ${esc(c)}</li>`).join('') +
+        `<li>✓ every env fits its peak with 25% spare · no block overlaps a kept-clear range</li>`;
+    $('#note').textContent = V.note;
+    $('#write').disabled = !!V.buildError;
+  }
+
+  $('#tabs').innerHTML = TABS.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === tab}">${l}${k === 'files' && V.files ? ` (${V.files.length})` : ''}</button>`).join('');
+  $('#out').innerHTML = { address: addressText, plan: planText, steps: () => esc(V.steps || V.buildError), files: () => esc((V.files || []).join('\n') || V.buildError) }[tab]();
+  $('#status').innerHTML = V.buildError ? `status: <strong class="acc">fix ${bad.size} step${bad.size === 1 ? '' : 's'}</strong>` : 'status: <strong>ok</strong>';
+  $('#files').textContent = V.files ? `${V.files.length} files` : '';
+  $('#foot').textContent = [S.provider, S.prefix, S.region, envs().join(' ')].join(' · ');
+}
+
+function addressText() {
+  const a = V.address;
+  if (!a) return `<span class="acc">${esc(V.errors.network || V.buildError || 'no address plan')}</span>`;
+  const row = (cidr, what) => esc(cidr.padEnd(17)) + what;
+  return a.Rows.map(r =>
+    r.Kind === 'hub' ? row(r.CIDR, 'hub: ' + esc(r.Why)) :
+    r.Kind === 'env' ? row(r.CIDR, `${esc(r.Env.padEnd(6))}<span class="dim">(${r.Pinned ? '</span><span class="acc">pinned</span><span class="dim">, ' : ''}${esc(r.Spare)} kept for a 2nd region)</span>`) :
+    row(r.CIDR, `<span class="acc">kept clear:</span> ${esc(r.Why)}`)
+  ).concat(row('free', `${a.Free} of 256 /16 blocks, first ${esc(a.FirstFree)}`)).join('\n');
+}
+
+function planText() {
+  if (V.buildError) return `<span class="acc">${esc(V.buildError)}</span>`;
+  const all = [V.headers, ...V.rows], w = V.headers.map((_, i) => Math.max(...all.map(r => String(r[i]).length)));
+  const line = r => r.map((c, i) => String(c).padEnd(w[i])).join('  ');
+  return `<span class="dim">${esc(line(V.headers))}</span>\n` + V.rows.map(r => esc(line(r))).join('\n') + `\n\n<span class="dim">${esc(V.note)}</span>`;
+}
+
+document.addEventListener('click', async e => {
+  const t = e.target.closest('button');
+  if (!t) return;
+  if (t.dataset.go) go(+t.dataset.go);
+  if (t.dataset.tab) { tab = t.dataset.tab; update(); }
+  if (t.id === 'write') {
+    const msg = $('#msg');
+    t.disabled = true;
+    try { msg.className = ''; msg.textContent = (await post('/api/write', S)).message; }
+    catch (err) { msg.className = 'bad'; msg.textContent = '✗ ' + err.message; t.disabled = false; }
+  }
+});
+
+$('#step').addEventListener('input', e => {
+  const el = e.target, k = el.dataset.k, list = el.dataset.list;
+  if (k && el.dataset.env) S[k][el.dataset.env] = el.value;
+  else if (k) S[k] = el.type === 'checkbox' ? el.checked : el.value;
+  if (list) {
+    const l = S[list] = (S[list] || []).filter(v => v !== el.value);
+    if (el.checked) l.push(el.value);
+  }
+  if (k === 'ingress') { const d = $('[data-k=domain]'); if (d) d.disabled = !el.checked; }
+  schedule();
+});
+
+post('/api/plan', {}).then(v => { V = v; S = v.state; renderStep(); update(); })
+  .catch(e => { $('#status').textContent = 'error: ' + e.message; });
+</script>
+</body>
+</html>

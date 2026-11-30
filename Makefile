@@ -1,16 +1,20 @@
 .DEFAULT_GOAL := help
 
 OUT ?= infra
+ADDR ?= localhost:8080
 
-.PHONY: help run build test test-short vet fmt clean
+.PHONY: help run web build test test-short vet fmt clean
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 	@echo
-	@echo "  Variables: OUT=$(OUT) (output dir for 'run', must be empty or missing)"
+	@echo "  Variables: OUT=$(OUT) (output dir for 'run', must be empty or missing), ADDR=$(ADDR) (for 'run web')"
 
-run: ## Ask the questions and write the plan to OUT
-	go run ./cmd/cplan -out $(OUT)
+run: ## Ask the questions and write the plan to OUT ('make run web' asks in the browser)
+	go run ./cmd/cplan -out $(OUT) $(if $(filter web,$(MAKECMDGOALS)),-web -addr $(ADDR))
+
+web: # only a flag for 'make run web'
+	@:
 
 build: ## Build bin/cplan
 	go build -o bin/cplan ./cmd/cplan

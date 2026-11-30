@@ -8,6 +8,7 @@ Right now it does Google Cloud (GKE). AWS and Azure show up in the picker as "co
 make                       # list targets
 make run                   # writes to ./infra
 make run OUT=../my-infra   # or anywhere else (must be empty or missing)
+make run web               # same questions in the browser, on http://localhost:8080
 ```
 
 ## What it asks
@@ -40,10 +41,13 @@ k8s/<env>/               Gateway + app wiring (HTTPS), postgres.yaml (CloudNativ
 ```
 plan/          shared by every cloud: answers, checks, address allocation, pod-based node sizing
 gcp/           GCP: address split, machine types, Terraform/manifest templates, STEPS.md
-cmd/cplan/     the TUI; providers.go lists the clouds
+flow/          what every frontend drives: answers as typed, checks, address plan, sizing, writing files; providers.go lists the clouds
+tui/           the terminal frontend
+web/           the browser frontend (-web): one embedded page plus a small JSON API
+cmd/cplan/     wiring only: flags, then tui.Run or web.Serve
 ```
 
-Adding a cloud means writing a package like `gcp/` (a `New(plan.Answers)` and a `Render`) and adding one entry to `cmd/cplan/providers.go`.
+Adding a cloud means writing a package like `gcp/` (a `New(plan.Answers)` and a `Render`) and adding one entry to `flow/providers.go`. Adding a frontend means driving a `flow.State`, the way `tui/` and `web/` do, and one branch in `cmd/cplan/main.go`.
 
 ## Tests
 

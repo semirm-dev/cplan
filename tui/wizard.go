@@ -1,4 +1,4 @@
-package main
+package tui
 
 import (
 	"cmp"
@@ -10,106 +10,18 @@ import (
 
 	"charm.land/huh/v2"
 
+	"cplan/flow"
 	"cplan/plan"
 )
 
-// wizard holds every answer across steps, so any step can be rebuilt and rerun from
-// the review screen with what was answered before.
+// wizard is the TUI over a flow.State: every step binds its fields to the state, so
+// any step can be rebuilt and rerun from the review screen with what was answered.
 type wizard struct {
-	prov   provider
-	a      plan.Answers
-	envs   string
-	ha     []string
-	spot   []string
-	pods   map[string]*string // per env name; pointers so inputs can bind to them
-	blocks map[string]*string // per env name, a pinned /16 or empty for the suggestion
-	avoid  []string
-	other  string
+	*flow.State
 }
 
-func newWizard(prov provider) *wizard {
-	w := &wizard{
-		prov: prov,
-		a: plan.Answers{
-			Prefix:   "acme",
-			Region:   prov.defaultRegion,
-			Database: plan.DatabaseManaged,
-			PodSize:  plan.PodMedium,
-			Machines: prov.families[0].Value,
-			Ingress:  true,
-			Domain:   "example.com",
-		},
-		envs:   "dev,stg,prod",
-		pods:   map[string]*string{},
-		blocks: map[string]*string{},
-		avoid:  defaultAvoid(prov),
-	}
-	w.syncEnvs()
-	return w
-}
-
-// syncEnvs gives new env names their defaults (dev on Spot, the rest HA) and forgets
-// removed ones, keeping what was chosen for the envs that stayed.
-func (w *wizard) syncEnvs() {
-	names := splitList(w.envs)
-	for _, n := range names {
-		if w.pods[n] != nil {
-			continue
-		}
-		p := cmp.Or(defaultPeakPods[n], "50")
-		w.pods[n] = &p
-		w.blocks[n] = new(string)
-		if n == "dev" {
-			w.spot = append(w.spot, n)
-		} else {
-			w.ha = append(w.ha, n)
-		}
-	}
-	for n := range w.pods {
-		if !slices.Contains(names, n) {
-			delete(w.pods, n)
-			delete(w.blocks, n)
-		}
-	}
-	gone := func(e string) bool { return !slices.Contains(names, e) }
-	w.ha, w.spot = slices.DeleteFunc(w.ha, gone), slices.DeleteFunc(w.spot, gone)
-}
-
-func (w *wizard) answers() (plan.Answers, error) {
-	w.syncEnvs()
-	return w.answersWith(w.other)
-}
-
-// answersWith is answers with other as the Other ranges.
-func (w *wizard) answersWith(other string) (plan.Answers, error) {
-	a := w.a
-	var err error
-	if a.Reserved, err = reservedRanges(w.avoid, other); err != nil {
-		return a, err
-	}
-	a.Envs = nil
-	for _, name := range splitList(w.envs) {
-		n, err := strconv.Atoi(strings.TrimSpace(*w.pods[name]))
-		if err != nil {
-			return a, fmt.Errorf("%s: peak pods %q is not a number", name, *w.pods[name])
-		}
-		e := plan.EnvAnswer{Name: name, HA: slices.Contains(w.ha, name), Spot: slices.Contains(w.spot, name), PeakPods: n}
-		if b := strings.TrimSpace(*w.blocks[name]); b != "" {
-			if e.Block, err = netip.ParsePrefix(b); err != nil {
-				return a, fmt.Errorf("%s: %q is not a CIDR, e.g. 10.50.0.0/16", name, b)
-			}
-			e.Block = e.Block.Masked()
-		}
-		a.Envs = append(a.Envs, e)
-	}
-	return a, nil
-}
-
-func (w *wizard) checkDomain(s string) error {
-	if !w.a.Ingress {
-		return nil
-	}
-	return plan.CheckDomain(s)
+func newWizard(prov flow.Provider) *wizard {
+	return &wizard{flow.New(prov)}
 }
 
 // steps are the wizard's question steps in order; Review comes after them.
@@ -118,9 +30,9 @@ func (w *wizard) steps() []func() *huh.Form {
 }
 
 func (w *wizard) header(step int) string {
-	ctx := w.prov.label
+	ctx := w.Prov.Label
 	if step > 0 {
-		ctx = w.a.Prefix + " · " + ctx + " · " + w.a.Region
+		ctx = w.Base.Prefix + " · " + ctx + " · " + w.Base.Region
 	}
 	return header(ctx, wizardSteps, step)
 }
@@ -128,44 +40,44 @@ func (w *wizard) header(step int) string {
 func (w *wizard) project() *huh.Form {
 	names := func() string {
 		var ps []string
-		for _, e := range splitList(w.envs) {
-			ps = append(ps, w.a.Prefix+"-"+e)
+		for _, e := range w.EnvNames() {
+			ps = append(ps, w.Base.Prefix+"-"+e)
 		}
-		return "→ " + strings.Join(ps, " · ") + "\n→ state bucket " + w.a.Prefix + "-tfstate"
+		return "→ " + strings.Join(ps, " · ") + "\n→ state bucket " + w.Base.Prefix + "-tfstate"
 	}
-	order := func() string { return "→ applied in order: " + strings.Join(splitList(w.envs), " → ") }
+	order := func() string { return "→ applied in order: " + strings.Join(w.EnvNames(), " → ") }
 	region := func() string {
-		if info := w.prov.regionInfo(w.a.Region); info != "" {
+		if info := w.Prov.RegionInfo(w.Base.Region); info != "" {
 			return "→ " + info
 		}
 		return "→ unknown region"
 	}
 	hosts := func() string {
-		if !w.a.Ingress {
+		if !w.Base.Ingress {
 			return "→ not used: HTTPS is off"
 		}
-		return "→ app." + w.a.Domain + " for prod, app.<env>." + w.a.Domain
+		return "→ app." + w.Base.Domain + " for prod, app.<env>." + w.Base.Domain
 	}
 
 	prefix := huh.NewInput().Title("Name prefix").
-		Description(names()).DescriptionFunc(names, []any{&w.a.Prefix, &w.envs}).
-		Value(&w.a.Prefix).Validate(plan.CheckPrefix)
+		Description(names()).DescriptionFunc(names, []any{&w.Base.Prefix, &w.Envs}).
+		Value(&w.Base.Prefix).Validate(plan.CheckPrefix)
 	envs := huh.NewInput().Title("Environments").
-		Description(order()).DescriptionFunc(order, &w.envs).
-		Value(&w.envs).Validate(func(s string) error { return plan.CheckEnvs(splitList(s)) })
+		Description(order()).DescriptionFunc(order, &w.Envs).
+		Value(&w.Envs).Validate(func(s string) error { return plan.CheckEnvs(flow.SplitList(s)) })
 	reg := huh.NewInput().Title("Region").
-		Description(region()).DescriptionFunc(region, &w.a.Region).
-		Value(&w.a.Region).Validate(w.prov.checkRegion)
+		Description(region()).DescriptionFunc(region, &w.Base.Region).
+		Value(&w.Base.Region).Validate(w.Prov.CheckRegion)
 	db := huh.NewSelect[plan.Database]().Title("Postgres").
 		Options(
-			huh.NewOption(fmt.Sprintf("%-15s managed failover", w.prov.managedDB), plan.DatabaseManaged),
+			huh.NewOption(fmt.Sprintf("%-15s managed failover", w.Prov.ManagedDB), plan.DatabaseManaged),
 			huh.NewOption("CloudNativePG   in-cluster, cheaper", plan.DatabaseCNPG),
 			huh.NewOption("None", plan.DatabaseNone),
-		).Value(&w.a.Database)
-	https := huh.NewConfirm().Title("Public HTTPS").Inline(true).Affirmative("on").Negative("off").Value(&w.a.Ingress)
+		).Value(&w.Base.Database)
+	https := huh.NewConfirm().Title("Public HTTPS").Inline(true).Affirmative("on").Negative("off").Value(&w.Base.Ingress)
 	domain := huh.NewInput().Title("Domain").
-		Description(hosts()).DescriptionFunc(hosts, []any{&w.a.Domain, &w.a.Ingress}).
-		Value(&w.a.Domain).Validate(w.checkDomain)
+		Description(hosts()).DescriptionFunc(hosts, []any{&w.Base.Domain, &w.Base.Ingress}).
+		Value(&w.Base.Domain).Validate(w.CheckDomain)
 
 	whys := map[huh.Field]why{
 		prefix: whyText("Name prefix", "Every environment gets its own cloud project, <prefix>-<env>: a hard boundary for "+
@@ -180,7 +92,7 @@ func (w *wizard) project() *huh.Form {
 				"closest to your users that has the services you need.\n\nHA environments spread over the " +
 				"region's 3 zones; the others run in its first zone.\n\n" + region()
 		},
-		db: whyText("Postgres", w.prov.managedDB+": the cloud runs failover, patching, backups and point-in-time "+
+		db: whyText("Postgres", w.Prov.ManagedDB+": the cloud runs failover, patching, backups and point-in-time "+
 			"recovery. Private IP only. Costs more and gives less control (extensions, superuser). The safe default.\n\n"+
 			"CloudNativePG: a Postgres operator inside the cluster, on its own nodes, backing up to object storage. "+
 			"Cheaper and fully yours, but failover drills, restores and major upgrades become your job.\n\n"+
@@ -196,21 +108,21 @@ func (w *wizard) project() *huh.Form {
 }
 
 func (w *wizard) environments() *huh.Form {
-	w.syncEnvs()
-	g := newGrid(splitList(w.envs), gridColumn{"HA", &w.ha}, gridColumn{"Spot", &w.spot})
+	w.Sync()
+	g := newGrid(w.EnvNames(), gridColumn{"HA", &w.HA}, gridColumn{"Spot", &w.Spot})
 	pod := huh.NewSelect[plan.PodSize]().Title("Typical pod").
 		Options(
 			huh.NewOption("Small   250m CPU, 512Mi", plan.PodSmall),
 			huh.NewOption("Medium  500m CPU, 1Gi", plan.PodMedium),
 			huh.NewOption("Large   1 CPU, 2Gi", plan.PodLarge),
-		).Value(&w.a.PodSize)
-	machines := huh.NewSelect[string]().Title("Machines").Options(w.prov.families...).Value(&w.a.Machines)
+		).Value(&w.Base.PodSize)
+	machines := huh.NewSelect[string]().Title("Machines").Options(familyOptions(w.Prov.Families)...).Value(&w.Base.Machines)
 
 	whys := map[huh.Field]why{
 		g: func() (string, string) {
 			env, col := g.cell()
 			state := "off"
-			if slices.Contains(map[string][]string{"HA": w.ha, "Spot": w.spot}[col], env) {
+			if slices.Contains(map[string][]string{"HA": w.HA, "Spot": w.Spot}[col], env) {
 				state = "on"
 			}
 			if col == "HA" {
@@ -243,12 +155,12 @@ func (w *wizard) capacityRow(name, s string) string {
 	if err != nil {
 		return errSty.Render(fmt.Sprintf("%-58s", "✗ not a number"))
 	}
-	pool, err := peakPods(w.prov, s, w.a, slices.Contains(w.ha, name))
+	pool, err := w.Size(name, s)
 	if err != nil { // the full reason is in the Why panel
 		return errSty.Render(fmt.Sprintf("%-58s", "✗ too many pods for one cluster"))
 	}
 	machine := fmt.Sprintf("%-19s", pool.MachineType) // padded before colouring, which adds invisible bytes
-	if slices.Contains(w.spot, name) {
+	if slices.Contains(w.Spot, name) {
 		machine = fmt.Sprintf("%s %s%s", pool.MachineType, warnSty.Render("spot"), strings.Repeat(" ", 19-len(pool.MachineType)-5))
 	}
 	most := pool.Max * pool.PodsPerNode
@@ -263,32 +175,32 @@ func loadBar(used, total int) string {
 }
 
 func (w *wizard) capacity() *huh.Form {
-	w.syncEnvs()
+	w.Sync()
 	var fields []huh.Field
 	whys := map[huh.Field]why{}
-	for _, name := range splitList(w.envs) {
-		p := w.pods[name]
+	for _, name := range w.EnvNames() {
+		p := w.Pods[name]
 		row := func() string { return w.capacityRow(name, *p) }
 		in := huh.NewInput().Title(fmt.Sprintf("%-9s", name)).Inline(true).CharLimit(6).
 			Description(row()).DescriptionFunc(row, p).
 			Value(p).
 			Validate(func(s string) error {
-				_, err := peakPods(w.prov, s, w.a, slices.Contains(w.ha, name))
+				_, err := w.Size(name, s)
 				return err
 			})
 		fields = append(fields, in)
 
-		def, _ := strconv.Atoi(cmp.Or(defaultPeakPods[name], "50"))
+		def, _ := strconv.Atoi(cmp.Or(flow.DefaultPeakPods[name], "50"))
 		whys[in] = func() (string, string) {
 			text := "Every replica of every service at the busiest moment; with an HPA, use its max. Leave out " +
 				"Kubernetes' own system pods. A rough guess is fine: the autoscaler moves between min and max.\n" +
 				dimSty.Render(fmt.Sprintf("e.g. 10 services × %d replicas = %d", def/10, def)) + "\n\n" +
-				w.prov.sizingHelp
-			if pool, err := peakPods(w.prov, *p, w.a, slices.Contains(w.ha, name)); err != nil {
+				w.Prov.SizingHelp
+			if pool, err := w.Size(name, *p); err != nil {
 				text += "\n\n" + errSty.Render("✗ "+err.Error())
 			} else {
 				text += fmt.Sprintf("\n\n→ %d pods of %s size fit a %s, so %d to %d nodes, up to %d pods.",
-					pool.PodsPerNode, w.a.PodSize, pool.MachineType, pool.Min, pool.Max, pool.Max*pool.PodsPerNode)
+					pool.PodsPerNode, w.Base.PodSize, pool.MachineType, pool.Min, pool.Max, pool.Max*pool.PodsPerNode)
 			}
 			return "peak pods for " + name, text
 		}
@@ -299,57 +211,19 @@ func (w *wizard) capacity() *huh.Form {
 	return stepForm(w.header(2), whys, cap)
 }
 
-// suggested is each env's block with the current answers: pinned or next free.
-func (w *wizard) suggested() map[string]string {
-	out := map[string]string{}
-	a, blocks, err := w.layout()
-	if err != nil {
-		return out
-	}
-	for i, e := range a.Envs {
-		out[e.Name] = blocks[i].String()
-	}
-	return out
-}
-
-// layout is the answers and each env's block as they stand. A half-typed Other range
-// is left out, so the plan doesn't go blank while it's being typed; its own check
-// still rejects it.
-func (w *wizard) layout() (plan.Answers, []netip.Prefix, error) {
-	other := w.other
-	if _, err := parseRanges(other); err != nil {
-		other = ""
-	}
-	a, err := w.answersWith(other)
-	if err != nil {
-		return a, nil, err
-	}
-	blocks, err := plan.Assign(a.Envs, a.Reserved)
-	return a, blocks, err
-}
-
-func (w *wizard) checkBlocks() error {
-	a, err := w.answers()
-	if err != nil {
-		return err
-	}
-	_, err = plan.Assign(a.Envs, a.Reserved)
-	return err
-}
-
 func (w *wizard) network() *huh.Form {
-	w.syncEnvs()
-	names := splitList(w.envs)
-	opts := avoidOptions(w.prov)
+	w.Sync()
+	names := w.EnvNames()
+	opts := avoidOptions(w.AvoidRanges())
 
 	keep := huh.NewMultiSelect[string]().Title("Keep clear").Options(opts...).
 		// huh sizes an unsized option list as options minus title lines, hiding some: size it exactly.
-		Height(len(opts) + 1).Value(&w.avoid)
+		Height(len(opts) + 1).Value(&w.Avoid)
 	other := huh.NewInput().Title(fmt.Sprintf("%-9s", "Other")).Inline(true).
-		Placeholder("e.g. 10.20.0.0/16").Value(&w.other).
+		Placeholder("e.g. 10.20.0.0/16").Value(&w.Other).
 		Validate(func(s string) error {
-			w.other = s
-			return w.checkBlocks()
+			w.Other = s
+			return w.CheckBlocks()
 		})
 	fields := []huh.Field{keep, other}
 	whys := map[huh.Field]why{
@@ -364,12 +238,12 @@ func (w *wizard) network() *huh.Form {
 	}
 
 	// Suggestions move as ranges are reserved or other blocks pinned.
-	bindings := []any{&w.avoid, &w.other}
+	bindings := []any{&w.Avoid, &w.Other}
 	for _, n := range names {
-		bindings = append(bindings, w.blocks[n])
+		bindings = append(bindings, w.Blocks[n])
 	}
 	for _, name := range names {
-		p := w.blocks[name]
+		p := w.Blocks[name]
 		tag := func() string {
 			if strings.TrimSpace(*p) == "" {
 				return "auto  "
@@ -380,17 +254,17 @@ func (w *wizard) network() *huh.Form {
 			Description(tag()).DescriptionFunc(tag, p).
 			Value(p).
 			// Seed it: huh only runs PlaceholderFunc once a binding changes.
-			Placeholder(w.suggested()[name]).
-			PlaceholderFunc(func() string { return w.suggested()[name] }, bindings).
+			Placeholder(w.Suggested()[name]).
+			PlaceholderFunc(func() string { return w.Suggested()[name] }, bindings).
 			Validate(func(s string) error {
 				*p = s // huh stores the value after validating; check the plan with it
-				return w.checkBlocks()
+				return w.CheckBlocks()
 			})
 		fields = append(fields, in)
 		whys[in] = func() (string, string) {
 			text := "Empty takes the suggestion, which moves as you keep ranges clear or pin other blocks. Type a /16 " +
-				"from 10.0.0.0/8 to pin it, e.g. one your network team assigned.\n\n" + w.prov.splitHelp
-			if b, err := netip.ParsePrefix(w.suggested()[name]); err == nil {
+				"from 10.0.0.0/8 to pin it, e.g. one your network team assigned.\n\n" + w.Prov.SplitHelp
+			if b, err := netip.ParsePrefix(w.Suggested()[name]); err == nil {
 				text += "\n\n→ " + b.String() + ", with " + plan.NextRegion(b).String() + " kept free for a 2nd region."
 			}
 			return "block for " + name, text
@@ -405,42 +279,27 @@ func (w *wizard) network() *huh.Form {
 
 // addressPlan lists what each part of 10.0.0.0/8 is used for, as the answers stand.
 func (w *wizard) addressPlan() string {
-	a, blocks, err := w.layout()
+	ap, err := w.AddressPlan()
 	if err != nil {
 		return errSty.Render(err.Error())
 	}
 
 	row := func(cidr, what string) string { return fmt.Sprintf("%-16s %s", cidr, what) }
-	lines := []string{row(plan.Hub.String(), "hub: VPN and shared services")}
-	taken := []netip.Prefix{plan.Hub}
-	for i, b := range blocks {
-		pinned := ""
-		if a.Envs[i].Block.IsValid() {
-			pinned = pinSty.Render("pinned") + ", "
-		}
-		lines = append(lines, row(b.String(), fmt.Sprintf("%-5s %s", a.Envs[i].Name,
-			dimSty.Render("(")+pinned+dimSty.Render(plan.NextRegion(b).String()+" kept for a 2nd region)"))))
-		taken = append(taken, b, plan.NextRegion(b))
-	}
-
-	why := map[string]string{}
-	for _, r := range append(w.prov.avoid, k8sRanges...) {
-		why[r.cidr] = r.why
-	}
-	for _, r := range a.Reserved {
-		what := cmp.Or(why[r.String()], "already in use")
-		lines = append(lines, row(r.String(), errSty.Render("kept clear: ")+what))
-		taken = append(taken, r)
-	}
-
-	free, first := 0, ""
-	for i := range 256 {
-		b := netip.PrefixFrom(netip.AddrFrom4([4]byte{10, byte(i), 0, 0}), 16)
-		if !slices.ContainsFunc(taken, b.Overlaps) {
-			if free++; first == "" {
-				first = b.String()
+	var lines []string
+	for _, r := range ap.Rows {
+		switch r.Kind {
+		case "hub":
+			lines = append(lines, row(r.CIDR, "hub: "+r.Why))
+		case "env":
+			pinned := ""
+			if r.Pinned {
+				pinned = pinSty.Render("pinned") + ", "
 			}
+			lines = append(lines, row(r.CIDR, fmt.Sprintf("%-5s %s", r.Env,
+				dimSty.Render("(")+pinned+dimSty.Render(r.Spare+" kept for a 2nd region)"))))
+		default:
+			lines = append(lines, row(r.CIDR, errSty.Render("kept clear: ")+r.Why))
 		}
 	}
-	return strings.Join(append(lines, row("free", fmt.Sprintf("%d of 256 /16 blocks, first %s", free, first))), "\n")
+	return strings.Join(append(lines, row("free", fmt.Sprintf("%d of 256 /16 blocks, first %s", ap.Free, ap.FirstFree))), "\n")
 }

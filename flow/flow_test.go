@@ -1,0 +1,199 @@
+package flow_test
+
+import (
+	"fmt"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"cplan/flow"
+)
+
+func TestStateDefaults(t *testing.T) {
+	a, err := flow.New(flow.Providers[0]).Answers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := ""
+	for _, e := range a.Envs {
+		got += fmt.Sprintf("%s ha=%v spot=%v pods=%d; ", e.Name, e.HA, e.Spot, e.PeakPods)
+	}
+	want := "dev ha=false spot=true pods=20; stg ha=true spot=false pods=50; prod ha=true spot=false pods=100; "
+	if got != want {
+		t.Errorf("envs = %s\nwant   %s", got, want)
+	}
+	if a.Machines != "e2-standard" || a.Prefix != "acme" {
+		t.Errorf("machines %q, prefix %q", a.Machines, a.Prefix)
+	}
+}
+
+func TestStateEnvEdit(t *testing.T) {
+	s := flow.New(flow.Providers[0])
+	*s.Pods["dev"] = "30"
+	s.HA = append(s.HA, "dev") // a choice the user made
+	s.Envs = "dev,prod,qa"
+
+	a, err := s.Answers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a.Envs) != 3 || a.Envs[2].Name != "qa" || a.Envs[2].PeakPods != 50 || !a.Envs[2].HA {
+		t.Errorf("qa should get defaults: %+v", a.Envs)
+	}
+	if !a.Envs[0].HA || a.Envs[0].PeakPods != 30 {
+		t.Errorf("dev lost the user's choices: %+v", a.Envs[0])
+	}
+	if slices.Contains(s.HA, "stg") || s.Pods["stg"] != nil {
+		t.Errorf("stg should be gone: ha %v", s.HA)
+	}
+}
+
+func TestDomainOnlyWithHTTPS(t *testing.T) {
+	s := flow.New(flow.Providers[0])
+	s.Base.Ingress = false
+	if err := s.CheckDomain(""); err != nil {
+		t.Errorf("no HTTPS, empty domain: %v", err)
+	}
+	s.Base.Ingress = true
+	if err := s.CheckDomain(""); err == nil {
+		t.Error("HTTPS needs a domain")
+	}
+}
+
+func TestStateBlocks(t *testing.T) {
+	s := flow.New(flow.Providers[0])
+	if got := s.Suggested(); got["prod"] != "10.30.0.0/16" {
+		t.Errorf("suggested = %v", got)
+	}
+
+	*s.Blocks["prod"] = "10.50.0.0/16"
+	s.Other = "10.10.0.0/16"
+	if got := s.Suggested(); got["dev"] != "10.20.0.0/16" || got["prod"] != "10.50.0.0/16" {
+		t.Errorf("suggested after pinning prod and reserving 10.10 = %v", got)
+	}
+	a, err := s.Answers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Envs[2].Block.String() != "10.50.0.0/16" || a.Envs[0].Block.IsValid() {
+		t.Errorf("blocks = %v, %v", a.Envs[0].Block, a.Envs[2].Block)
+	}
+
+	*s.Blocks["dev"] = "10.50.0.0/16"
+	if err := s.CheckBlocks(); err == nil {
+		t.Error("two envs on one block should be rejected")
+	}
+}
+
+func TestOtherRanges(t *testing.T) {
+	s := flow.New(flow.Providers[0])
+	s.Avoid = nil
+	s.Other = " 192.168.1.7/16, none ,10.20.0.0/16 "
+	a, err := s.Answers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a.Reserved) != 2 || a.Reserved[0].String() != "192.168.0.0/16" || a.Reserved[1].String() != "10.20.0.0/16" {
+		t.Errorf("got %v", a.Reserved)
+	}
+
+	s.Other = "10.300.0.0/16"
+	if _, err := s.Answers(); err == nil {
+		t.Error("expected an error for an invalid CIDR")
+	}
+}
+
+func TestErrors(t *testing.T) {
+	s := flow.New(flow.Providers[0])
+	if errs := s.Errors(); len(errs) != 0 {
+		t.Errorf("defaults should be valid: %v", errs)
+	}
+
+	s.Base.Prefix = "A"
+	*s.Pods["prod"] = "lots"
+	s.Other = "nope"
+	errs := s.Errors()
+	for _, field := range []string{"prefix", "pods.prod", "network"} {
+		if errs[field] == "" {
+			t.Errorf("no error for %s: %v", field, errs)
+		}
+	}
+	if errs["pods.dev"] != "" {
+		t.Errorf("dev is fine: %v", errs)
+	}
+}
+
+func TestCheckEmpty(t *testing.T) {
+	dir := t.TempDir()
+	if err := flow.CheckEmpty(filepath.Join(dir, "missing")); err != nil {
+		t.Errorf("missing dir: %v", err)
+	}
+	if err := flow.CheckEmpty(dir); err != nil {
+		t.Errorf("empty dir: %v", err)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "x"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := flow.CheckEmpty(dir); err == nil {
+		t.Error("non-empty dir should be rejected")
+	}
+}
+
+func TestProvidersComplete(t *testing.T) {
+	for _, p := range flow.Providers {
+		if p.Build == nil {
+			continue // coming soon
+		}
+		if p.DefaultRegion == "" || p.CheckRegion == nil || p.SizeNodes == nil || p.ManagedDB == "" || p.SplitHelp == "" || p.SizingHelp == "" || len(p.Families) == 0 {
+			t.Errorf("provider %s is enabled but missing fields", p.Key)
+		}
+		if err := p.CheckRegion(p.DefaultRegion); err != nil {
+			t.Errorf("provider %s rejects its own default region: %v", p.Key, err)
+		}
+		for _, r := range p.Avoid {
+			if _, err := netip.ParsePrefix(r.CIDR); err != nil {
+				t.Errorf("provider %s: bad avoid range %s", p.Key, r.CIDR)
+			}
+		}
+	}
+}
+
+func TestWriteFiles(t *testing.T) {
+	files := map[string][]byte{"STEPS.md": []byte("x"), "envs/dev/main.tf": []byte("y")}
+
+	for name, dir := range map[string]string{
+		"missing nested dir": filepath.Join(t.TempDir(), "a", "infra"),
+		"existing empty dir": t.TempDir(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := flow.Write(dir, files); err != nil {
+				t.Fatal(err)
+			}
+			for path, want := range files {
+				got, err := os.ReadFile(filepath.Join(dir, path))
+				if err != nil || string(got) != string(want) {
+					t.Errorf("%s = %q, %v", path, got, err)
+				}
+			}
+			if fi, _ := os.Stat(dir); fi.Mode().Perm() != 0o755 {
+				t.Errorf("dir mode = %v", fi.Mode().Perm())
+			}
+		})
+	}
+}
+
+func TestWriteFilesLeavesNothingOnFailure(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "infra")
+
+	// "a" can't be both a file and a directory, so one of the writes fails.
+	if err := flow.Write(dir, map[string][]byte{"a": nil, "a/b": nil}); err == nil {
+		t.Fatal("expected an error")
+	}
+	if entries, _ := os.ReadDir(parent); len(entries) != 0 {
+		t.Errorf("left behind: %v", entries)
+	}
+}
