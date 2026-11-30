@@ -85,8 +85,8 @@ func gcpProvider() Provider {
 		RegionInfo:    gcp.RegionInfo,
 		ManagedDB:     "Cloud SQL",
 		SplitHelp: "Inside each /16 (65,536 IPs): pods /17 (32,768 IPs, up to 16,384 pods: GKE reserves 2 IPs per pod " +
-			"so a new pod never gets an IP that was just freed), nodes /22 (1,024), Services /22 (1,024), " +
-			"proxy-only /23 (512), private services /20 (4,096), ~26,000 left free.",
+			"so a new pod never gets an IP that was just freed), nodes /22 (1,024), Services /20 (4,096), " +
+			"proxy-only /23 (512), private services /20 (4,096), ~23,000 left free.",
 		SizingHelp: fmt.Sprintf("From that, cplan picks the smallest machine in your family that fits peak on %d nodes or fewer "+
 			"with 25%% spare, and the node range the autoscaler moves between. HA nodes come in threes, one per zone.", plan.MaxPoolNodes),
 		Families: []Option{

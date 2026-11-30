@@ -62,12 +62,17 @@ func TestAllocateNoSpace(t *testing.T) {
 func TestSubnetMatchesTerraform(t *testing.T) {
 	b := netip.MustParsePrefix("10.30.0.0/16")
 	// Values from terraform console: cidrsubnet("10.30.0.0/16", ...).
-	got := []netip.Prefix{plan.Subnet(b, 6, 0), plan.Subnet(b, 6, 1), plan.Subnet(b, 7, 4), plan.Subnet(b, 4, 1), plan.Subnet(b, 1, 1)}
-	want := []string{"10.30.0.0/22", "10.30.4.0/22", "10.30.8.0/23", "10.30.16.0/20", "10.30.128.0/17"}
+	got := []netip.Prefix{plan.Subnet(b, 6, 0), plan.Subnet(b, 4, 2), plan.Subnet(b, 7, 4), plan.Subnet(b, 4, 1), plan.Subnet(b, 1, 1)}
+	want := []string{"10.30.0.0/22", "10.30.32.0/20", "10.30.8.0/23", "10.30.16.0/20", "10.30.128.0/17"}
 
 	for i := range want {
 		if got[i].String() != want[i] {
 			t.Errorf("subnet %d = %s, want %s", i, got[i], want[i])
+		}
+		for _, o := range got[i+1:] {
+			if got[i].Overlaps(o) {
+				t.Errorf("subnet %s overlaps %s", got[i], o)
+			}
 		}
 	}
 	if n := plan.NextRegion(b); n.String() != "10.31.0.0/16" {

@@ -312,7 +312,7 @@ func split(b netip.Prefix) Ranges {
 	return Ranges{
 		Env:        b,
 		Nodes:      plan.Subnet(b, 6, 0),
-		Services:   plan.Subnet(b, 6, 1),
+		Services:   plan.Subnet(b, 4, 2),
 		ProxyOnly:  plan.Subnet(b, 7, 4),
 		PSA:        plan.Subnet(b, 4, 1),
 		Pods:       plan.Subnet(b, 1, 1),

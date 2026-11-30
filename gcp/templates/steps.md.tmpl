@@ -34,7 +34,7 @@ HA means a regional cluster (control plane and nodes in 3 zones){{if .CloudSQL}}
 
 Each env gets its own `/16` from `10.0.0.0/8`, cut up the same way. Nothing overlaps, so you can peer the VPCs or add a VPN later without renumbering.
 
-Per env: `/16` = 65,536 IPs. Pods `/17` 32,768 IPs (up to 16,384 pods: GKE reserves 2 IPs per pod, a `/25` per node for its 64, so a new pod never gets an IP that was just freed) · Nodes `/22` 1,024 · Services `/22` 1,024 · Proxy-only `/23` 512 · Private services `/20` 4,096{{if not .CloudSQL}} (reserved, unused without Cloud SQL){{end}} · about 26,000 left free for a second pod range or new subnets.
+Per env: `/16` = 65,536 IPs. Pods `/17` 32,768 IPs (up to 16,384 pods: GKE reserves 2 IPs per pod, a `/25` per node for its 64, so a new pod never gets an IP that was just freed) · Nodes `/22` 1,024 · Services `/20` 4,096 · Proxy-only `/23` 512 · Private services `/20` 4,096{{if not .CloudSQL}} (reserved, unused without Cloud SQL){{end}} · about 23,000 left free for a second pod range or new subnets.
 
 | Env | Env block | Nodes | Services | Proxy-only |{{if .CloudSQL}} Private services (Cloud SQL) |{{end}} Pods | Kept free for a 2nd region |
 |---|---|---|---|---|{{if .CloudSQL}}---|{{end}}---|---|
@@ -56,7 +56,7 @@ CloudNativePG runs on pod and Service IPs from the ranges above. It needs no ext
 | App pods per node | the pods/node above | CPU and memory of the machine type vs. {{.PodSize}} pod requests | bigger machine type |
 | Pods per node, any size | 64 (54 for apps, ~10 go to system pods) | `default_max_pods_per_node`: each node gets a `/25` of pod IPs | not without shrinking the node limit: 110 pods means a `/24` per node and 128 nodes |
 | Nodes per cluster | 256 | the `/17` pod range, a `/25` per node | add a second pod range from the free space in the env block, no rebuild |
-| Services | 1,024 | the `/22` Services range | fixed: plan a second cluster |
+| Services | 4,096 | the `/20` Services range | fixed: plan a second cluster |
 
 ## {{step}}. One-time bootstrap
 
