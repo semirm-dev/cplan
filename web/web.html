@@ -23,6 +23,7 @@ h1 { margin: 0 0 6px; font-size: 24px; }
 .lead { margin: 0; color: var(--muted); }
 label.f { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
 input[type=text], select { font-size: 15px; color: var(--ink); background: var(--card); border: 2px solid var(--ink); border-radius: 0; padding: 9px 10px; min-height: 44px; width: 100%; }
+select { appearance: none; -webkit-appearance: none; padding-right: 42px; cursor: pointer; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' viewBox='0 0 14 9'%3E%3Cpath d='M1 1.5l6 6 6-6' fill='none' stroke='%232b2418' stroke-width='2'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; }
 input[type=text]:focus, select:focus, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
 input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--ink); }
 .check { display: flex; align-items: center; gap: 10px; color: var(--ink); font-size: 15px; min-height: 44px; }
@@ -73,7 +74,7 @@ ul.checks { margin: 0; padding: 0; list-style: none; display: flex; flex-directi
 <script>
 const STEPS = ['project', 'environments', 'capacity', 'network', 'review'];
 const TABS = [['address', 'address plan'], ['plan', 'plan'], ['steps', 'STEPS.md'], ['files', 'files']];
-const STEP_OF = f => f.startsWith('pods.') ? 2 : f === 'network' ? 3 : 0;
+const STEP_OF = f => f.startsWith('pods.') ? 2 : f === 'network' ? 3 : f === 'envs' ? 1 : 0;
 let S = {}, V = null, step = 0, tab = 'address', seq = 0, timer = 0;
 
 const $ = s => document.querySelector(s);
@@ -95,13 +96,24 @@ async function refresh() {
   try { v = await post('/api/plan', S); } catch (e) { $('#status').textContent = 'error: ' + e.message; return; }
   if (mine !== seq) return; // a newer edit is on its way
   V = v; S = v.state;
-  if (before !== envs().join() && step !== 0) renderStep();
+  // The envs field is on step 1: redraw only its table there, so typing keeps focus.
+  if (before !== envs().join() && step === 1) $('#envtable').innerHTML = envTable();
+  else if (before !== envs().join() && step > 1) renderStep();
   update();
 }
 
 function schedule() { clearTimeout(timer); timer = setTimeout(refresh, 120); }
 
 function go(i) { step = i; renderStep(); update(); $('#step h1').focus(); }
+
+function envTable() {
+  return `<table>
+    <thead><tr><th scope="col">env</th><th scope="col">HA · 3 zones</th><th scope="col">Spot · cheap, can vanish</th></tr></thead>
+    <tbody>${envs().map(n => `<tr><td><strong>${esc(n)}</strong></td>
+      <td><label class="check"><input type="checkbox" data-list="ha" value="${esc(n)}" ${on('ha', n)}><span class="dim">HA</span></label></td>
+      <td><label class="check"><input type="checkbox" data-list="spot" value="${esc(n)}" ${on('spot', n)}><span class="dim">Spot</span></label></td></tr>`).join('')}</tbody>
+  </table>`;
+}
 
 function renderStep() {
   const e = envs(), id = STEPS[step];
@@ -111,7 +123,6 @@ function renderStep() {
         <label class="f">cloud<select data-k="provider">${opts(V.providers, S.provider)}</select></label>
         <label class="f">name prefix<input type="text" data-k="prefix" value="${esc(S.prefix)}" autocomplete="off">${err('prefix')}<span class="hint" id="names"></span></label>
       </div>
-      <label class="f">environments, least important first<input type="text" data-k="envs" value="${esc(S.envs)}" autocomplete="off">${err('envs')}</label>
       <label class="f">region<input type="text" data-k="region" value="${esc(S.region)}" autocomplete="off">${err('region')}</label>
       <label class="f">postgres<select data-k="database">${opts([
         { Value: 'managed', Label: V.managedDB + ' · managed failover' },
@@ -120,12 +131,8 @@ function renderStep() {
       <label class="check"><input type="checkbox" data-k="ingress" ${S.ingress ? 'checked' : ''}> public HTTPS (static IP, managed cert, Gateway)</label>
       <label class="f" id="domain" ${S.ingress ? '' : 'hidden'}>domain, e.g. example.com<input type="text" data-k="domain" value="${esc(S.domain)}" autocomplete="off">${err('domain')}</label>`,
     environments: () => `
-      <div class="box"><table>
-        <thead><tr><th scope="col">env</th><th scope="col">HA · 3 zones</th><th scope="col">Spot · cheap, can vanish</th></tr></thead>
-        <tbody>${e.map(n => `<tr><td><strong>${esc(n)}</strong></td>
-          <td><label class="check"><input type="checkbox" data-list="ha" value="${esc(n)}" ${on('ha', n)}><span class="dim">HA</span></label></td>
-          <td><label class="check"><input type="checkbox" data-list="spot" value="${esc(n)}" ${on('spot', n)}><span class="dim">Spot</span></label></td></tr>`).join('')}</tbody>
-      </table></div>
+      <label class="f">environments, comma-separated, least important first (applied in this order)<input type="text" data-k="envs" value="${esc(S.envs)}" autocomplete="off">${err('envs')}</label>
+      <div class="box" id="envtable">${envTable()}</div>
       <div class="grid2">
         <label class="f">typical pod<select data-k="podSize">${opts([
           { Value: 'small', Label: 'small · 250m, 512Mi' }, { Value: 'medium', Label: 'medium · 500m, 1Gi' }, { Value: 'large', Label: 'large · 1 CPU, 2Gi' }], S.podSize)}</select></label>
