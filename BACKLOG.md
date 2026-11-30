@@ -50,8 +50,10 @@ Gaps compared to similar tools (Google's Cloud Foundation Fabric, the official G
 module, Cluster.dev). No order.
 
 - **AWS and Azure.** Already in the picker as "coming soon". Each one is a package like `gcp/`.
-- **Re-run on an existing output.** Today cplan only writes into an empty folder. Reading
-  the answers back and updating the files would cover changes after day one, like adding an env.
+- **Answer file.** Write the answers to `cplan.yaml` next to `STEPS.md`, and let cplan read it
+  back (prefilled TUI, or no TUI at all) to add an env like `staging` later. Today it only
+  writes into an empty folder. Allocation is already deterministic and each env can pin its
+  `/16`, so existing envs keep their ranges.
 - **Official GKE module.** Generate code that uses `terraform-google-modules/kubernetes-engine`
   instead of our own `gke-network`, so Google keeps the GKE details up to date.
 - **Autopilot.** Asked as a choice. It skips node sizing entirely.
