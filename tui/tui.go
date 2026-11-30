@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 
@@ -52,9 +53,14 @@ func run(out string) error {
 
 	w := newWizard(prov)
 	steps := w.steps()
-	for _, step := range steps {
-		if err := step().Run(); err != nil {
+	for i := 0; i < len(steps); {
+		switch err := runStep(steps[i]()); {
+		case errors.Is(err, errBack):
+			i = max(i-1, 0)
+		case err != nil:
 			return err
+		default:
+			i++
 		}
 	}
 
@@ -73,11 +79,39 @@ func run(out string) error {
 			return nil
 		case actionCancel:
 			return huh.ErrUserAborted
-		default:
-			if err := steps[action]().Run(); err != nil {
+		default: // an edit goes back to the review, also when left with shift+tab
+			if err := runStep(steps[action]()); err != nil && !errors.Is(err, errBack) {
 				return err
 			}
 		}
+	}
+}
+
+// errBack is runStep's answer to shift+tab on a step's first field.
+var errBack = errors.New("back to the previous step")
+
+// runStep runs one wizard step. Each step is its own form, so huh can't go back past
+// its first field; shift+tab there leaves the step with errBack.
+func runStep(f *huh.Form) error {
+	back := false
+	if err := f.WithProgramOptions(tea.WithFilter(backOnFirst(f, &back))).Run(); err != nil {
+		return err
+	}
+	if back {
+		return errBack
+	}
+	return nil
+}
+
+// backOnFirst quits f and sets back on shift+tab while its first field has focus.
+func backOnFirst(f *huh.Form, back *bool) func(tea.Model, tea.Msg) tea.Msg {
+	first := f.GetFocusedField()
+	return func(_ tea.Model, msg tea.Msg) tea.Msg {
+		if k, ok := msg.(tea.KeyPressMsg); ok && k.String() == "shift+tab" && f.GetFocusedField() == first {
+			*back = true
+			return tea.QuitMsg{}
+		}
+		return msg
 	}
 }
 
