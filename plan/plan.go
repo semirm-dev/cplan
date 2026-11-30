@@ -111,7 +111,8 @@ func (a Answers) Validate() error {
 	return nil
 }
 
-// Machine is a node type a provider offers, used for sizing.
+// Machine is a node type a provider offers, used for sizing. CPU and Mem are what app
+// pods can request: capacity minus the provider's reservations and system DaemonSets.
 type Machine struct {
 	Name string
 	CPU  float64 // vCPU
@@ -210,9 +211,7 @@ func SizeNodes(peakPods int, size PodSize, ha bool, machines []Machine, maxPodsP
 
 	var pool NodePool
 	for _, m := range machines {
-		// Allocatable after the provider's reservations and system daemonsets, roughly.
-		usableCPU, usableMem := m.CPU*0.9-0.3, m.Mem*0.8-0.5
-		perNode := min(int(usableCPU/cpu), int(usableMem/mem), maxPodsPerNode-10)
+		perNode := min(int(m.CPU/cpu), int(m.Mem/mem), maxPodsPerNode-10)
 		if perNode < 1 {
 			continue
 		}

@@ -9,11 +9,12 @@ import (
 	"cplan/plan"
 )
 
+// machines hold what app pods can request, like GKE's 2-16 vCPU standard types.
 var machines = []plan.Machine{
-	{Name: "s2", CPU: 2, Mem: 8},
-	{Name: "s4", CPU: 4, Mem: 16},
-	{Name: "s8", CPU: 8, Mem: 32},
-	{Name: "s16", CPU: 16, Mem: 64},
+	{Name: "s2", CPU: 1.6, Mem: 5.6},
+	{Name: "s4", CPU: 3.6, Mem: 12.8},
+	{Name: "s8", CPU: 7.6, Mem: 27.8},
+	{Name: "s16", CPU: 15.6, Mem: 57.9},
 }
 
 func TestAllocate(t *testing.T) {
@@ -83,10 +84,10 @@ func TestSizeNodes(t *testing.T) {
 		want     plan.NodePool
 		wantFail bool
 	}{
-		// s2 fits 3 medium pods (CPU-bound), needing 9 nodes; s4 fits 6: ceil(20/6*1.25) = 5 nodes.
-		{"small env", 20, plan.PodMedium, false, plan.NodePool{MachineType: "s4", Min: 2, Max: 5, PodsPerNode: 6}, false},
-		// s2-s8 need >6 nodes; s16 fits 28: ceil(100/28*1.25) = 5, rounded to 6 for 3 zones.
-		{"steps up machine, multiples of 3", 100, plan.PodMedium, true, plan.NodePool{MachineType: "s16", Min: 3, Max: 6, PodsPerNode: 28}, false},
+		// s2 fits 3 medium pods (CPU-bound), needing 9 nodes; s4 fits 7: ceil(20/7*1.25) = 4 nodes.
+		{"small env", 20, plan.PodMedium, false, plan.NodePool{MachineType: "s4", Min: 2, Max: 4, PodsPerNode: 7}, false},
+		// s2-s8 need >6 nodes; s16 fits 31: ceil(100/31*1.25) = 5, rounded to 6 for 3 zones.
+		{"steps up machine, multiples of 3", 100, plan.PodMedium, true, plan.NodePool{MachineType: "s16", Min: 3, Max: 6, PodsPerNode: 31}, false},
 		{"HA floor is 3 nodes", 1, plan.PodSmall, true, plan.NodePool{MachineType: "s2", Min: 3, Max: 3, PodsPerNode: 6}, false},
 		{"too big for the pod range", 10000, plan.PodLarge, true, plan.NodePool{}, true},
 		{"zero pods", 0, plan.PodMedium, false, plan.NodePool{}, true},

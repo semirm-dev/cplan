@@ -3,6 +3,7 @@ package gcp_test
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -218,13 +219,13 @@ func TestProductionPatterns(t *testing.T) {
 				a.Database = plan.DatabaseCNPG
 			},
 			wantBlocks: []string{"10.10.0.0/16"},
-			wantPools:  map[string]string{"prod": "e2-standard-8 1-3 13"},
+			wantPools:  map[string]string{"prod": "e2-standard-4 2-6 7"},
 		},
 		{
 			name:       "classic dev/stg/prod, Cloud SQL, HTTPS",
 			mutate:     func(a *plan.Answers) {},
 			wantBlocks: []string{"10.10.0.0/16", "10.20.0.0/16", "10.30.0.0/16"},
-			wantPools:  map[string]string{"prod": "e2-standard-16 3-6 28", "dev": "e2-standard-4 2-5 6"},
+			wantPools:  map[string]string{"prod": "e2-standard-16 3-6 31", "dev": "e2-standard-4 2-4 7"},
 		},
 		{
 			name: "high-traffic API: 1000 small pods in HA prod",
@@ -240,7 +241,7 @@ func TestProductionPatterns(t *testing.T) {
 				a.PodSize, a.Ingress = plan.PodLarge, false
 				a.Envs[2].PeakPods = 200
 			},
-			wantPools: map[string]string{"prod": "e2-standard-16 6-18 14"},
+			wantPools: map[string]string{"prod": "e2-standard-16 6-18 15"},
 		},
 		{
 			name: "internal-only platform: no database, no ingress",
@@ -412,8 +413,8 @@ func TestRenderLabelsGatewayAndLimits(t *testing.T) {
 		t.Error("app namespace isn't labelled for the public Gateway")
 	}
 
-	// prod: 3-6 e2-standard-16 at 28 medium pods per node.
-	if steps := string(files["STEPS.md"]); !strings.Contains(steps, "| 3 / 6 | `e2-standard-16` | 28 | 168 |") || !strings.Contains(steps, "### How far it scales") {
+	// prod: 3-6 e2-standard-16 at 31 medium pods per node.
+	if steps := string(files["STEPS.md"]); !strings.Contains(steps, "| 3 / 6 | `e2-standard-16` | 31 | 186 |") || !strings.Contains(steps, "### How far it scales") {
 		t.Error("STEPS.md is missing pods per node, max pods or the limits table")
 	}
 }
@@ -461,5 +462,23 @@ func TestMachineFamilyAndSpot(t *testing.T) {
 	a.Machines = "m3-ultramem"
 	if _, err := gcp.New(a); err == nil {
 		t.Error("expected an error for an unknown machine family")
+	}
+}
+
+// Worked through GKE's reservation tiers by hand, then minus 0.3 vCPU / 0.5 GiB for DaemonSets.
+func TestAllocatable(t *testing.T) {
+	tests := []struct{ cpu, mem, wantCPU, wantMem float64 }{
+		// CPU: 6% of 1 + 1% of 1 = 0.07. Memory: 25% of 4 + 20% of 4 = 1.8, + 100 MiB.
+		{2, 8, 1.63, 5.60},
+		// CPU: 0.07 + 0.5% of 2 = 0.08. Memory: 1.8 + 10% of 8 = 2.6, + 100 MiB.
+		{4, 16, 3.62, 12.80},
+		// CPU: 0.08 + 0.25% of 12 = 0.11. Memory: 2.6 + 6% of 48 = 5.48, + 100 MiB.
+		{16, 64, 15.59, 57.92},
+	}
+	for _, tt := range tests {
+		cpu, mem := gcp.Allocatable(tt.cpu, tt.mem)
+		if math.Abs(cpu-tt.wantCPU) > 0.005 || math.Abs(mem-tt.wantMem) > 0.005 {
+			t.Errorf("Allocatable(%v, %v) = %.3f, %.3f, want %.2f, %.2f", tt.cpu, tt.mem, cpu, mem, tt.wantCPU, tt.wantMem)
+		}
 	}
 }

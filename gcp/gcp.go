@@ -6,6 +6,7 @@ package gcp
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net/netip"
 
 	"cplan/plan"
@@ -236,9 +237,33 @@ func SizeNodes(peakPods int, size plan.PodSize, ha bool, family string) (plan.No
 
 	var machines []plan.Machine
 	for _, cpu := range []int{2, 4, 8, 16} {
-		machines = append(machines, plan.Machine{Name: fmt.Sprintf("%s-%d", family, cpu), CPU: float64(cpu), Mem: float64(4 * cpu)})
+		m := plan.Machine{Name: fmt.Sprintf("%s-%d", family, cpu)}
+		m.CPU, m.Mem = Allocatable(float64(cpu), float64(4*cpu))
+		machines = append(machines, m)
 	}
 	return plan.SizeNodes(peakPods, size, ha, machines, MaxPodsPerNode, MaxNodes)
+}
+
+// Allocatable is the vCPU and GiB app pods can request on a GKE Standard node: capacity
+// minus GKE's tiered reservations and 100 MiB eviction threshold, from
+// https://cloud.google.com/kubernetes-engine/docs/concepts/plan-node-sizes, minus about
+// 0.3 vCPU and 0.5 GiB requested by GKE's system DaemonSets (logging, metrics, CSI, ...).
+func Allocatable(cpu, mem float64) (float64, float64) {
+	inf := math.Inf(1)
+	cpuReserved := tiered(cpu, [][2]float64{{1, 0.06}, {1, 0.01}, {2, 0.005}, {inf, 0.0025}})
+	memReserved := tiered(mem, [][2]float64{{4, 0.25}, {4, 0.2}, {8, 0.1}, {112, 0.06}, {inf, 0.02}}) + 100.0/1024
+	return cpu - cpuReserved - 0.3, mem - memReserved - 0.5
+}
+
+// tiered applies each {size, rate} tier in turn to x, like tax brackets.
+func tiered(x float64, tiers [][2]float64) float64 {
+	var total float64
+	for _, t := range tiers {
+		n := min(x, t[0])
+		total += n * t[1]
+		x -= n
+	}
+	return total
 }
 
 func split(b netip.Prefix) Ranges {
