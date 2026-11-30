@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"charm.land/huh/v2"
-	"charm.land/lipgloss/v2"
 
 	"cplan/plan"
 )
@@ -78,10 +77,14 @@ func (w *wizard) syncEnvs() {
 
 func (w *wizard) answers() (plan.Answers, error) {
 	w.syncEnvs()
+	return w.answersWith(w.other)
+}
 
+// answersWith is answers with other as the Other ranges.
+func (w *wizard) answersWith(other string) (plan.Answers, error) {
 	a := w.a
 	var err error
-	if a.Reserved, err = reservedRanges(w.avoid, w.other); err != nil {
+	if a.Reserved, err = reservedRanges(w.avoid, other); err != nil {
 		return a, err
 	}
 	a.Envs = nil
@@ -244,12 +247,12 @@ func (w *wizard) capacityRow(name, s string) string {
 	if err != nil { // the full reason is in the Why panel
 		return errSty.Render(fmt.Sprintf("%-58s", "✗ too many pods for one cluster"))
 	}
-	machine := pool.MachineType
+	machine := fmt.Sprintf("%-19s", pool.MachineType) // padded before colouring, which adds invisible bytes
 	if slices.Contains(w.spot, name) {
-		machine += " spot"
+		machine = fmt.Sprintf("%s %s%s", pool.MachineType, warnSty.Render("spot"), strings.Repeat(" ", 19-len(pool.MachineType)-5))
 	}
 	most := pool.Max * pool.PodsPerNode
-	return fmt.Sprintf("%-5s %-19s %9d  %s %-10s  ", fmt.Sprintf("%d–%d", pool.Min, pool.Max), machine, pool.PodsPerNode,
+	return fmt.Sprintf("%-5s %s %9d  %s %-10s  ", fmt.Sprintf("%d–%d", pool.Min, pool.Max), machine, pool.PodsPerNode,
 		loadBar(n, most), fmt.Sprintf("%d of %d", n, most))
 }
 
@@ -299,11 +302,7 @@ func (w *wizard) capacity() *huh.Form {
 // suggested is each env's block with the current answers: pinned or next free.
 func (w *wizard) suggested() map[string]string {
 	out := map[string]string{}
-	a, err := w.answers()
-	if err != nil {
-		return out
-	}
-	blocks, err := plan.Assign(a.Envs, a.Reserved)
+	a, blocks, err := w.layout()
 	if err != nil {
 		return out
 	}
@@ -311,6 +310,22 @@ func (w *wizard) suggested() map[string]string {
 		out[e.Name] = blocks[i].String()
 	}
 	return out
+}
+
+// layout is the answers and each env's block as they stand. A half-typed Other range
+// is left out, so the plan doesn't go blank while it's being typed; its own check
+// still rejects it.
+func (w *wizard) layout() (plan.Answers, []netip.Prefix, error) {
+	other := w.other
+	if _, err := parseRanges(other); err != nil {
+		other = ""
+	}
+	a, err := w.answersWith(other)
+	if err != nil {
+		return a, nil, err
+	}
+	blocks, err := plan.Assign(a.Envs, a.Reserved)
+	return a, blocks, err
 }
 
 func (w *wizard) checkBlocks() error {
@@ -383,70 +398,49 @@ func (w *wizard) network() *huh.Form {
 	}
 
 	return stepForm(w.header(3), whys,
-		newInfoPanel("Address map · 10.0.0.0/8", w.addressMap).full(),
+		newInfoPanel("Address plan · 10.0.0.0/8", w.addressPlan).full(),
 		newPanel("Blocks", fields...),
 	)
 }
 
-// addressMap draws 10.0.0.0/8 as 64 cells of four /16s each, with what every /16 is used for.
-func (w *wizard) addressMap() string {
-	a, err := w.answers()
-	if err != nil {
-		return errSty.Render(err.Error())
-	}
-	blocks, err := plan.Assign(a.Envs, a.Reserved)
+// addressPlan lists what each part of 10.0.0.0/8 is used for, as the answers stand.
+func (w *wizard) addressPlan() string {
+	a, blocks, err := w.layout()
 	if err != nil {
 		return errSty.Render(err.Error())
 	}
 
-	const (
-		free = iota
-		second
-		reserved
-		hub
-		env
-		pinned
-	)
-	var kind [256]int
-	mark := func(p netip.Prefix, k int) {
-		for i := range kind {
-			if netip.PrefixFrom(netip.AddrFrom4([4]byte{10, byte(i), 0, 0}), 16).Overlaps(p) {
-				kind[i] = max(kind[i], k)
+	row := func(cidr, what string) string { return fmt.Sprintf("%-16s %s", cidr, what) }
+	lines := []string{row(plan.Hub.String(), "hub: VPN and shared services")}
+	taken := []netip.Prefix{plan.Hub}
+	for i, b := range blocks {
+		pinned := ""
+		if a.Envs[i].Block.IsValid() {
+			pinned = pinSty.Render("pinned") + ", "
+		}
+		lines = append(lines, row(b.String(), fmt.Sprintf("%-5s %s", a.Envs[i].Name,
+			dimSty.Render("(")+pinned+dimSty.Render(plan.NextRegion(b).String()+" kept for a 2nd region)"))))
+		taken = append(taken, b, plan.NextRegion(b))
+	}
+
+	why := map[string]string{}
+	for _, r := range append(w.prov.avoid, k8sRanges...) {
+		why[r.cidr] = r.why
+	}
+	for _, r := range a.Reserved {
+		what := cmp.Or(why[r.String()], "already in use")
+		lines = append(lines, row(r.String(), errSty.Render("kept clear: ")+what))
+		taken = append(taken, r)
+	}
+
+	free, first := 0, ""
+	for i := range 256 {
+		b := netip.PrefixFrom(netip.AddrFrom4([4]byte{10, byte(i), 0, 0}), 16)
+		if !slices.ContainsFunc(taken, b.Overlaps) {
+			if free++; first == "" {
+				first = b.String()
 			}
 		}
 	}
-	for _, r := range a.Reserved {
-		mark(r, reserved)
-	}
-	mark(plan.Hub, hub)
-	for i, b := range blocks {
-		mark(plan.NextRegion(b), second)
-		if a.Envs[i].Block.IsValid() {
-			mark(b, pinned)
-		} else {
-			mark(b, env)
-		}
-	}
-
-	cells := map[int]string{
-		free: dimSty.Render("·"), second: activeSty.Render("░"), reserved: errSty.Render("█"),
-		hub: lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Render("█"),
-		env: activeSty.Render("▓"), pinned: lipgloss.NewStyle().Foreground(lipgloss.Color("#F780E2")).Render("▓"),
-	}
-	var b strings.Builder
-	b.WriteString(dimSty.Render(fmt.Sprintf("%-32s%-26s%s", "10.0", "10.128", "10.255")) + "\n")
-	nfree := 0
-	for c := 0; c < 64; c++ {
-		k := slices.Max(kind[c*4 : c*4+4])
-		b.WriteString(cells[k])
-	}
-	for _, k := range kind {
-		if k == free {
-			nfree++
-		}
-	}
-	b.WriteString("\n" + cells[hub] + dimSty.Render(" hub  ") + cells[env] + dimSty.Render(" env  ") +
-		cells[pinned] + dimSty.Render(" pinned  ") + cells[second] + dimSty.Render(" 2nd region  ") +
-		cells[reserved] + dimSty.Render(" kept clear  ") + cells[free] + dimSty.Render(fmt.Sprintf(" free (%d /16s)", nfree)))
-	return b.String()
+	return strings.Join(append(lines, row("free", fmt.Sprintf("%d of 256 /16 blocks, first %s", free, first))), "\n")
 }

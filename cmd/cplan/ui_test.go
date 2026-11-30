@@ -261,18 +261,28 @@ func TestWhyPanel(t *testing.T) {
 	}
 }
 
-func TestAddressMap(t *testing.T) {
+func TestAddressPlan(t *testing.T) {
 	w := newWizard(providers[0])
 	*w.blocks["prod"] = "10.50.0.0/16"
-	m := ansiSeq.ReplaceAllString(w.addressMap(), "")
-	cells := strings.Split(m, "\n")[1]
-	// 10.0 hub, 10.8-11 dev, 10.20-23 stg, 10.48-51 prod (pinned), 10.128+ GCP default VPCs.
-	if []rune(cells)[0] != '█' || []rune(cells)[2] != '▓' || []rune(cells)[12] != '▓' || []rune(cells)[32] != '█' || []rune(cells)[1] != '·' {
-		t.Errorf("map = %q", cells)
+	got := ansiSeq.ReplaceAllString(w.addressPlan(), "")
+	for _, want := range []string{
+		"10.0.0.0/16      hub",
+		"10.10.0.0/16     dev",
+		"10.50.0.0/16     prod  (pinned, 10.51.0.0/16 kept for a 2nd region)",
+		"10.128.0.0/9     kept clear: GCP default VPCs",
+		"free             121 of 256 /16 blocks, first 10.1.0.0/16",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
 	}
-	// 256 /16s minus hub, 3 blocks, 3 second regions and 128 kept clear.
-	if !strings.Contains(m, "free (121 /16s)") {
-		t.Errorf("legend = %q", m)
+
+	w.other = "10.5" // half-typed: the plan keeps showing instead of blanking
+	if got := ansiSeq.ReplaceAllString(w.addressPlan(), ""); !strings.Contains(got, "10.10.0.0/16     dev") {
+		t.Errorf("half-typed Other blanked the plan:\n%s", got)
+	}
+	if w.suggested()["dev"] != "10.10.0.0/16" {
+		t.Errorf("half-typed Other blanked the suggestions: %v", w.suggested())
 	}
 }
 
