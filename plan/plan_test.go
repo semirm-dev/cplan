@@ -83,10 +83,10 @@ func TestSizeNodes(t *testing.T) {
 		want     plan.NodePool
 		wantFail bool
 	}{
-		// s2 fits 3 medium pods (CPU-bound): ceil(20/3*1.25) = 9 nodes.
-		{"small env", 20, plan.PodMedium, false, plan.NodePool{MachineType: "s2", Min: 3, Max: 9, PodsPerNode: 3}, false},
-		// s2 and s4 need >12 nodes; s8 fits 13: ceil(100/13*1.25) = 10, rounded to 12 for 3 zones.
-		{"steps up machine, multiples of 3", 100, plan.PodMedium, true, plan.NodePool{MachineType: "s8", Min: 6, Max: 12, PodsPerNode: 13}, false},
+		// s2 fits 3 medium pods (CPU-bound), needing 9 nodes; s4 fits 6: ceil(20/6*1.25) = 5 nodes.
+		{"small env", 20, plan.PodMedium, false, plan.NodePool{MachineType: "s4", Min: 2, Max: 5, PodsPerNode: 6}, false},
+		// s2-s8 need >6 nodes; s16 fits 28: ceil(100/28*1.25) = 5, rounded to 6 for 3 zones.
+		{"steps up machine, multiples of 3", 100, plan.PodMedium, true, plan.NodePool{MachineType: "s16", Min: 3, Max: 6, PodsPerNode: 28}, false},
 		{"HA floor is 3 nodes", 1, plan.PodSmall, true, plan.NodePool{MachineType: "s2", Min: 3, Max: 3, PodsPerNode: 6}, false},
 		{"too big for the pod range", 10000, plan.PodLarge, true, plan.NodePool{}, true},
 		{"zero pods", 0, plan.PodMedium, false, plan.NodePool{}, true},
@@ -119,6 +119,7 @@ func answers() plan.Answers {
 		Database: plan.DatabaseManaged,
 		PodSize:  plan.PodMedium,
 		Ingress:  true,
+		Machines: "e2-standard",
 		Domain:   "example.com",
 	}
 }

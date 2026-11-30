@@ -5,6 +5,8 @@ import (
 	"embed"
 	"fmt"
 	"text/template"
+
+	"cplan/plan"
 )
 
 //go:embed templates/*.tmpl
@@ -12,7 +14,7 @@ var templateFS embed.FS
 
 // "step" is replaced per Render call with a fresh counter.
 var templates = template.Must(template.New("").
-	Funcs(template.FuncMap{"step": func() int { return 0 }}).
+	Funcs(template.FuncMap{"step": func() int { return 0 }, "maxPoolNodes": func() int { return plan.MaxPoolNodes }}).
 	ParseFS(templateFS, "templates/*.tmpl"))
 
 // Render returns the generated files keyed by their path relative to the output dir.

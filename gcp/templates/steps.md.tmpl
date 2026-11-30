@@ -15,16 +15,22 @@ k8s/<env>/             {{if .Ingress}}Gateway + app wiring{{end}}{{if and .Ingre
 | Env | Project | HA | Cluster location | Nodes min/max | Machine | Pods/node | Max app pods | NAT IPs |{{if .CNPG}} Postgres |{{end}}{{if .Ingress}} Hostname |{{end}}
 |---|---|---|---|---|---|---|---|---|{{if .CNPG}}---|{{end}}{{if .Ingress}}---|{{end}}
 {{- range .Envs}}
-| {{.Name}} | `{{.Project}}` | {{if .HA}}yes{{else}}no{{end}} | `{{.Location}}` ({{if .HA}}regional{{else}}zonal{{end}}) | {{.NodeMin}} / {{.NodeMax}} | `{{.MachineType}}` | {{.PodsPerNode}} | {{.MaxPods}} | {{.NATIPs}} |{{if $.CNPG}} {{.DB.Instances}} × `{{.DB.MachineType}}`, {{.DB.Storage}} |{{end}}{{if $.Ingress}} `{{.Hostname}}` |{{end}}
+| {{.Name}} | `{{.Project}}` | {{if .HA}}yes{{else}}no{{end}} | `{{.Location}}` ({{if .HA}}regional{{else}}zonal{{end}}) | {{.NodeMin}} / {{.NodeMax}} | `{{.MachineType}}`{{if .Spot}} (spot){{end}} | {{.PodsPerNode}} | {{.MaxPods}} | {{.NATIPs}} |{{if $.CNPG}} {{.DB.Instances}} × `{{.DB.MachineType}}`, {{.DB.Storage}} |{{end}}{{if $.Ingress}} `{{.Hostname}}` |{{end}}
 {{- end}}
 
-Nodes are sized for these peak app pods ({{.PodSize}} pods): {{range $i, $e := .Envs}}{{if $i}}, {{end}}{{$e.Name}} {{$e.PeakPods}} ({{$e.PodsPerNode}} per node){{end}}. The smallest machine type that fits peak load on 12 nodes or fewer, plus 25% headroom; the cluster autoscaler moves between min and max.
+Nodes are sized for these peak app pods ({{.PodSize}} pods): {{range $i, $e := .Envs}}{{if $i}}, {{end}}{{$e.Name}} {{$e.PeakPods}} ({{$e.PodsPerNode}} per node){{end}}. The smallest `{{.Machines}}` machine that fits peak load on {{maxPoolNodes}} nodes or fewer, plus 25% headroom; the cluster autoscaler moves between min and max.
+{{- range .Envs}}{{if .Spot}}
+
+{{.Name}} runs on Spot VMs: much cheaper, but Google can reclaim a node with 30 seconds' notice and its pods restart elsewhere. Run at least 2 replicas of anything that must stay up, with a PodDisruptionBudget, and keep prod on regular nodes.
+{{- break}}{{end}}{{end}}
 
 HA means a regional cluster (control plane and nodes in 3 zones){{if .CloudSQL}} and a regional Cloud SQL instance with a standby in another zone{{end}}{{if .CNPG}} and 3 Postgres instances, one per zone, with automatic failover by the operator{{end}}. Non-HA envs run in one zone. Sizes are starting points; change them in `envs/<env>/main.tf`{{if .CNPG}} and `k8s/<env>/postgres.yaml`{{end}}.
 
 ## Address plan
 
 Each env gets its own `/16` from `10.0.0.0/8`, cut up the same way. Nothing overlaps, so you can peer the VPCs or add a VPN later without renumbering.
+
+Per env: `/16` = 65,536 IPs. Pods `/17` 32,768 IPs (up to 16,384 pods: GKE reserves 2 IPs per pod, a `/25` per node for its 64, so a new pod never gets an IP that was just freed) · Nodes `/22` 1,024 · Services `/22` 1,024 · Proxy-only `/23` 512 · Private services `/20` 4,096{{if not .CloudSQL}} (reserved, unused without Cloud SQL){{end}} · about 26,000 left free for a second pod range or new subnets.
 
 | Env | Env block | Nodes | Services | Proxy-only |{{if .CloudSQL}} Private services (Cloud SQL) |{{end}} Pods | Kept free for a 2nd region |
 |---|---|---|---|---|{{if .CloudSQL}}---|{{end}}---|---|

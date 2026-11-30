@@ -21,12 +21,13 @@ const (
 )
 
 var (
-	// Machines are the app node types SizeNodes picks from, small to large.
-	Machines = []plan.Machine{
-		{Name: "e2-standard-2", CPU: 2, Mem: 8},
-		{Name: "e2-standard-4", CPU: 4, Mem: 16},
-		{Name: "e2-standard-8", CPU: 8, Mem: 32},
-		{Name: "e2-standard-16", CPU: 16, Mem: 64},
+	// Families maps each offered app node family (all 4 GiB per vCPU) to the boot disk
+	// it needs: N4 can't boot from Persistent Disk.
+	Families = map[string]string{
+		"e2-standard":  "pd-balanced",
+		"n2d-standard": "pd-balanced",
+		"t2d-standard": "pd-balanced",
+		"n4-standard":  "hyperdisk-balanced",
 	}
 
 	// AutoModeRange is where GCP auto-mode and default VPCs put their subnets.
@@ -88,6 +89,7 @@ type Plan struct {
 	StateBucket string
 	Database    plan.Database
 	PodSize     plan.PodSize
+	Machines    string // node machine family
 	Ingress     bool
 	Reserved    []netip.Prefix
 	Envs        []Env
@@ -107,7 +109,7 @@ func (p Plan) Table() (headers []string, rows [][]string) {
 		}
 		rows = append(rows, []string{
 			e.Name, e.Project, ha, e.Location, e.CIDR.Env.String(),
-			fmt.Sprintf("%d-%d", e.NodeMin, e.NodeMax), e.MachineType, fmt.Sprint(e.PodsPerNode), fmt.Sprint(e.MaxPods()), e.CIDR.Pods.String(),
+			fmt.Sprintf("%d-%d", e.NodeMin, e.NodeMax), e.Machine(), fmt.Sprint(e.PodsPerNode), fmt.Sprint(e.MaxPods()), e.CIDR.Pods.String(),
 		})
 	}
 	return headers, rows
@@ -121,12 +123,22 @@ type Env struct {
 	Hostname    string // empty without Ingress
 	PeakPods    int
 	MachineType string
+	DiskType    string // node boot disk, set by the machine family
+	Spot        bool
 	NodeMin     int
 	NodeMax     int
 	PodsPerNode int // how many pods of the chosen size fit on one node
 	NATIPs      int
 	CIDR        Ranges
 	DB          DBSize // only used with CloudNativePG
+}
+
+// Machine is the node machine type, marked when it runs on Spot VMs.
+func (e Env) Machine() string {
+	if e.Spot {
+		return e.MachineType + " (spot)"
+	}
+	return e.MachineType
 }
 
 // MaxPods is how many app pods fit when the autoscaler reaches NodeMax.
@@ -172,6 +184,7 @@ func New(a plan.Answers) (Plan, error) {
 		StateBucket: a.Prefix + "-tfstate",
 		Database:    a.Database,
 		PodSize:     a.PodSize,
+		Machines:    a.Machines,
 		Ingress:     a.Ingress,
 		Reserved:    a.Reserved,
 	}
@@ -182,6 +195,8 @@ func New(a plan.Answers) (Plan, error) {
 			Project:  a.Prefix + "-" + e.Name,
 			HA:       e.HA,
 			PeakPods: e.PeakPods,
+			Spot:     e.Spot,
+			DiskType: Families[a.Machines],
 			Location: a.Region,
 			CIDR:     split(blocks[i]),
 			DB:       dbSize(e.Name, e.HA),
@@ -193,7 +208,7 @@ func New(a plan.Answers) (Plan, error) {
 			env.Hostname = hostname(e.Name, a.Domain)
 		}
 
-		pool, err := SizeNodes(e.PeakPods, a.PodSize, e.HA)
+		pool, err := SizeNodes(e.PeakPods, a.PodSize, e.HA, a.Machines)
 		if err != nil {
 			return Plan{}, fmt.Errorf("%s: %w", e.Name, err)
 		}
@@ -213,9 +228,17 @@ func CheckRegion(s string) error {
 	return nil
 }
 
-// SizeNodes sizes the app node pool with GCP machine types and pod range limits.
-func SizeNodes(peakPods int, size plan.PodSize, ha bool) (plan.NodePool, error) {
-	return plan.SizeNodes(peakPods, size, ha, Machines, MaxPodsPerNode, MaxNodes)
+// SizeNodes sizes the app node pool with a GCP machine family and pod range limits.
+func SizeNodes(peakPods int, size plan.PodSize, ha bool, family string) (plan.NodePool, error) {
+	if _, ok := Families[family]; !ok {
+		return plan.NodePool{}, fmt.Errorf("machine family %q: use e2-standard, n2d-standard, t2d-standard or n4-standard", family)
+	}
+
+	var machines []plan.Machine
+	for _, cpu := range []int{2, 4, 8, 16} {
+		machines = append(machines, plan.Machine{Name: fmt.Sprintf("%s-%d", family, cpu), CPU: float64(cpu), Mem: float64(4 * cpu)})
+	}
+	return plan.SizeNodes(peakPods, size, ha, machines, MaxPodsPerNode, MaxNodes)
 }
 
 func split(b netip.Prefix) Ranges {

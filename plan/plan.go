@@ -42,6 +42,9 @@ func (s PodSize) requests() (cpu, memGi float64) {
 	return 0, 0
 }
 
+// MaxPoolNodes is the node count SizeNodes aims to stay within before picking a bigger machine.
+const MaxPoolNodes = 6
+
 var (
 	ErrNoSpace = errors.New("no free /16 left in 10.0.0.0/8")
 
@@ -60,6 +63,7 @@ type Answers struct {
 	Envs     []EnvAnswer
 	Database Database
 	PodSize  PodSize
+	Machines string // node machine family, e.g. "e2-standard"; the provider checks it
 	Ingress  bool
 	Domain   string         // base domain for public hostnames, required with Ingress
 	Reserved []netip.Prefix // ranges already used elsewhere: on-prem, other clouds, VPN
@@ -68,7 +72,8 @@ type Answers struct {
 type EnvAnswer struct {
 	Name     string
 	HA       bool
-	PeakPods int // app pods at peak, all replicas, HPA max included
+	PeakPods int  // app pods at peak, all replicas, HPA max included
+	Spot     bool // app nodes on Spot VMs: much cheaper, can be reclaimed any time
 }
 
 // Validate checks everything except the region, which only the provider knows.
@@ -185,7 +190,7 @@ func NextRegion(block netip.Prefix) netip.Prefix {
 }
 
 // SizeNodes picks the smallest machine (machines sorted small to large) that runs
-// peakPods on at most 12 nodes (fewer, bigger nodes waste less on per-node overhead),
+// peakPods on at most MaxPoolNodes nodes (fewer, bigger nodes waste less on per-node overhead),
 // with 25% headroom for rolling updates and spikes. With HA, counts are multiples of 3
 // so every zone gets the same. maxNodes is what the provider's pod range can hold.
 func SizeNodes(peakPods int, size PodSize, ha bool, machines []Machine, maxPodsPerNode, maxNodes int) (NodePool, error) {
@@ -214,7 +219,7 @@ func SizeNodes(peakPods int, size PodSize, ha bool, machines []Machine, maxPodsP
 		nodes := int(math.Ceil(float64(peakPods) / float64(perNode) * 1.25))
 
 		pool = NodePool{MachineType: m.Name, Max: roundUp(max(nodes, step), step), PodsPerNode: perNode}
-		if pool.Max <= 12 {
+		if pool.Max <= MaxPoolNodes {
 			break
 		}
 	}

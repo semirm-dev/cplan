@@ -28,6 +28,7 @@ func answers() plan.Answers {
 		Database: plan.DatabaseManaged,
 		PodSize:  plan.PodMedium,
 		Ingress:  true,
+		Machines: "e2-standard",
 		Domain:   "example.com",
 	}
 }
@@ -48,7 +49,7 @@ func TestNew(t *testing.T) {
 	if dev.Hostname != "app.dev.example.com" || prod.Hostname != "app.example.com" {
 		t.Errorf("hostnames = %s, %s", dev.Hostname, prod.Hostname)
 	}
-	if prod.MachineType != "e2-standard-8" || prod.NodeMin != 6 || prod.NodeMax != 12 || prod.NATIPs != 2 {
+	if prod.MachineType != "e2-standard-16" || prod.NodeMin != 3 || prod.NodeMax != 6 || prod.NATIPs != 2 {
 		t.Errorf("prod sizing = %s %d-%d, %d NAT IPs", prod.MachineType, prod.NodeMin, prod.NodeMax, prod.NATIPs)
 	}
 	if prod.DB.Instances != 3 || dev.DB.Instances != 1 {
@@ -217,13 +218,13 @@ func TestProductionPatterns(t *testing.T) {
 				a.Database = plan.DatabaseCNPG
 			},
 			wantBlocks: []string{"10.10.0.0/16"},
-			wantPools:  map[string]string{"prod": "e2-standard-4 3-7 6"},
+			wantPools:  map[string]string{"prod": "e2-standard-8 1-3 13"},
 		},
 		{
 			name:       "classic dev/stg/prod, Cloud SQL, HTTPS",
 			mutate:     func(a *plan.Answers) {},
 			wantBlocks: []string{"10.10.0.0/16", "10.20.0.0/16", "10.30.0.0/16"},
-			wantPools:  map[string]string{"prod": "e2-standard-8 6-12 13"},
+			wantPools:  map[string]string{"prod": "e2-standard-16 3-6 28", "dev": "e2-standard-4 2-5 6"},
 		},
 		{
 			name: "high-traffic API: 1000 small pods in HA prod",
@@ -411,8 +412,8 @@ func TestRenderLabelsGatewayAndLimits(t *testing.T) {
 		t.Error("app namespace isn't labelled for the public Gateway")
 	}
 
-	// prod: 6-12 e2-standard-8 at 13 medium pods per node.
-	if steps := string(files["STEPS.md"]); !strings.Contains(steps, "| 6 / 12 | `e2-standard-8` | 13 | 156 |") || !strings.Contains(steps, "### How far it scales") {
+	// prod: 3-6 e2-standard-16 at 28 medium pods per node.
+	if steps := string(files["STEPS.md"]); !strings.Contains(steps, "| 3 / 6 | `e2-standard-16` | 28 | 168 |") || !strings.Contains(steps, "### How far it scales") {
 		t.Error("STEPS.md is missing pods per node, max pods or the limits table")
 	}
 }
@@ -435,5 +436,30 @@ func TestRegionsAndZones(t *testing.T) {
 		if dev := p.Envs[0]; dev.Location != want {
 			t.Errorf("%s: zonal location = %s, want %s", region, dev.Location, want)
 		}
+	}
+}
+
+func TestMachineFamilyAndSpot(t *testing.T) {
+	a := answers()
+	a.Machines = "n4-standard"
+	a.Envs[0].Spot = true
+	files := render(t, a)
+
+	dev, prod := string(files["envs/dev/main.tf"]), string(files["envs/prod/main.tf"])
+	for _, s := range []string{`node_machine_type = "n4-standard-4"`, `node_disk_type    = "hyperdisk-balanced"`, `node_spot         = true`} {
+		if !strings.Contains(dev, s) {
+			t.Errorf("envs/dev/main.tf missing %s", s)
+		}
+	}
+	if !strings.Contains(prod, `node_spot         = false`) {
+		t.Error("prod must not run on Spot")
+	}
+	if steps := string(files["STEPS.md"]); !strings.Contains(steps, "`n4-standard-4` (spot)") || !strings.Contains(steps, "dev runs on Spot VMs") {
+		t.Error("STEPS.md doesn't mark dev as Spot")
+	}
+
+	a.Machines = "m3-ultramem"
+	if _, err := gcp.New(a); err == nil {
+		t.Error("expected an error for an unknown machine family")
 	}
 }

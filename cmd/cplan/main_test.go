@@ -43,7 +43,7 @@ func TestProvidersComplete(t *testing.T) {
 		if p.build == nil {
 			continue // coming soon
 		}
-		if p.defaultRegion == "" || p.checkRegion == nil || p.sizeNodes == nil || p.managedDB == "" || p.splitHelp == "" || p.sizingHelp == "" {
+		if p.defaultRegion == "" || p.checkRegion == nil || p.sizeNodes == nil || p.managedDB == "" || p.splitHelp == "" || p.sizingHelp == "" || len(p.families) == 0 {
 			t.Errorf("provider %s is enabled but missing fields", p.key)
 		}
 		if err := p.checkRegion(p.defaultRegion); err != nil {

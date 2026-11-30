@@ -36,6 +36,8 @@ module "gke_network" {
   ha                = {{.Env.HA}}
   nat_ip_count      = {{.Env.NATIPs}}
   node_machine_type = "{{.Env.MachineType}}"
+  node_disk_type    = "{{.Env.DiskType}}"
+  node_spot         = {{.Env.Spot}}
   node_min          = {{.Env.NodeMin}}
   node_max          = {{.Env.NodeMax}}
 {{- if .Plan.Ingress}}

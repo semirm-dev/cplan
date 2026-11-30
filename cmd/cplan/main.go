@@ -145,8 +145,9 @@ func ask(prov provider) (plan.Answers, error) {
 		Ingress:  true,
 		Domain:   "example.com",
 	}
+	a.Machines = prov.families[0].Value
 	envs := "dev,stg,prod"
-	var ha []string
+	var ha, spot []string
 
 	basics := huh.NewForm(
 		huh.NewGroup(
@@ -213,6 +214,19 @@ func ask(prov provider) (plan.Answers, error) {
 					return opts
 				}, &envs).
 				Value(&ha),
+			huh.NewMultiSelect[string]().
+				Title("Cheaper nodes that can be interrupted (Spot)").
+				Description("Ticked envs run on Spot VMs: Google's spare machines at 60-91% off. Google can take one back\n"+
+					"at any time with 30s warning; its pods restart on another node, so the app blips briefly.\n"+
+					"Recommended for dev. Unticked envs get regular machines that are never taken away.").
+				OptionsFunc(func() []huh.Option[string] {
+					var opts []huh.Option[string]
+					for _, e := range splitList(envs) {
+						opts = append(opts, huh.NewOption(e, e).Selected(e == "dev"))
+					}
+					return opts
+				}, &envs).
+				Value(&spot),
 			huh.NewSelect[plan.PodSize]().
 				Title("Typical app pod").
 				Description("What an average app pod requests (resources.requests in your Deployments).\n"+
@@ -223,6 +237,12 @@ func ask(prov provider) (plan.Answers, error) {
 					huh.NewOption("Large  · 1 CPU, 2Gi        (heavy JVM, data processing)", plan.PodLarge),
 				).
 				Value(&a.PodSize),
+			huh.NewSelect[string]().
+				Title("Node machines").
+				Description("The machine family for app nodes; cplan picks the size. Same family in every env,\n"+
+					"so stg behaves like prod. Not sure? e2-standard is the cheapest and fine to start with.").
+				Options(prov.families...).
+				Value(&a.Machines),
 		),
 	).WithTheme(theme)
 
@@ -248,11 +268,11 @@ func ask(prov provider) (plan.Answers, error) {
 		load = append(load, huh.NewInput().
 			Title(name+": peak app pods").
 			// Seed the text: huh sizes the group before DescriptionFunc first runs.
-			Description(sizing(prov, pods[i], a.PodSize, envHA)).
-			DescriptionFunc(func() string { return sizing(prov, pods[i], a.PodSize, envHA) }, &pods[i]).
+			Description(sizing(prov, pods[i], a, envHA)).
+			DescriptionFunc(func() string { return sizing(prov, pods[i], a, envHA) }, &pods[i]).
 			Value(&pods[i]).
 			Validate(func(s string) error {
-				_, err := peakPods(prov, s, a.PodSize, envHA)
+				_, err := peakPods(prov, s, a, envHA)
 				return err
 			}))
 	}
@@ -300,30 +320,30 @@ func ask(prov provider) (plan.Answers, error) {
 	a.Reserved, _ = reservedRanges(avoid, other) // already validated by the form
 	for i, name := range names {
 		n, _ := strconv.Atoi(strings.TrimSpace(pods[i])) // already validated by the form
-		a.Envs = append(a.Envs, plan.EnvAnswer{Name: name, HA: slices.Contains(ha, name), PeakPods: n})
+		a.Envs = append(a.Envs, plan.EnvAnswer{Name: name, HA: slices.Contains(ha, name), Spot: slices.Contains(spot, name), PeakPods: n})
 	}
 
 	return a, nil
 }
 
 // sizing describes what a peak pod count turns into, live while typing.
-func sizing(prov provider, s string, size plan.PodSize, ha bool) string {
+func sizing(prov provider, s string, a plan.Answers, ha bool) string {
 	desc := "Count every replica at the busiest moment; if you autoscale (HPA), use its max.\n" +
 		"Leave out Kubernetes' own system pods. A rough guess is fine.\n"
 
-	pool, err := peakPods(prov, s, size, ha)
+	pool, err := peakPods(prov, s, a, ha)
 	if err != nil {
 		return desc + "→ " + err.Error()
 	}
 	return desc + fmt.Sprintf("→ %d to %d nodes of %s, %d pods fit on each", pool.Min, pool.Max, pool.MachineType, pool.PodsPerNode)
 }
 
-func peakPods(prov provider, s string, size plan.PodSize, ha bool) (plan.NodePool, error) {
+func peakPods(prov provider, s string, a plan.Answers, ha bool) (plan.NodePool, error) {
 	n, err := strconv.Atoi(strings.TrimSpace(s))
 	if err != nil {
 		return plan.NodePool{}, errors.New("enter a number of pods")
 	}
-	return prov.sizeNodes(n, size, ha)
+	return prov.sizeNodes(n, a.PodSize, ha, a.Machines)
 }
 
 func defaultAvoid(prov provider) []string {
@@ -357,7 +377,7 @@ func preview(prov provider, envs, avoid []string, other string) string {
 	}
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "Suggested blocks, each split into %s:\n", prov.splitHelp)
+	fmt.Fprintf(&b, "%s\nSuggested blocks:\n", prov.splitHelp)
 	for i, e := range envs {
 		fmt.Fprintf(&b, "  %-6s %-14s (next %s kept free for a 2nd region)\n", e, blocks[i], plan.NextRegion(blocks[i]))
 	}
