@@ -16,7 +16,7 @@ make run web               # same questions in the browser (http://localhost:808
 - **Cloud provider.** Only GCP works for now.
 - **Name prefix, environments, region.** Projects become `<prefix>-<env>`, Terraform state lives in `<prefix>-tfstate`.
 - **Postgres:** managed (Cloud SQL), CloudNativePG in the cluster, or none.
-- **Public HTTPS entrypoint:** static IP, managed cert, Gateway. If yes, it also asks for a base domain.
+- **Public HTTPS entrypoint, per env:** static IP, managed cert, Gateway. If any env has it, it also asks for a base domain.
 - **Shared VPC:** one host project, `<prefix>-net`, owns every env's network and the env projects attach to it. Needs a GCP organization. Off by default.
 - **HA per env:** regional cluster across 3 zones, plus regional DB or 3 CNPG instances.
 - **Typical pod size and peak pods per env.** These decide node count and machine type, and the form shows the result as you type.

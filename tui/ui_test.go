@@ -90,7 +90,7 @@ func TestStepsRender(t *testing.T) {
 
 func TestReviewPanels(t *testing.T) {
 	w := newWizard(flow.Providers[0])
-	w.Base.Database, w.Base.Ingress, w.Base.Domain, w.Base.SharedVPC = plan.DatabaseManaged, true, "example.com", true
+	w.Base.Database, w.HTTPS, w.Base.Domain, w.Base.SharedVPC = plan.DatabaseManaged, []string{"dev", "prod"}, "example.com", true
 	a, err := w.Answers()
 	if err != nil {
 		t.Fatal(err)

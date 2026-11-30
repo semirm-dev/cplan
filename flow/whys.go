@@ -26,12 +26,13 @@ func (s *State) Whys() map[string]Why {
 			"CloudNativePG: a Postgres operator inside the cluster, on its own nodes, backing up to object storage. " +
 			"Cheaper and fully yours, but failover drills, restores and major upgrades become your job.\n\n" +
 			"None: no database, or it lives somewhere else."},
-		"ingress": {"Public HTTPS", "Creates a static IP, a managed TLS certificate and a Gateway that redirects " +
-			"HTTP to HTTPS.\n\nOn for anything people reach from the internet. Off for internal-only clusters, or " +
-			"when another edge (a CDN, an existing load balancer) already takes the traffic."},
+		"https": {"Public HTTPS", "Creates a static IP, a managed TLS certificate and a Gateway that redirects " +
+			"HTTP to HTTPS. The Gateway is a cloud load balancer, billed per env.\n\n" +
+			"On for anything people reach from the internet. Off for internal-only envs, or when another edge " +
+			"(a CDN, an existing load balancer) already takes the traffic. Many teams keep dev internal."},
 		"domain": {"Domain", "prod serves app.<domain>, every other env app.<env>.<domain>.\n\n" +
 			"After applying, you add an A record per env pointing at its IP, and a CNAME that proves you own the " +
-			"domain so the certificate can be issued. STEPS.md lists both. Ignored when HTTPS is off."},
+			"domain so the certificate can be issued. STEPS.md lists both. Only envs with HTTPS on get a hostname."},
 		"sharedVpc": {"Shared VPC", "One host project, <prefix>-net, owns every env's network; the env projects " +
 			"attach to it and only run the clusters and databases. A central team can then own routing, firewall " +
 			"and NAT for all envs.\n\nNeeds a GCP organization. Common in bigger orgs. Off: each env project owns " +

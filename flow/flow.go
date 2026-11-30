@@ -38,6 +38,7 @@ type State struct {
 	Envs   string             // comma-separated env names
 	HA     []string           // env names
 	Spot   []string           // env names
+	HTTPS  []string           // env names
 	Pods   map[string]*string // peak pods per env name; pointers so fields can bind to them
 	Blocks map[string]*string // per env name, a pinned /16 or empty for the suggestion
 	Avoid  []string           // ticked CIDRs from AvoidRanges
@@ -97,7 +98,7 @@ func (s *State) Sync() {
 		}
 	}
 	gone := func(e string) bool { return !slices.Contains(names, e) }
-	s.HA, s.Spot = slices.DeleteFunc(s.HA, gone), slices.DeleteFunc(s.Spot, gone)
+	s.HA, s.Spot, s.HTTPS = slices.DeleteFunc(s.HA, gone), slices.DeleteFunc(s.Spot, gone), slices.DeleteFunc(s.HTTPS, gone)
 }
 
 func (s *State) Answers() (plan.Answers, error) {
@@ -137,9 +138,9 @@ func (s *State) Errors() map[string]string {
 	return errs
 }
 
-// CheckDomain checks the domain, which only matters with HTTPS on.
+// CheckDomain checks the domain, which only matters when an env has HTTPS.
 func (s *State) CheckDomain(d string) error {
-	if !s.Base.Ingress {
+	if len(s.HTTPS) == 0 {
 		return nil
 	}
 	return plan.CheckDomain(d)
@@ -224,7 +225,8 @@ func (s *State) answersWith(other string) (plan.Answers, error) {
 		if err != nil {
 			return a, fmt.Errorf("%s: peak pods %q is not a number", name, *s.Pods[name])
 		}
-		e := plan.EnvAnswer{Name: name, HA: slices.Contains(s.HA, name), Spot: slices.Contains(s.Spot, name), PeakPods: n}
+		e := plan.EnvAnswer{Name: name, HA: slices.Contains(s.HA, name), Spot: slices.Contains(s.Spot, name),
+			HTTPS: slices.Contains(s.HTTPS, name), PeakPods: n}
 		if b := strings.TrimSpace(*s.Blocks[name]); b != "" {
 			if e.Block, err = netip.ParsePrefix(b); err != nil {
 				return a, fmt.Errorf("%s: %q is not a CIDR, e.g. 10.50.0.0/16", name, b)

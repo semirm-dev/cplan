@@ -25,12 +25,12 @@ output "sql_connection_name" {
 {{- if .Ingress}}
 
 output "ingress_ip" {
-  value = google_compute_global_address.ingress.address
+  value = one(google_compute_global_address.ingress[*].address)
 }
 
 # Create this CNAME at your DNS provider so the certificate can be issued.
 output "cert_dns_authorization" {
-  value = google_certificate_manager_dns_authorization.app.dns_resource_record
+  value = one(google_certificate_manager_dns_authorization.app[*].dns_resource_record)
 }
 {{- end}}
 {{- if .CNPG}}

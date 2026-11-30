@@ -86,9 +86,15 @@ func reviewPanels(w *wizard, a plan.Answers, res flow.Result, buildErr error) []
 		}).full()}
 	}
 
+	var httpsEnvs []string
+	for _, e := range a.Envs {
+		if e.HTTPS {
+			httpsEnvs = append(httpsEnvs, e.Name)
+		}
+	}
 	https := "HTTPS off"
-	if a.Ingress {
-		https = "HTTPS on " + a.Domain
+	if len(httpsEnvs) > 0 {
+		https = "HTTPS " + strings.Join(httpsEnvs, ",") + " · " + a.Domain
 	}
 	if a.SharedVPC {
 		https += " · Shared VPC"

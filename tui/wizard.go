@@ -58,12 +58,6 @@ func (w *wizard) project() *huh.Form {
 		}
 		return "→ unknown region"
 	}
-	hosts := func() string {
-		if !w.Base.Ingress {
-			return "→ not used: HTTPS is off"
-		}
-		return "→ app." + w.Base.Domain + " for prod, app.<env>." + w.Base.Domain
-	}
 
 	prefix := huh.NewInput().Title("Name prefix").
 		Description(names()).DescriptionFunc(names, []any{&w.Base.Prefix, &w.Envs}).
@@ -80,10 +74,6 @@ func (w *wizard) project() *huh.Form {
 			huh.NewOption("CloudNativePG   in-cluster, cheaper", plan.DatabaseCNPG),
 			huh.NewOption("None", plan.DatabaseNone),
 		).Value(&w.Base.Database)
-	https := huh.NewConfirm().Title("Public HTTPS").Inline(true).Affirmative("on").Negative("off").Value(&w.Base.Ingress)
-	domain := huh.NewInput().Title("Domain").
-		Description(hosts()).DescriptionFunc(hosts, []any{&w.Base.Domain, &w.Base.Ingress}).
-		Value(&w.Base.Domain).Validate(w.CheckDomain)
 	shared := huh.NewConfirm().Title("Shared VPC").Inline(true).Affirmative("on").Negative("off").Value(&w.Base.SharedVPC)
 
 	whys := map[huh.Field]why{
@@ -94,16 +84,23 @@ func (w *wizard) project() *huh.Form {
 			return x.Title, x.Text + "\n\n" + region()
 		},
 		db:     w.whyOf("database"),
-		https:  w.whyOf("ingress"),
-		domain: w.whyOf("domain"),
 		shared: w.whyOf("sharedVpc"),
 	}
-	return stepForm(w.header(0), whys, newPanel("Project", prefix, envs, reg, db, https, domain, shared))
+	return stepForm(w.header(0), whys, newPanel("Project", prefix, envs, reg, db, shared))
 }
 
 func (w *wizard) environments() *huh.Form {
 	w.Sync()
-	g := newGrid(w.EnvNames(), gridColumn{"HA", &w.HA}, gridColumn{"Spot", &w.Spot})
+	g := newGrid(w.EnvNames(), gridColumn{"HA", &w.HA}, gridColumn{"Spot", &w.Spot}, gridColumn{"HTTPS", &w.HTTPS})
+	hosts := func() string {
+		if len(w.HTTPS) == 0 {
+			return "→ not used: no env has HTTPS"
+		}
+		return "→ app." + w.Base.Domain + " for prod, app.<env>." + w.Base.Domain
+	}
+	domain := huh.NewInput().Title("Domain").
+		Description(hosts()).DescriptionFunc(hosts, []any{&w.Base.Domain, &w.HTTPS}).
+		Value(&w.Base.Domain).Validate(w.CheckDomain)
 	pod := huh.NewSelect[plan.PodSize]().Title("Typical pod").
 		Options(
 			huh.NewOption("Small   250m CPU, 512Mi", plan.PodSmall),
@@ -116,16 +113,17 @@ func (w *wizard) environments() *huh.Form {
 		g: func() (string, string) {
 			env, col := g.cell()
 			state := "off"
-			if slices.Contains(map[string][]string{"HA": w.HA, "Spot": w.Spot}[col], env) {
+			if slices.Contains(map[string][]string{"HA": w.HA, "Spot": w.Spot, "HTTPS": w.HTTPS}[col], env) {
 				state = "on"
 			}
 			x := w.Whys()[strings.ToLower(col)]
 			return x.Title + " for " + env, x.Text + "\n\n→ " + env + ": " + state
 		},
+		domain:   w.whyOf("domain"),
 		pod:      w.whyOf("podSize"),
 		machines: w.whyOf("machines"),
 	}
-	return stepForm(w.header(1), whys, newPanel("Environments", g, pod, machines))
+	return stepForm(w.header(1), whys, newPanel("Environments", g, domain, pod, machines))
 }
 
 // capacityRow is what peak pods s turn into for an env, as a row of the capacity table.

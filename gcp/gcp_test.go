@@ -22,15 +22,21 @@ func answers() plan.Answers {
 		Prefix: "acme",
 		Region: "europe-west1",
 		Envs: []plan.EnvAnswer{
-			{Name: "dev", PeakPods: 20},
-			{Name: "stg", HA: true, PeakPods: 50},
-			{Name: "prod", HA: true, PeakPods: 100},
+			{Name: "dev", PeakPods: 20, HTTPS: true},
+			{Name: "stg", HA: true, PeakPods: 50, HTTPS: true},
+			{Name: "prod", HA: true, PeakPods: 100, HTTPS: true},
 		},
 		Database: plan.DatabaseManaged,
 		PodSize:  plan.PodMedium,
-		Ingress:  true,
 		Machines: "e2-standard",
 		Domain:   "example.com",
+	}
+}
+
+// setHTTPS turns public HTTPS on or off for every env.
+func setHTTPS(a *plan.Answers, on bool) {
+	for i := range a.Envs {
+		a.Envs[i].HTTPS = on
 	}
 }
 
@@ -92,7 +98,8 @@ func TestRenderComponents(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			a := answers()
-			a.Database, a.Ingress = tt.db, tt.ingress
+			a.Database = tt.db
+			setHTTPS(&a, tt.ingress)
 			files := render(t, a)
 
 			module := files["modules/gke-network/main.tf"]
@@ -144,11 +151,12 @@ func TestTerraformValidate(t *testing.T) {
 
 	cache := t.TempDir()
 	variants := map[string]func(*plan.Answers){
-		"cloudsql+https": func(a *plan.Answers) {},
-		"cnpg":           func(a *plan.Answers) { a.Database, a.Ingress = plan.DatabaseCNPG, false },
-		"minimal":        func(a *plan.Answers) { a.Database, a.Ingress = plan.DatabaseNone, false },
-		"shared":         func(a *plan.Answers) { a.SharedVPC = true },
-		"shared-minimal": func(a *plan.Answers) { a.Database, a.Ingress, a.SharedVPC = plan.DatabaseNone, false, true },
+		"cloudsql+https":  func(a *plan.Answers) {},
+		"cnpg":            func(a *plan.Answers) { a.Database = plan.DatabaseCNPG; setHTTPS(a, false) },
+		"minimal":         func(a *plan.Answers) { a.Database = plan.DatabaseNone; setHTTPS(a, false) },
+		"https-prod-only": func(a *plan.Answers) { a.Envs[0].HTTPS, a.Envs[1].HTTPS = false, false },
+		"shared":          func(a *plan.Answers) { a.SharedVPC = true },
+		"shared-minimal":  func(a *plan.Answers) { a.Database, a.SharedVPC = plan.DatabaseNone, true; setHTTPS(a, false) },
 	}
 
 	for name, mutate := range variants {
@@ -244,7 +252,8 @@ func TestProductionPatterns(t *testing.T) {
 		{
 			name: "data processing: 200 large pods, no public entrypoint",
 			mutate: func(a *plan.Answers) {
-				a.PodSize, a.Ingress = plan.PodLarge, false
+				a.PodSize = plan.PodLarge
+				setHTTPS(a, false)
 				a.Envs[2].PeakPods = 200
 			},
 			wantPools: map[string]string{"prod": "e2-standard-16 6-18 15"},
@@ -252,7 +261,8 @@ func TestProductionPatterns(t *testing.T) {
 		{
 			name: "internal-only platform: no database, no ingress",
 			mutate: func(a *plan.Answers) {
-				a.Database, a.Ingress, a.Domain = plan.DatabaseNone, false, ""
+				a.Database, a.Domain = plan.DatabaseNone, ""
+				setHTTPS(a, false)
 			},
 			wantBlocks: []string{"10.10.0.0/16", "10.20.0.0/16", "10.30.0.0/16"},
 		},
@@ -377,8 +387,8 @@ func checkInvariants(t *testing.T, a plan.Answers, p gcp.Plan) {
 		}
 		_, gw := files["k8s/"+e.Name+"/gateway.yaml"]
 		_, pg := files["k8s/"+e.Name+"/postgres.yaml"]
-		if gw != a.Ingress || pg != p.CNPG() {
-			t.Errorf("%s: gateway.yaml %v (ingress %v), postgres.yaml %v (cnpg %v)", e.Name, gw, a.Ingress, pg, p.CNPG())
+		if gw != (e.Hostname != "") || pg != p.CNPG() {
+			t.Errorf("%s: gateway.yaml %v (hostname %q), postgres.yaml %v (cnpg %v)", e.Name, gw, e.Hostname, pg, p.CNPG())
 		}
 	}
 }
@@ -627,5 +637,28 @@ func TestStepsSharedVPC(t *testing.T) {
 		if strings.Contains(steps, s) {
 			t.Errorf("STEPS.md without Shared VPC contains %q", s)
 		}
+	}
+}
+
+func TestHTTPSPerEnv(t *testing.T) {
+	a := answers()
+	a.Envs[0].HTTPS = false
+	files := render(t, a)
+
+	if _, ok := files["k8s/dev/gateway.yaml"]; ok {
+		t.Error("dev has HTTPS off but gets a Gateway")
+	}
+	if _, ok := files["k8s/prod/gateway.yaml"]; !ok {
+		t.Error("prod has HTTPS on but gets no Gateway")
+	}
+	if strings.Contains(string(files["envs/dev/main.tf"]), "domain") {
+		t.Error("envs/dev/main.tf sets a domain with HTTPS off")
+	}
+	if !strings.Contains(string(files["envs/prod/main.tf"]), `domain            = "app.example.com"`) {
+		t.Error("envs/prod/main.tf doesn't set its domain")
+	}
+	steps := string(files["STEPS.md"])
+	if strings.Contains(steps, "_acme-challenge.app.dev") || !strings.Contains(steps, "_acme-challenge.app.example.com") {
+		t.Error("STEPS.md DNS records don't follow per-env HTTPS")
 	}
 }

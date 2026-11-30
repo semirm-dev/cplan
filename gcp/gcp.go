@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"net/netip"
+	"slices"
 	"strings"
 
 	"cplan/plan"
@@ -92,7 +93,6 @@ type Plan struct {
 	Database    plan.Database
 	PodSize     plan.PodSize
 	Machines    string // node machine family
-	Ingress     bool
 	SharedVPC   bool
 	HostProject string // owns every env's network with SharedVPC, empty otherwise
 	Reserved    []netip.Prefix
@@ -131,6 +131,11 @@ func (p Plan) CloudSQL() bool { return p.Database == plan.DatabaseManaged }
 
 func (p Plan) CNPG() bool { return p.Database == plan.DatabaseCNPG }
 
+// Ingress is whether any env has public HTTPS.
+func (p Plan) Ingress() bool {
+	return slices.ContainsFunc(p.Envs, func(e Env) bool { return e.Hostname != "" })
+}
+
 // Table is the per-env overview for a summary screen.
 func (p Plan) Table() (headers []string, rows [][]string) {
 	headers = []string{"ENV", "PROJECT", "HA", "LOCATION", "BLOCK", "NODES", "MACHINE", "PODS/NODE", "MAX PODS", "POD RANGE", "HOSTNAME"}
@@ -152,7 +157,7 @@ type Env struct {
 	Project     string
 	HA          bool
 	Location    string // the region for HA, a single zone otherwise
-	Hostname    string // empty without Ingress
+	Hostname    string // empty without HTTPS
 	PeakPods    int
 	MachineType string
 	DiskType    string // node boot disk, set by the machine family
@@ -217,7 +222,6 @@ func New(a plan.Answers) (Plan, error) {
 		Database:    a.Database,
 		PodSize:     a.PodSize,
 		Machines:    a.Machines,
-		Ingress:     a.Ingress,
 		SharedVPC:   a.SharedVPC,
 		Reserved:    a.Reserved,
 	}
@@ -243,7 +247,7 @@ func New(a plan.Answers) (Plan, error) {
 		if !e.HA {
 			env.Location = a.Region + "-" + Regions[a.Region][:1] // the region's first zone
 		}
-		if a.Ingress {
+		if e.HTTPS {
 			env.Hostname = hostname(e.Name, a.Domain)
 		}
 

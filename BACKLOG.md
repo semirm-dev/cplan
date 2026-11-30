@@ -81,3 +81,7 @@ module, Cluster.dev). No order.
   there. The address plan is unchanged.
 - **v0.7.0: "why" on the web page.** The TUI's "why" texts per field moved to `flow.Whys`;
   the page shows the focused field's in a box under each step.
+- **v0.8.0: HTTPS per env.** HTTPS is a column next to HA and Spot instead of one switch, so
+  dev can stay internal and skip the load balancer's cost. The domain is asked on the
+  Environments step and only required when an env has HTTPS. The module's HTTPS resources now
+  use `count`, so their addresses gained `[0]`.

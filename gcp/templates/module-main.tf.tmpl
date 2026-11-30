@@ -358,12 +358,16 @@ resource "google_service_account_iam_member" "pg_backup_workload_identity" {
 # ---------------------------------------------------------------- Public entrypoint
 
 resource "google_compute_global_address" "ingress" {
+  count = var.domain == null ? 0 : 1
+
   name = "${var.env}-ingress-ip"
 
   depends_on = [google_project_service.apis]
 }
 
 resource "google_certificate_manager_dns_authorization" "app" {
+  count = var.domain == null ? 0 : 1
+
   name   = "${var.env}-app-dnsauth"
   domain = var.domain
 
@@ -371,23 +375,29 @@ resource "google_certificate_manager_dns_authorization" "app" {
 }
 
 resource "google_certificate_manager_certificate" "app" {
+  count = var.domain == null ? 0 : 1
+
   name = "${var.env}-app-cert"
   managed {
     domains            = [var.domain]
-    dns_authorizations = [google_certificate_manager_dns_authorization.app.id]
+    dns_authorizations = [google_certificate_manager_dns_authorization.app[0].id]
   }
 }
 
 resource "google_certificate_manager_certificate_map" "app" {
+  count = var.domain == null ? 0 : 1
+
   name = "${var.env}-certmap"
 
   depends_on = [google_project_service.apis]
 }
 
 resource "google_certificate_manager_certificate_map_entry" "app" {
+  count = var.domain == null ? 0 : 1
+
   name         = "${var.env}-app"
-  map          = google_certificate_manager_certificate_map.app.name
+  map          = google_certificate_manager_certificate_map.app[0].name
   hostname     = var.domain
-  certificates = [google_certificate_manager_certificate.app.id]
+  certificates = [google_certificate_manager_certificate.app[0].id]
 }
 {{- end}}

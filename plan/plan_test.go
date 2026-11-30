@@ -116,10 +116,9 @@ func answers() plan.Answers {
 	return plan.Answers{
 		Prefix:   "acme",
 		Region:   "anywhere",
-		Envs:     []plan.EnvAnswer{{Name: "dev", PeakPods: 20}, {Name: "prod", HA: true, PeakPods: 100}},
+		Envs:     []plan.EnvAnswer{{Name: "dev", PeakPods: 20}, {Name: "prod", HA: true, HTTPS: true, PeakPods: 100}},
 		Database: plan.DatabaseManaged,
 		PodSize:  plan.PodMedium,
-		Ingress:  true,
 		Machines: "e2-standard",
 		Domain:   "example.com",
 	}
@@ -131,14 +130,14 @@ func TestValidate(t *testing.T) {
 	}
 
 	tests := map[string]func(*plan.Answers){
-		"short prefix":      func(a *plan.Answers) { a.Prefix = "ab" },
-		"trailing hyphen":   func(a *plan.Answers) { a.Prefix = "acme-" },
-		"no envs":           func(a *plan.Answers) { a.Envs = nil },
-		"uppercase env":     func(a *plan.Answers) { a.Envs[0].Name = "Dev" },
-		"duplicate env":     func(a *plan.Answers) { a.Envs[1].Name = "dev" },
-		"ingress no domain": func(a *plan.Answers) { a.Domain = "" },
-		"unknown database":  func(a *plan.Answers) { a.Database = "mysql" },
-		"unknown pod size":  func(a *plan.Answers) { a.PodSize = "huge" },
+		"short prefix":     func(a *plan.Answers) { a.Prefix = "ab" },
+		"trailing hyphen":  func(a *plan.Answers) { a.Prefix = "acme-" },
+		"no envs":          func(a *plan.Answers) { a.Envs = nil },
+		"uppercase env":    func(a *plan.Answers) { a.Envs[0].Name = "Dev" },
+		"duplicate env":    func(a *plan.Answers) { a.Envs[1].Name = "dev" },
+		"https no domain":  func(a *plan.Answers) { a.Domain = "" },
+		"unknown database": func(a *plan.Answers) { a.Database = "mysql" },
+		"unknown pod size": func(a *plan.Answers) { a.PodSize = "huge" },
 	}
 
 	for name, mutate := range tests {

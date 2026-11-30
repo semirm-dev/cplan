@@ -33,9 +33,10 @@ variable "ha" {
 }
 {{- if .Ingress}}
 
-# Public hostname served by the load balancer.
+# Public hostname served by the load balancer; null for an env without HTTPS.
 variable "domain" {
-  type = string
+  type    = string
+  default = null
 }
 {{- end}}
 {{- if not .SharedVPC}}

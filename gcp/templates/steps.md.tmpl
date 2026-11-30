@@ -10,7 +10,7 @@ network/main.tf        Shared VPC host project {{.HostProject}}: every env's net
 modules/shared-vpc/    one env's network in the host, attached to its env project
 {{- end}}
 {{- if or .Ingress .CNPG}}
-k8s/<env>/             {{if .Ingress}}Gateway + app wiring{{end}}{{if and .Ingress .CNPG}}, {{end}}{{if .CNPG}}Postgres cluster + backups{{end}}
+k8s/<env>/             {{if .Ingress}}Gateway + app wiring (HTTPS envs){{end}}{{if and .Ingress .CNPG}}, {{end}}{{if .CNPG}}Postgres cluster + backups{{end}}
 {{- end}}
 ```
 
@@ -19,7 +19,7 @@ k8s/<env>/             {{if .Ingress}}Gateway + app wiring{{end}}{{if and .Ingre
 | Env | Project | HA | Cluster location | Nodes min/max | Machine | Pods/node | Max app pods | NAT IPs |{{if .CNPG}} Postgres |{{end}}{{if .Ingress}} Hostname |{{end}}
 |---|---|---|---|---|---|---|---|---|{{if .CNPG}}---|{{end}}{{if .Ingress}}---|{{end}}
 {{- range .Envs}}
-| {{.Name}} | `{{.Project}}` | {{if .HA}}yes{{else}}no{{end}} | `{{.Location}}` ({{if .HA}}regional{{else}}zonal{{end}}) | {{.NodeMin}} / {{.NodeMax}} | `{{.MachineType}}`{{if .Spot}} (spot){{end}} | {{.PodsPerNode}} | {{.MaxPods}} | {{.NATIPs}} |{{if $.CNPG}} {{.DB.Instances}} × `{{.DB.MachineType}}`, {{.DB.Storage}} |{{end}}{{if $.Ingress}} `{{.Hostname}}` |{{end}}
+| {{.Name}} | `{{.Project}}` | {{if .HA}}yes{{else}}no{{end}} | `{{.Location}}` ({{if .HA}}regional{{else}}zonal{{end}}) | {{.NodeMin}} / {{.NodeMax}} | `{{.MachineType}}`{{if .Spot}} (spot){{end}} | {{.PodsPerNode}} | {{.MaxPods}} | {{.NATIPs}} |{{if $.CNPG}} {{.DB.Instances}} × `{{.DB.MachineType}}`, {{.DB.Storage}} |{{end}}{{if $.Ingress}} {{with .Hostname}}`{{.}}`{{else}}none{{end}} |{{end}}
 {{- end}}
 
 Nodes are sized for these peak app pods ({{.PodSize}} pods): {{range $i, $e := .Envs}}{{if $i}}, {{end}}{{$e.Name}} {{$e.PeakPods}} ({{$e.PodsPerNode}} per node){{end}}. The smallest `{{.Machines}}` machine that fits peak load on {{maxPoolNodes}} nodes or fewer, plus 25% headroom; the cluster autoscaler moves between min and max.
@@ -132,7 +132,7 @@ gcloud compute networks delete default --project=$P --quiet
 
 ## {{step}}. DNS
 
-For each env, read the outputs and create two records at your DNS provider:
+For each env with HTTPS, read the outputs and create two records at your DNS provider:
 
 ```bash
 terraform -chdir=envs/<env> output ingress_ip
@@ -141,10 +141,10 @@ terraform -chdir=envs/<env> output cert_dns_authorization
 
 | Env | Record | Type | Value |
 |---|---|---|---|
-{{- range .Envs}}
+{{- range .Envs}}{{if .Hostname}}
 | {{.Name}} | `{{.Hostname}}` | A | `ingress_ip` |
 | {{.Name}} | `_acme-challenge.{{.Hostname}}` | CNAME | `data` from `cert_dns_authorization` |
-{{- end}}
+{{- end}}{{end}}
 
 The certificate is issued once the CNAME is visible, even before the A record points anywhere.
 {{- end}}
@@ -155,7 +155,7 @@ You need `roles/container.developer` (or higher) in the project. No VPN or basti
 {{range .Envs}}
 ```bash
 gcloud container clusters get-credentials {{.Name}}-gke --location={{.Location}} --project={{.Project}} --dns-endpoint
-{{- if $.Ingress}}
+{{- if .Hostname}}
 kubectl apply -f k8s/{{.Name}}/gateway.yaml
 kubectl apply -f k8s/{{.Name}}/app.yaml   # edit the placeholder Service name/ports first
 {{- end}}
@@ -246,7 +246,7 @@ EOF
 kubectl get backup -n db pg-first   # PHASE completed
 gcloud storage ls gs://{{.Project}}-pg-backups/
 {{- end}}
-{{- if $.Ingress}}
+{{- if .Hostname}}
 # certificate ACTIVE, Gateway PROGRAMMED, redirect + TLS working (LB takes 5-10 min)
 gcloud certificate-manager certificates describe {{.Name}}-app-cert --project={{.Project}} --format='value(managed.state)'
 kubectl get gateway -n infra external

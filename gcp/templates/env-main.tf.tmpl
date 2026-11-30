@@ -45,7 +45,7 @@ module "gke_network" {
   node_spot         = {{.Env.Spot}}
   node_min          = {{.Env.NodeMin}}
   node_max          = {{.Env.NodeMax}}
-{{- if .Plan.Ingress}}
+{{- if .Env.Hostname}}
   domain            = "{{.Env.Hostname}}"
 {{- end}}
 {{- if .Plan.CNPG}}
@@ -76,7 +76,7 @@ output "sql_connection_name" {
   value = module.gke_network.sql_connection_name
 }
 {{- end}}
-{{- if .Plan.Ingress}}
+{{- if .Env.Hostname}}
 
 output "ingress_ip" {
   value = module.gke_network.ingress_ip

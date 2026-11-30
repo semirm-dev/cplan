@@ -64,8 +64,7 @@ type Answers struct {
 	Database Database
 	PodSize  PodSize
 	Machines string // node machine family, e.g. "e2-standard"; the provider checks it
-	Ingress  bool
-	Domain   string // base domain for public hostnames, required with Ingress
+	Domain   string // base domain for public hostnames, required when an env has HTTPS
 	// SharedVPC puts every env's network in one host project the env projects attach to.
 	SharedVPC bool
 	Reserved  []netip.Prefix // ranges already used elsewhere: on-prem, other clouds, VPN
@@ -76,6 +75,7 @@ type EnvAnswer struct {
 	HA       bool
 	PeakPods int          // app pods at peak, all replicas, HPA max included
 	Spot     bool         // app nodes on Spot VMs: much cheaper, can be reclaimed any time
+	HTTPS    bool         // public HTTPS entrypoint: static IP, managed cert, Gateway
 	Block    netip.Prefix // a /16 the user pinned; zero means use the next free one
 }
 
@@ -105,7 +105,7 @@ func (a Answers) Validate() error {
 		return fmt.Errorf("database %q: use none, managed or cnpg", a.Database)
 	}
 
-	if a.Ingress {
+	if slices.ContainsFunc(a.Envs, func(e EnvAnswer) bool { return e.HTTPS }) {
 		if err := CheckDomain(a.Domain); err != nil {
 			return fmt.Errorf("domain %q: %w", a.Domain, err)
 		}

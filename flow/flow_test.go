@@ -53,11 +53,11 @@ func TestStateEnvEdit(t *testing.T) {
 
 func TestDomainOnlyWithHTTPS(t *testing.T) {
 	s := flow.New(flow.Providers[0])
-	s.Base.Ingress = false
+	s.HTTPS = nil
 	if err := s.CheckDomain(""); err != nil {
 		t.Errorf("no HTTPS, empty domain: %v", err)
 	}
-	s.Base.Ingress = true
+	s.HTTPS = []string{"prod"}
 	if err := s.CheckDomain(""); err == nil {
 		t.Error("HTTPS needs a domain")
 	}
@@ -214,7 +214,7 @@ func TestWriteFilesLeavesNothingOnFailure(t *testing.T) {
 
 func TestWhys(t *testing.T) {
 	whys := flow.New(flow.Providers[0]).Whys()
-	for _, k := range []string{"prefix", "envs", "region", "database", "ingress", "domain", "sharedVpc", "ha", "spot", "podSize", "machines", "pods", "avoid", "other", "blocks"} {
+	for _, k := range []string{"prefix", "envs", "region", "database", "https", "domain", "sharedVpc", "ha", "spot", "podSize", "machines", "pods", "avoid", "other", "blocks"} {
 		if w := whys[k]; w.Title == "" || w.Text == "" {
 			t.Errorf("why for %s = %+v", k, w)
 		}
