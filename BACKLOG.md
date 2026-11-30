@@ -62,14 +62,16 @@ module, Cluster.dev). No order.
 - **Multi-region.** The `/16` after each env is already kept free for a second region.
 - **Memorystore** (Redis), next to the Postgres choice.
 - **Cloud Armor rules** on the public entrypoint (rate limiting, basic WAF).
-- **Web page polish.** The TUI's longer "why" texts per field, and a download-as-zip button
-  next to writing to `OUT`.
+- **Web page polish.** The TUI's longer "why" texts per field.
 
 ## Done
 
 - **v0.5.0: web frontend.** `make run web` asks the same questions in the browser, shows the
-  address plan, sizing, STEPS.md and the file list as you type, and writes to `OUT` like the
-  TUI. It opens the system's default browser.
+  address plan, sizing, STEPS.md and the file list as you type. It opens the system's default
+  browser.
+- **Unreleased: web downloads a zip.** The web page downloads the plan as
+  `<prefix>-infra.zip` instead of writing to `OUT`, so nothing is written on the machine
+  running the server.
 - **v0.5.0: shared `flow` package.** Answers, checks, the address plan, sizing, review checks,
   writing files and the provider list moved out of the TUI into `flow/`. `tui/` and `web/` only
   bind fields and render, so another frontend is one package plus a branch in `cmd/cplan`.

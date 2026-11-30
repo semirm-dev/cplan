@@ -10,6 +10,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"cplan/flow"
+	"cplan/plan"
 )
 
 func TestHeader(t *testing.T) {
@@ -89,6 +90,7 @@ func TestStepsRender(t *testing.T) {
 
 func TestReviewPanels(t *testing.T) {
 	w := newWizard(flow.Providers[0])
+	w.Base.Database, w.Base.Ingress, w.Base.Domain = plan.DatabaseManaged, true, "example.com"
 	a, err := w.Answers()
 	if err != nil {
 		t.Fatal(err)

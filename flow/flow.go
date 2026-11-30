@@ -50,11 +50,9 @@ func New(prov Provider) *State {
 		Base: plan.Answers{
 			Prefix:   "acme",
 			Region:   prov.DefaultRegion,
-			Database: plan.DatabaseManaged,
+			Database: plan.DatabaseNone,
 			PodSize:  plan.PodMedium,
 			Machines: prov.Families[0].Value,
-			Ingress:  true,
-			Domain:   "example.com",
 		},
 		Envs:   "dev,stg,prod",
 		Pods:   map[string]*string{},

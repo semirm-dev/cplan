@@ -8,7 +8,7 @@ Right now it does Google Cloud (GKE). AWS and Azure show up in the picker as "co
 make                       # list targets
 make run                   # writes to ./infra
 make run OUT=../my-infra   # or anywhere else (must be empty or missing)
-make run web               # same questions in the browser, on http://localhost:8080
+make run web               # same questions in the browser (http://localhost:8080), plan downloads as a zip
 ```
 
 ## What it asks

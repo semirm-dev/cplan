@@ -7,6 +7,7 @@
 <style>
 :root { --paper: #efe6d2; --card: #fbf7ee; --ink: #2b2418; --muted: #5e5340; --accent: #a4441f; --rule: #b9ab8d; }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.5 "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace; min-height: 100vh; display: flex; flex-direction: column; }
 button, input, select { font: inherit; color: inherit; }
 header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; padding: 16px 32px; border-bottom: 2px solid var(--ink); }
@@ -117,7 +118,7 @@ function renderStep() {
         { Value: 'cnpg', Label: 'CloudNativePG · in-cluster, cheaper' },
         { Value: 'none', Label: 'none' }], S.database)}</select></label>
       <label class="check"><input type="checkbox" data-k="ingress" ${S.ingress ? 'checked' : ''}> public HTTPS (static IP, managed cert, Gateway)</label>
-      <label class="f">domain<input type="text" data-k="domain" value="${esc(S.domain)}" autocomplete="off" ${S.ingress ? '' : 'disabled'}>${err('domain')}</label>`,
+      <label class="f" id="domain" ${S.ingress ? '' : 'hidden'}>domain, e.g. example.com<input type="text" data-k="domain" value="${esc(S.domain)}" autocomplete="off">${err('domain')}</label>`,
     environments: () => `
       <div class="box"><table>
         <thead><tr><th scope="col">env</th><th scope="col">HA · 3 zones</th><th scope="col">Spot · cheap, can vanish</th></tr></thead>
@@ -159,7 +160,7 @@ function renderStep() {
   const n = String(step + 1).padStart(2, '0');
   const next = step < STEPS.length - 1
     ? `<button type="button" class="btn go" data-go="${step + 1}">next: ${STEPS[step + 1]} &gt;</button>`
-    : `<button type="button" class="btn go" id="write">write files</button>`;
+    : `<button type="button" class="btn go" id="download">download .zip</button>`;
   $('#step').innerHTML = `
     <div><h1 tabindex="-1">${n} / ${id}</h1></div>
     ${body}
@@ -191,7 +192,7 @@ function update() {
       : (V.checks || []).map(c => `<li><span class="acc">!</span> ${esc(c)}</li>`).join('') +
         `<li>✓ every env fits its peak with 25% spare · no block overlaps a kept-clear range</li>`;
     $('#note').textContent = V.note;
-    $('#write').disabled = !!V.buildError;
+    $('#download').disabled = !!V.buildError;
   }
 
   $('#tabs').innerHTML = TABS.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === tab}">${l}${k === 'files' && V.files ? ` (${V.files.length})` : ''}</button>`).join('');
@@ -224,12 +225,23 @@ document.addEventListener('click', async e => {
   if (!t) return;
   if (t.dataset.go) go(+t.dataset.go);
   if (t.dataset.tab) { tab = t.dataset.tab; update(); }
-  if (t.id === 'write') {
+  if (t.id === 'download') {
     const msg = $('#msg');
     t.disabled = true;
-    try { msg.className = ''; msg.textContent = (await post('/api/write', S)).message; }
-    catch (err) { msg.className = 'bad'; msg.textContent = '✗ ' + err.message; t.disabled = false; }
+    try {
+      const r = await fetch('/api/download', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(S) });
+      if (!r.ok) throw new Error((await r.text()).trim());
+      const name = (r.headers.get('Content-Disposition') || '').match(/filename="(.+)"/)?.[1] || 'infra.zip';
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(await r.blob());
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      msg.className = ''; msg.textContent = `downloaded ${name} · unzip it and start with STEPS.md`;
+    } catch (err) { msg.className = 'bad'; msg.textContent = '✗ ' + err.message; }
+    t.disabled = false;
   }
+
 });
 
 $('#step').addEventListener('input', e => {
@@ -240,7 +252,7 @@ $('#step').addEventListener('input', e => {
     const l = S[list] = (S[list] || []).filter(v => v !== el.value);
     if (el.checked) l.push(el.value);
   }
-  if (k === 'ingress') { const d = $('[data-k=domain]'); if (d) d.disabled = !el.checked; }
+  if (k === 'ingress') $('#domain').hidden = !el.checked;
   schedule();
 });
 

@@ -3,16 +3,18 @@
 package web
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"mime"
 	"net"
 	"net/http"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"time"
@@ -120,8 +122,8 @@ func newView(s *flow.State) view {
 }
 
 // Serve runs the planner as a web page on addr and opens it in the system's default
-// browser, until ctx is done. Writing goes to out, like the TUI.
-func Serve(ctx context.Context, addr, out string) error {
+// browser, until ctx is done. The plan is downloaded as a zip, never written here.
+func Serve(ctx context.Context, addr string) error {
 	// Listen first, so a busy port fails before a browser opens on someone else's server.
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -129,7 +131,7 @@ func Serve(ctx context.Context, addr, out string) error {
 	}
 
 	srv := &http.Server{
-		Handler:           Handler(out),
+		Handler:           Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -139,7 +141,7 @@ func Serve(ctx context.Context, addr, out string) error {
 	go func() { errc <- srv.Serve(ln) }()
 
 	url := "http://" + addr
-	fmt.Printf("cplan web on %s · writes to %s · Ctrl+C to stop\n", url, out)
+	fmt.Printf("cplan web on %s · Ctrl+C to stop\n", url)
 	if err := openBrowser(url); err != nil {
 		fmt.Printf("couldn't open a browser (%v), open %s yourself\n", err, url)
 	}
@@ -157,8 +159,8 @@ func Serve(ctx context.Context, addr, out string) error {
 	return nil
 }
 
-// Handler serves the page and its API; writing goes to out.
-func Handler(out string) http.Handler {
+// Handler serves the page and its API.
+func Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -172,24 +174,28 @@ func Handler(out string) http.Handler {
 		}
 		writeJSON(w, newView(s))
 	})
-	mux.HandleFunc("POST /api/write", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/download", func(w http.ResponseWriter, r *http.Request) {
 		s, err := readState(w, r)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 		res, err := s.Build()
-		if err == nil {
-			err = flow.CheckEmpty(out)
-		}
-		if err == nil {
-			err = flow.Write(out, res.Files)
-		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 			return
 		}
-		writeJSON(w, map[string]string{"message": fmt.Sprintf("Wrote %d files to %s · next: %s", len(res.Files), out, filepath.Join(out, "STEPS.md"))})
+
+		// The prefix passed plan.CheckPrefix in Build, so it's safe in a header and a path.
+		dir := s.Base.Prefix + "-infra"
+		b, err := zipFiles(dir, res.Files)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Content-Disposition", `attachment; filename="`+dir+`.zip"`)
+		w.Write(b)
 	})
 
 	return mux
@@ -234,6 +240,26 @@ func openBrowser(url string) error {
 	default:
 		return exec.Command("xdg-open", url).Start()
 	}
+}
+
+// zipFiles zips files under one top folder, dir, so unzipping gives a single folder.
+func zipFiles(dir string, files map[string][]byte) ([]byte, error) {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	now := time.Now()
+	for _, path := range slices.Sorted(maps.Keys(files)) {
+		f, err := zw.CreateHeader(&zip.FileHeader{Name: dir + "/" + path, Method: zip.Deflate, Modified: now})
+		if err != nil {
+			return nil, fmt.Errorf("zip %s: %w", path, err)
+		}
+		if _, err := f.Write(files[path]); err != nil {
+			return nil, fmt.Errorf("zip %s: %w", path, err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		return nil, fmt.Errorf("zip: %w", err)
+	}
+	return buf.Bytes(), nil
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

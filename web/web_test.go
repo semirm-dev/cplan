@@ -1,11 +1,12 @@
 package web_test
 
 import (
+	"archive/zip"
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -35,7 +36,7 @@ type view struct {
 }
 
 func TestWebPlan(t *testing.T) {
-	h := web.Handler(t.TempDir())
+	h := web.Handler()
 
 	rec := postJSON(h, "/api/plan", "{}", "application/json")
 	var v view
@@ -65,20 +66,27 @@ func TestWebPlan(t *testing.T) {
 	}
 }
 
-func TestWebWrite(t *testing.T) {
-	out := filepath.Join(t.TempDir(), "infra")
-	h := web.Handler(out)
+func TestWebDownload(t *testing.T) {
+	h := web.Handler()
 
-	if rec := postJSON(h, "/api/write", `{"prefix":"A"}`, "application/json"); rec.Code != http.StatusUnprocessableEntity {
+	if rec := postJSON(h, "/api/download", `{"prefix":"A"}`, "application/json"); rec.Code != http.StatusUnprocessableEntity {
 		t.Errorf("broken plan: %d, want 422", rec.Code)
 	}
-	if rec := postJSON(h, "/api/write", "{}", "application/json"); rec.Code != 200 {
-		t.Fatalf("write: %d %s", rec.Code, rec.Body)
+
+	rec := postJSON(h, "/api/download", `{"prefix":"shop"}`, "application/json")
+	if rec.Code != 200 || rec.Header().Get("Content-Type") != "application/zip" ||
+		rec.Header().Get("Content-Disposition") != `attachment; filename="shop-infra.zip"` {
+		t.Fatalf("download: %d %v", rec.Code, rec.Header())
 	}
-	if _, err := os.Stat(filepath.Join(out, "STEPS.md")); err != nil {
-		t.Error(err)
+	zr, err := zip.NewReader(bytes.NewReader(rec.Body.Bytes()), int64(rec.Body.Len()))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if rec := postJSON(h, "/api/write", "{}", "application/json"); rec.Code != http.StatusUnprocessableEntity {
-		t.Errorf("second write into a full dir: %d, want 422", rec.Code)
+	var names []string
+	for _, f := range zr.File {
+		names = append(names, f.Name)
+	}
+	if !slices.Contains(names, "shop-infra/STEPS.md") || !slices.Contains(names, "shop-infra/envs/prod/main.tf") {
+		t.Errorf("zip has %v", names)
 	}
 }
