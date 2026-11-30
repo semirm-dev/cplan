@@ -51,7 +51,7 @@ module, Cluster.dev). No order.
 
 - **AWS and Azure.** Already in the picker as "coming soon". Each one is a package like `gcp/`.
 - **Answer file.** Write the answers to `cplan.yaml` next to `STEPS.md`, and let cplan read it
-  back (prefilled TUI, or no TUI at all) to add an env like `staging` later. Today it only
+  back (prefilled TUI or web page, or no questions at all) to add an env like `staging` later. Today it only
   writes into an empty folder. Allocation is already deterministic and each env can pin its
   `/16`, so existing envs keep their ranges.
 - **Official GKE module.** Generate code that uses `terraform-google-modules/kubernetes-engine`
@@ -62,3 +62,14 @@ module, Cluster.dev). No order.
 - **Multi-region.** The `/16` after each env is already kept free for a second region.
 - **Memorystore** (Redis), next to the Postgres choice.
 - **Cloud Armor rules** on the public entrypoint (rate limiting, basic WAF).
+- **Web page polish.** The TUI's longer "why" texts per field, and a download-as-zip button
+  next to writing to `OUT`.
+
+## Done
+
+- **v0.5.0: web frontend.** `make run web` asks the same questions in the browser, shows the
+  address plan, sizing, STEPS.md and the file list as you type, and writes to `OUT` like the
+  TUI. It opens the system's default browser.
+- **v0.5.0: shared `flow` package.** Answers, checks, the address plan, sizing, review checks,
+  writing files and the provider list moved out of the TUI into `flow/`. `tui/` and `web/` only
+  bind fields and render, so another frontend is one package plus a branch in `cmd/cplan`.
