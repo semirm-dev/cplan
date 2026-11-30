@@ -1,0 +1,51 @@
+variable "project_id" {
+  type = string
+}
+
+variable "env" {
+  type = string
+}
+
+variable "region" {
+  type = string
+}
+
+# One /16 per env per region. The module cuts it up with cidrsubnet().
+variable "env_cidr" {
+  type = string
+}
+
+# true: regional cluster{{if .CloudSQL}} and regional Cloud SQL{{end}}{{if .CNPG}} and 3 Postgres nodes, one per zone{{end}}. false: zonal, cheaper.
+variable "ha" {
+  type = bool
+}
+{{- if .Ingress}}
+
+# Public hostname served by the load balancer.
+variable "domain" {
+  type = string
+}
+{{- end}}
+
+variable "nat_ip_count" {
+  type = number
+}
+
+variable "node_machine_type" {
+  type = string
+}
+
+variable "node_min" {
+  type = number
+}
+
+variable "node_max" {
+  type = number
+}
+{{- if .CNPG}}
+
+# Machine type for the dedicated CloudNativePG node pool. Prefer highmem: Postgres loves page cache.
+variable "db_machine_type" {
+  type = string
+}
+{{- end}}

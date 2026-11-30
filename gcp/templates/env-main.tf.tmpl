@@ -1,0 +1,80 @@
+terraform {
+  required_version = ">= 1.6"
+  required_providers {
+    google = {
+      source  = "hashicorp/google"
+      version = "~> 7.0"
+    }
+  }
+  backend "gcs" {
+    bucket = "{{.Plan.StateBucket}}"
+    prefix = "gke-network/{{.Env.Name}}"
+  }
+}
+
+provider "google" {
+  project = "{{.Env.Project}}"
+  region  = "{{.Plan.Region}}"
+}
+
+module "gke_network" {
+  source = "../../modules/gke-network"
+
+  project_id        = "{{.Env.Project}}"
+  env               = "{{.Env.Name}}"
+  region            = "{{.Plan.Region}}"
+  env_cidr          = "{{.Env.CIDR.Env}}"
+  ha                = {{.Env.HA}}
+  nat_ip_count      = {{.Env.NATIPs}}
+  node_machine_type = "{{.Env.MachineType}}"
+  node_min          = {{.Env.NodeMin}}
+  node_max          = {{.Env.NodeMax}}
+{{- if .Plan.Ingress}}
+  domain            = "{{.Env.Hostname}}"
+{{- end}}
+{{- if .Plan.CNPG}}
+  db_machine_type   = "{{.Env.DB.MachineType}}"
+{{- end}}
+}
+
+output "cluster_name" {
+  value = module.gke_network.cluster_name
+}
+
+output "cluster_location" {
+  value = module.gke_network.cluster_location
+}
+
+output "nat_ips" {
+  value = module.gke_network.nat_ips
+}
+{{- if .Plan.CloudSQL}}
+
+output "sql_private_ip" {
+  value = module.gke_network.sql_private_ip
+}
+
+output "sql_connection_name" {
+  value = module.gke_network.sql_connection_name
+}
+{{- end}}
+{{- if .Plan.Ingress}}
+
+output "ingress_ip" {
+  value = module.gke_network.ingress_ip
+}
+
+output "cert_dns_authorization" {
+  value = module.gke_network.cert_dns_authorization
+}
+{{- end}}
+{{- if .Plan.CNPG}}
+
+output "pg_backup_bucket" {
+  value = module.gke_network.pg_backup_bucket
+}
+
+output "pg_backup_service_account" {
+  value = module.gke_network.pg_backup_service_account
+}
+{{- end}}

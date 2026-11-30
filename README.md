@@ -1,0 +1,55 @@
+# cplan
+
+Plans a Kubernetes platform for you. It asks which cloud, how many environments, which need HA, how many pods you expect, whether you want a database and a public entrypoint. Then it suggests the address plan and node sizes and writes the Terraform, Kubernetes manifests and a `STEPS.md` with the exact commands for your names.
+
+Right now it does Google Cloud (GKE). AWS and Azure show up in the picker as "coming soon".
+
+```bash
+make                       # list targets
+make run                   # writes to ./infra
+make run OUT=../my-infra   # or anywhere else (must be empty or missing)
+```
+
+## What it asks
+
+- **Cloud provider.** Only GCP works for now.
+- **Name prefix, environments, region.** Projects become `<prefix>-<env>`, Terraform state lives in `<prefix>-tfstate`.
+- **Postgres:** managed (Cloud SQL), CloudNativePG in the cluster, or none.
+- **Public HTTPS entrypoint:** static IP, managed cert, Gateway. If yes, it also asks for a base domain.
+- **HA per env:** regional cluster across 3 zones, plus regional DB or 3 CNPG instances.
+- **Typical pod size and peak pods per env.** These decide node count and machine type, and the form shows the result as you type.
+- **Ranges to keep clear:** common clashes (GCP auto-mode, kubeadm/k3s defaults) plus your own on-prem/VPN ranges. There's a live preview of which `/16` each env gets.
+
+Every answer is checked as you type, and each question says why you'd want it and what we'd pick. Ctrl+C quits without writing anything.
+
+## Address plan
+
+Each env gets a `/16` from `10.0.0.0/8`: `10.10`, `10.20`, `10.30`, and so on. The `/16` right after each one stays free for a second region, and `10.0.0.0/16` is kept for a hub or VPN. Nothing overlaps, so you can peer or VPN everything later without renumbering.
+
+## Output (GCP)
+
+```
+STEPS.md                 address plan, sizing, then bootstrap → apply → DNS → cluster → Postgres → verify
+modules/gke-network/     one module shared by all envs
+envs/<env>/main.tf       backend, provider, sizes, CIDR for that env
+k8s/<env>/               Gateway + app wiring (HTTPS), postgres.yaml (CloudNativePG)
+```
+
+## Layout
+
+```
+plan/          shared by every cloud: answers, checks, address allocation, pod-based node sizing
+gcp/           GCP: address split, machine types, Terraform/manifest templates, STEPS.md
+cmd/cplan/     the TUI; providers.go lists the clouds
+```
+
+Adding a cloud means writing a package like `gcp/` (a `New(plan.Answers)` and a `Render`) and adding one entry to `cmd/cplan/providers.go`.
+
+## Tests
+
+```bash
+make test         # includes terraform fmt + validate on generated output (3 variants)
+make test-short   # skip the terraform part (it downloads the google provider)
+```
+
+Not covered yet: Shared VPC, Autopilot, multi-region, Memorystore, Cloud Armor rules.

@@ -1,0 +1,151 @@
+package plan_test
+
+import (
+	"errors"
+	"net/netip"
+	"strings"
+	"testing"
+
+	"cplan/plan"
+)
+
+var machines = []plan.Machine{
+	{Name: "s2", CPU: 2, Mem: 8},
+	{Name: "s4", CPU: 4, Mem: 16},
+	{Name: "s8", CPU: 8, Mem: 32},
+	{Name: "s16", CPU: 16, Mem: 64},
+}
+
+func TestAllocate(t *testing.T) {
+	tests := []struct {
+		name     string
+		reserved []string
+		want     string
+	}{
+		{"defaults", nil, "10.10.0.0/16 10.20.0.0/16 10.30.0.0/16"},
+		{"skips reserved", []string{"10.20.0.0/14"}, "10.10.0.0/16 10.30.0.0/16 10.40.0.0/16"},
+		{"keeps 2nd-region slot clear", []string{"10.11.5.0/24"}, "10.20.0.0/16 10.30.0.0/16 10.40.0.0/16"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var reserved []netip.Prefix
+			for _, r := range tt.reserved {
+				reserved = append(reserved, netip.MustParsePrefix(r))
+			}
+
+			blocks, err := plan.Allocate(3, reserved)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var got []string
+			for _, b := range blocks {
+				got = append(got, b.String())
+			}
+			if strings.Join(got, " ") != tt.want {
+				t.Errorf("got %v, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAllocateNoSpace(t *testing.T) {
+	// 10.0.0.0/9 leaves 10.130-10.250: 13 slots.
+	_, err := plan.Allocate(14, []netip.Prefix{netip.MustParsePrefix("10.0.0.0/9")})
+	if !errors.Is(err, plan.ErrNoSpace) {
+		t.Errorf("err = %v, want ErrNoSpace", err)
+	}
+}
+
+func TestSubnetMatchesTerraform(t *testing.T) {
+	b := netip.MustParsePrefix("10.30.0.0/16")
+	// Values from terraform console: cidrsubnet("10.30.0.0/16", ...).
+	got := []netip.Prefix{plan.Subnet(b, 6, 0), plan.Subnet(b, 6, 1), plan.Subnet(b, 7, 4), plan.Subnet(b, 4, 1), plan.Subnet(b, 1, 1)}
+	want := []string{"10.30.0.0/22", "10.30.4.0/22", "10.30.8.0/23", "10.30.16.0/20", "10.30.128.0/17"}
+
+	for i := range want {
+		if got[i].String() != want[i] {
+			t.Errorf("subnet %d = %s, want %s", i, got[i], want[i])
+		}
+	}
+	if n := plan.NextRegion(b); n.String() != "10.31.0.0/16" {
+		t.Errorf("next region = %s", n)
+	}
+}
+
+func TestSizeNodes(t *testing.T) {
+	tests := []struct {
+		name     string
+		pods     int
+		size     plan.PodSize
+		ha       bool
+		want     plan.NodePool
+		wantFail bool
+	}{
+		// s2 fits 3 medium pods (CPU-bound): ceil(20/3*1.25) = 9 nodes.
+		{"small env", 20, plan.PodMedium, false, plan.NodePool{MachineType: "s2", Min: 3, Max: 9, PodsPerNode: 3}, false},
+		// s2 and s4 need >12 nodes; s8 fits 13: ceil(100/13*1.25) = 10, rounded to 12 for 3 zones.
+		{"steps up machine, multiples of 3", 100, plan.PodMedium, true, plan.NodePool{MachineType: "s8", Min: 6, Max: 12, PodsPerNode: 13}, false},
+		{"HA floor is 3 nodes", 1, plan.PodSmall, true, plan.NodePool{MachineType: "s2", Min: 3, Max: 3, PodsPerNode: 6}, false},
+		{"too big for the pod range", 10000, plan.PodLarge, true, plan.NodePool{}, true},
+		{"zero pods", 0, plan.PodMedium, false, plan.NodePool{}, true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := plan.SizeNodes(tt.pods, tt.size, tt.ha, machines, 64, 256)
+			if tt.wantFail {
+				if err == nil {
+					t.Errorf("expected an error, got %+v", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want {
+				t.Errorf("got %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func answers() plan.Answers {
+	return plan.Answers{
+		Prefix:   "acme",
+		Region:   "anywhere",
+		Envs:     []plan.EnvAnswer{{Name: "dev", PeakPods: 20}, {Name: "prod", HA: true, PeakPods: 100}},
+		Database: plan.DatabaseManaged,
+		PodSize:  plan.PodMedium,
+		Ingress:  true,
+		Domain:   "example.com",
+	}
+}
+
+func TestValidate(t *testing.T) {
+	if err := answers().Validate(); err != nil {
+		t.Fatalf("valid answers rejected: %v", err)
+	}
+
+	tests := map[string]func(*plan.Answers){
+		"short prefix":      func(a *plan.Answers) { a.Prefix = "ab" },
+		"trailing hyphen":   func(a *plan.Answers) { a.Prefix = "acme-" },
+		"no envs":           func(a *plan.Answers) { a.Envs = nil },
+		"uppercase env":     func(a *plan.Answers) { a.Envs[0].Name = "Dev" },
+		"duplicate env":     func(a *plan.Answers) { a.Envs[1].Name = "dev" },
+		"ingress no domain": func(a *plan.Answers) { a.Domain = "" },
+		"unknown database":  func(a *plan.Answers) { a.Database = "mysql" },
+		"unknown pod size":  func(a *plan.Answers) { a.PodSize = "huge" },
+	}
+
+	for name, mutate := range tests {
+		t.Run(name, func(t *testing.T) {
+			a := answers()
+			mutate(&a)
+			if err := a.Validate(); err == nil {
+				t.Error("expected an error")
+			}
+		})
+	}
+}

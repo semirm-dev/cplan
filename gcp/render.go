@@ -1,0 +1,68 @@
+package gcp
+
+import (
+	"bytes"
+	"embed"
+	"fmt"
+	"text/template"
+)
+
+//go:embed templates/*.tmpl
+var templateFS embed.FS
+
+// "step" is replaced per Render call with a fresh counter.
+var templates = template.Must(template.New("").
+	Funcs(template.FuncMap{"step": func() int { return 0 }}).
+	ParseFS(templateFS, "templates/*.tmpl"))
+
+// Render returns the generated files keyed by their path relative to the output dir.
+func Render(p Plan) (map[string][]byte, error) {
+	type job struct {
+		path, tmpl string
+		data       any
+	}
+
+	jobs := []job{
+		{"STEPS.md", "steps.md.tmpl", p},
+		{".gitignore", "gitignore.tmpl", p},
+		{"modules/gke-network/main.tf", "module-main.tf.tmpl", p},
+		{"modules/gke-network/variables.tf", "module-variables.tf.tmpl", p},
+		{"modules/gke-network/outputs.tf", "module-outputs.tf.tmpl", p},
+	}
+	for _, e := range p.Envs {
+		d := envData{Plan: p, Env: e}
+		jobs = append(jobs, job{"envs/" + e.Name + "/main.tf", "env-main.tf.tmpl", d})
+		if p.Ingress {
+			jobs = append(jobs,
+				job{"k8s/" + e.Name + "/gateway.yaml", "gateway.yaml.tmpl", d},
+				job{"k8s/" + e.Name + "/app.yaml", "app.yaml.tmpl", d},
+			)
+		}
+		if p.CNPG() {
+			jobs = append(jobs, job{"k8s/" + e.Name + "/postgres.yaml", "postgres.yaml.tmpl", d})
+		}
+	}
+
+	t, err := templates.Clone()
+	if err != nil {
+		return nil, fmt.Errorf("clone templates: %w", err)
+	}
+	n := 0
+	t.Funcs(template.FuncMap{"step": func() int { n++; return n }})
+
+	files := make(map[string][]byte, len(jobs))
+	for _, j := range jobs {
+		var b bytes.Buffer
+		if err := t.ExecuteTemplate(&b, j.tmpl, j.data); err != nil {
+			return nil, fmt.Errorf("render %s: %w", j.path, err)
+		}
+		files[j.path] = b.Bytes()
+	}
+
+	return files, nil
+}
+
+type envData struct {
+	Plan Plan
+	Env  Env
+}

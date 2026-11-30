@@ -1,0 +1,217 @@
+// Package gcp turns a plan into a GCP setup: VPC per env, GKE, Cloud NAT, optional
+// Cloud SQL or CloudNativePG, optional HTTPS entrypoint. Render writes the Terraform,
+// Kubernetes manifests and STEPS.md.
+package gcp
+
+import (
+	"errors"
+	"fmt"
+	"net/netip"
+	"regexp"
+
+	"cplan/plan"
+)
+
+const (
+	DefaultRegion = "europe-west1"
+
+	// MaxPodsPerNode matches default_max_pods_per_node in the module: a /25 per node,
+	// so the /17 pod range holds MaxNodes nodes.
+	MaxPodsPerNode = 64
+	MaxNodes       = 256
+)
+
+var (
+	// Machines are the app node types SizeNodes picks from, small to large.
+	Machines = []plan.Machine{
+		{Name: "e2-standard-2", CPU: 2, Mem: 8},
+		{Name: "e2-standard-4", CPU: 4, Mem: 16},
+		{Name: "e2-standard-8", CPU: 8, Mem: 32},
+		{Name: "e2-standard-16", CPU: 16, Mem: 64},
+	}
+
+	// AutoModeRange is where GCP auto-mode and default VPCs put their subnets.
+	AutoModeRange = netip.MustParsePrefix("10.128.0.0/9")
+
+	regionPattern = regexp.MustCompile(`^[a-z]+-[a-z]+[0-9]+$`)
+)
+
+type Plan struct {
+	Prefix      string
+	Region      string
+	StateBucket string
+	Database    plan.Database
+	PodSize     plan.PodSize
+	Ingress     bool
+	Reserved    []netip.Prefix
+	Envs        []Env
+}
+
+func (p Plan) CloudSQL() bool { return p.Database == plan.DatabaseManaged }
+
+func (p Plan) CNPG() bool { return p.Database == plan.DatabaseCNPG }
+
+// Table is the per-env overview for a summary screen.
+func (p Plan) Table() (headers []string, rows [][]string) {
+	headers = []string{"ENV", "PROJECT", "HA", "LOCATION", "BLOCK", "NODES", "MACHINE", "PODS/NODE", "POD RANGE"}
+	for _, e := range p.Envs {
+		ha := "no"
+		if e.HA {
+			ha = "yes"
+		}
+		rows = append(rows, []string{
+			e.Name, e.Project, ha, e.Location, e.CIDR.Env.String(),
+			fmt.Sprintf("%d-%d", e.NodeMin, e.NodeMax), e.MachineType, fmt.Sprint(e.PodsPerNode), e.CIDR.Pods.String(),
+		})
+	}
+	return headers, rows
+}
+
+type Env struct {
+	Name        string
+	Project     string
+	HA          bool
+	Location    string // the region for HA, a single zone otherwise
+	Hostname    string // empty without Ingress
+	PeakPods    int
+	MachineType string
+	NodeMin     int
+	NodeMax     int
+	PodsPerNode int // how many pods of the chosen size fit on one node
+	NATIPs      int
+	CIDR        Ranges
+	DB          DBSize // only used with CloudNativePG
+}
+
+// Ranges mirrors the cidrsubnet() split in the generated Terraform module.
+type Ranges struct {
+	Env        netip.Prefix
+	Nodes      netip.Prefix
+	Services   netip.Prefix
+	ProxyOnly  netip.Prefix
+	PSA        netip.Prefix
+	Pods       netip.Prefix
+	NextRegion netip.Prefix // kept free for this env's second region
+}
+
+// DBSize sizes the CloudNativePG cluster and its dedicated node pool.
+type DBSize struct {
+	MachineType string
+	Instances   int // 3 with HA (one per zone), 1 without
+	CPU         string
+	Memory      string
+	Storage     string
+	WALStorage  string
+}
+
+func New(a plan.Answers) (Plan, error) {
+	if err := a.Validate(); err != nil {
+		return Plan{}, err
+	}
+	if err := CheckRegion(a.Region); err != nil {
+		return Plan{}, fmt.Errorf("region %q: %w", a.Region, err)
+	}
+
+	blocks, err := plan.Allocate(len(a.Envs), a.Reserved)
+	if err != nil {
+		return Plan{}, err
+	}
+
+	p := Plan{
+		Prefix:      a.Prefix,
+		Region:      a.Region,
+		StateBucket: a.Prefix + "-tfstate",
+		Database:    a.Database,
+		PodSize:     a.PodSize,
+		Ingress:     a.Ingress,
+		Reserved:    a.Reserved,
+	}
+
+	for i, e := range a.Envs {
+		env := Env{
+			Name:     e.Name,
+			Project:  a.Prefix + "-" + e.Name,
+			HA:       e.HA,
+			PeakPods: e.PeakPods,
+			Location: a.Region,
+			CIDR:     split(blocks[i]),
+			DB:       dbSize(e.Name, e.HA),
+		}
+		if !e.HA {
+			env.Location = a.Region + "-b" // matches the zonal location in the module
+		}
+		if a.Ingress {
+			env.Hostname = hostname(e.Name, a.Domain)
+		}
+
+		pool, err := SizeNodes(e.PeakPods, a.PodSize, e.HA)
+		if err != nil {
+			return Plan{}, fmt.Errorf("%s: %w", e.Name, err)
+		}
+		env.MachineType, env.NodeMin, env.NodeMax, env.PodsPerNode = pool.MachineType, pool.Min, pool.Max, pool.PodsPerNode
+		env.NATIPs = natIPs(e.Name, pool.Max)
+
+		p.Envs = append(p.Envs, env)
+	}
+
+	return p, nil
+}
+
+func CheckRegion(s string) error {
+	if !regionPattern.MatchString(s) {
+		return errors.New("not a GCP region, e.g. europe-west1")
+	}
+	return nil
+}
+
+// SizeNodes sizes the app node pool with GCP machine types and pod range limits.
+func SizeNodes(peakPods int, size plan.PodSize, ha bool) (plan.NodePool, error) {
+	return plan.SizeNodes(peakPods, size, ha, Machines, MaxPodsPerNode, MaxNodes)
+}
+
+func split(b netip.Prefix) Ranges {
+	return Ranges{
+		Env:        b,
+		Nodes:      plan.Subnet(b, 6, 0),
+		Services:   plan.Subnet(b, 6, 1),
+		ProxyOnly:  plan.Subnet(b, 7, 4),
+		PSA:        plan.Subnet(b, 4, 1),
+		Pods:       plan.Subnet(b, 1, 1),
+		NextRegion: plan.NextRegion(b),
+	}
+}
+
+func hostname(env, domain string) string {
+	if env == "prod" {
+		return "app." + domain
+	}
+	return "app." + env + "." + domain
+}
+
+// natIPs gives each IP ~15 nodes at full burst (64,512 ports / 4,096 max per VM).
+func natIPs(env string, nodes int) int {
+	n := (nodes + 14) / 15
+	if env == "prod" {
+		return max(n, 2)
+	}
+	return n
+}
+
+// dbSize picks starting CloudNativePG sizes; they end up in k8s/<env>/postgres.yaml.
+func dbSize(env string, ha bool) DBSize {
+	var db DBSize
+	switch env {
+	case "dev":
+		db = DBSize{MachineType: "e2-standard-2", CPU: "500m", Memory: "2Gi", Storage: "20Gi", WALStorage: "5Gi"}
+	case "prod":
+		db = DBSize{MachineType: "n2-highmem-4", CPU: "2", Memory: "16Gi", Storage: "100Gi", WALStorage: "20Gi"}
+	default:
+		db = DBSize{MachineType: "e2-highmem-2", CPU: "1", Memory: "8Gi", Storage: "50Gi", WALStorage: "10Gi"}
+	}
+
+	db.Instances = 1
+	if ha {
+		db.Instances = 3
+	}
+	return db
+}
