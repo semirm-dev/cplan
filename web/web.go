@@ -14,8 +14,6 @@ import (
 	"mime"
 	"net"
 	"net/http"
-	"os/exec"
-	"runtime"
 	"slices"
 	"time"
 
@@ -121,10 +119,9 @@ func newView(s *flow.State) view {
 	return v
 }
 
-// Serve runs the planner as a web page on addr and opens it in the system's default
-// browser, until ctx is done. The plan is downloaded as a zip, never written here.
+// Serve runs the planner as a web page on addr until ctx is done. The plan is
+// downloaded as a zip, never written here.
 func Serve(ctx context.Context, addr string) error {
-	// Listen first, so a busy port fails before a browser opens on someone else's server.
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", addr, err)
@@ -140,11 +137,7 @@ func Serve(ctx context.Context, addr string) error {
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 
-	url := "http://" + addr
-	fmt.Printf("cplan web on %s · Ctrl+C to stop\n", url)
-	if err := openBrowser(url); err != nil {
-		fmt.Printf("couldn't open a browser (%v), open %s yourself\n", err, url)
-	}
+	fmt.Printf("cplan web on http://%s · Ctrl+C to stop\n", addr)
 
 	select {
 	case err := <-errc:
@@ -228,18 +221,6 @@ func readState(w http.ResponseWriter, r *http.Request) (*flow.State, error) {
 	}
 	s.Sync()
 	return s, nil
-}
-
-// openBrowser opens url in the system's default browser, not an editor's built-in one.
-func openBrowser(url string) error {
-	switch runtime.GOOS {
-	case "darwin":
-		return exec.Command("open", url).Start()
-	case "windows":
-		return exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
-	default:
-		return exec.Command("xdg-open", url).Start()
-	}
 }
 
 // zipFiles zips files under one top folder, dir, so unzipping gives a single folder.
