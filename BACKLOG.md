@@ -69,9 +69,11 @@ module, Cluster.dev). No order.
 - **v0.5.0: web frontend.** `make run web` asks the same questions in the browser, shows the
   address plan, sizing, STEPS.md and the file list as you type. It opens the system's default
   browser.
-- **Unreleased: web downloads a zip.** The web page downloads the plan as
+- **v0.6.0: web downloads a zip.** The web page downloads the plan as
   `<prefix>-infra.zip` instead of writing to `OUT`, so nothing is written on the machine
   running the server.
+- **v0.6.0: opt-in Postgres and HTTPS.** Both start off and the domain starts empty, so a plan
+  only gets a database or a public entrypoint when someone asks for it.
 - **v0.5.0: shared `flow` package.** Answers, checks, the address plan, sizing, review checks,
   writing files and the provider list moved out of the TUI into `flow/`. `tui/` and `web/` only
   bind fields and render, so another frontend is one package plus a branch in `cmd/cplan`.
