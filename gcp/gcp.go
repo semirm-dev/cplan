@@ -174,7 +174,7 @@ func New(a plan.Answers) (Plan, error) {
 		return Plan{}, fmt.Errorf("region %q: %w", a.Region, err)
 	}
 
-	blocks, err := plan.Allocate(len(a.Envs), a.Reserved)
+	blocks, err := plan.Assign(a.Envs, a.Reserved)
 	if err != nil {
 		return Plan{}, err
 	}

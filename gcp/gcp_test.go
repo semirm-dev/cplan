@@ -482,3 +482,16 @@ func TestAllocatable(t *testing.T) {
 		}
 	}
 }
+
+func TestNewPinnedBlock(t *testing.T) {
+	a := answers()
+	a.Envs[2].Block = netip.MustParsePrefix("10.50.0.0/16")
+	p, err := gcp.New(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prod := p.Envs[2]
+	if prod.CIDR.Env.String() != "10.50.0.0/16" || prod.CIDR.Pods.String() != "10.50.128.0/17" || prod.CIDR.NextRegion.String() != "10.51.0.0/16" {
+		t.Errorf("prod ranges = %+v", prod.CIDR)
+	}
+}

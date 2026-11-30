@@ -72,8 +72,9 @@ type Answers struct {
 type EnvAnswer struct {
 	Name     string
 	HA       bool
-	PeakPods int  // app pods at peak, all replicas, HPA max included
-	Spot     bool // app nodes on Spot VMs: much cheaper, can be reclaimed any time
+	PeakPods int          // app pods at peak, all replicas, HPA max included
+	Spot     bool         // app nodes on Spot VMs: much cheaper, can be reclaimed any time
+	Block    netip.Prefix // a /16 the user pinned; zero means use the next free one
 }
 
 // Validate checks everything except the region, which only the provider knows.
@@ -181,6 +182,53 @@ func Allocate(n int, reserved []netip.Prefix) ([]netip.Prefix, error) {
 	}
 
 	return blocks, nil
+}
+
+var private10 = netip.MustParsePrefix("10.0.0.0/8")
+
+// Assign gives each env its pinned Block, or the next free /16 from Allocate. A pinned
+// block and the /16 after it (kept for a 2nd region) must not overlap the hub, a
+// reserved range or another env's pair.
+func Assign(envs []EnvAnswer, reserved []netip.Prefix) ([]netip.Prefix, error) {
+	taken := append([]netip.Prefix{Hub}, reserved...)
+	auto := 0
+	for _, e := range envs {
+		b := e.Block
+		if !b.IsValid() {
+			auto++
+			continue
+		}
+		switch {
+		case b.Bits() != 16:
+			return nil, fmt.Errorf("%s: block %s must be a /16", e.Name, b)
+		case !private10.Contains(b.Addr()):
+			return nil, fmt.Errorf("%s: block %s must be inside %s", e.Name, b, private10)
+		case b.Addr().As4()[1] == 255:
+			return nil, fmt.Errorf("%s: block %s leaves no /16 for a 2nd region", e.Name, b)
+		}
+		for _, r := range []netip.Prefix{b, NextRegion(b)} {
+			for _, t := range taken {
+				if r.Overlaps(t) {
+					return nil, fmt.Errorf("%s: block %s overlaps %s", e.Name, b, t)
+				}
+			}
+		}
+		taken = append(taken, b, NextRegion(b))
+	}
+
+	free, err := Allocate(auto, taken)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]netip.Prefix, len(envs))
+	for i, e := range envs {
+		if e.Block.IsValid() {
+			out[i] = e.Block
+		} else {
+			out[i], free = free[0], free[1:]
+		}
+	}
+	return out, nil
 }
 
 // NextRegion is the /16 kept free after an env block for that env's second region.

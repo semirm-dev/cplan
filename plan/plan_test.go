@@ -151,3 +151,56 @@ func TestValidate(t *testing.T) {
 		})
 	}
 }
+
+func TestAssign(t *testing.T) {
+	envs := func(blocks ...string) []plan.EnvAnswer {
+		var out []plan.EnvAnswer
+		for i, name := range []string{"dev", "stg", "prod"} {
+			e := plan.EnvAnswer{Name: name}
+			if blocks[i] != "" {
+				e.Block = netip.MustParsePrefix(blocks[i])
+			}
+			out = append(out, e)
+		}
+		return out
+	}
+	reserved := []netip.Prefix{netip.MustParsePrefix("10.40.0.0/16")}
+
+	tests := []struct {
+		name    string
+		envs    []plan.EnvAnswer
+		want    string
+		wantErr string
+	}{
+		{"all suggested", envs("", "", ""), "10.10.0.0/16 10.20.0.0/16 10.30.0.0/16", ""},
+		{"prod pinned", envs("", "", "10.50.0.0/16"), "10.10.0.0/16 10.20.0.0/16 10.50.0.0/16", ""},
+		{"suggestions avoid a pinned block", envs("10.20.0.0/16", "", ""), "10.20.0.0/16 10.10.0.0/16 10.30.0.0/16", ""},
+		{"not a /16", envs("10.50.0.0/20", "", ""), "", "dev: block 10.50.0.0/20 must be a /16"},
+		{"outside 10/8", envs("192.168.0.0/16", "", ""), "", "dev: block 192.168.0.0/16 must be inside 10.0.0.0/8"},
+		{"no room for a 2nd region", envs("10.255.0.0/16", "", ""), "", "dev: block 10.255.0.0/16 leaves no /16 for a 2nd region"},
+		{"hub", envs("10.0.0.0/16", "", ""), "", "dev: block 10.0.0.0/16 overlaps 10.0.0.0/16"},
+		{"reserved", envs("", "10.40.0.0/16", ""), "", "stg: block 10.40.0.0/16 overlaps 10.40.0.0/16"},
+		{"another env's 2nd region", envs("10.50.0.0/16", "10.51.0.0/16", ""), "", "stg: block 10.51.0.0/16 overlaps 10.51.0.0/16"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := plan.Assign(tt.envs, reserved)
+			if tt.wantErr != "" {
+				if err == nil || err.Error() != tt.wantErr {
+					t.Fatalf("err = %v, want %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var s []string
+			for _, b := range got {
+				s = append(s, b.String())
+			}
+			if strings.Join(s, " ") != tt.want {
+				t.Errorf("got %v, want %s", s, tt.want)
+			}
+		})
+	}
+}
