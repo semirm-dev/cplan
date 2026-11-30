@@ -46,6 +46,16 @@ td input[type=text] { min-height: 30px; padding: 3px 6px; background: var(--pape
 #live { flex: 1; min-width: 0; background: var(--card); display: flex; flex-direction: column; }
 .tabs { display: flex; flex-wrap: wrap; border-bottom: 2px solid var(--ink); background: var(--paper); }
 #out { flex: 1; margin: 0; padding: 18px 22px; font: inherit; font-size: 13px; line-height: 1.6; overflow: auto; white-space: pre; }
+#out.md { white-space: normal; }
+#out.md h2 { font-size: 17px; margin: 0 0 12px; }
+#out.md h3 { font-size: 15px; margin: 22px 0 8px; }
+#out.md h4 { font-size: 13px; margin: 16px 0 6px; }
+#out.md p, #out.md ul, #out.md table, #out.md pre { margin: 0 0 12px; }
+#out.md ul { padding-left: 20px; }
+#out.md pre { padding: 10px 12px; background: var(--paper); border: 2px dashed var(--rule); overflow-x: auto; white-space: pre; }
+#out.md code { background: var(--paper); padding: 0 3px; }
+#out.md table { width: auto; border: 2px solid var(--ink); }
+#out.md td, #out.md th { white-space: nowrap; }
 .dim { color: var(--muted); }
 .acc { color: var(--accent); }
 footer { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 6px 24px; background: var(--ink); color: var(--card); font-size: 12px; }
@@ -66,7 +76,7 @@ ul.checks { margin: 0; padding: 0; list-style: none; display: flex; flex-directi
   <section id="step" aria-live="off"></section>
   <section id="live" aria-label="Live plan">
     <div class="tabs" role="tablist" id="tabs"></div>
-    <pre id="out" role="tabpanel"></pre>
+    <div id="out" role="tabpanel"></div>
   </section>
 </main>
 <footer><span id="status">loading…</span><span id="foot"></span><span id="files"></span></footer>
@@ -203,10 +213,36 @@ function update() {
   }
 
   $('#tabs').innerHTML = TABS.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === tab}">${l}${k === 'files' && V.files ? ` (${V.files.length})` : ''}</button>`).join('');
-  $('#out').innerHTML = { address: addressText, plan: planText, steps: () => esc(V.steps || V.buildError), files: () => esc((V.files || []).join('\n') || V.buildError) }[tab]();
+  $('#out').innerHTML = { address: addressText, plan: planText, steps: () => V.steps ? md(V.steps) : `<span class="acc">${esc(V.buildError)}</span>`, files: () => esc((V.files || []).join('\n') || V.buildError) }[tab]();
+  $('#out').className = tab === 'steps' && V.steps ? 'md' : '';
   $('#status').innerHTML = V.buildError ? `status: <strong class="acc">fix ${bad.size} step${bad.size === 1 ? '' : 's'}</strong>` : 'status: <strong>ok</strong>';
   $('#files').textContent = V.files ? `${V.files.length} files` : '';
   $('#foot').textContent = [S.provider, S.prefix, S.region, envs().join(' ')].join(' · ');
+}
+
+// md renders the subset of Markdown STEPS.md uses: headings, fences, tables, lists, `code`.
+function md(src) {
+  const inl = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
+  const L = src.split('\n'), out = [];
+  const take = test => { const got = []; while (i < L.length && test(L[i])) got.push(L[i++]); i--; return got; };
+  let i = 0;
+  for (; i < L.length; i++) {
+    const l = L[i];
+    if (l.startsWith('```')) {
+      const code = [];
+      while (++i < L.length && !L[i].startsWith('```')) code.push(L[i]);
+      out.push(`<pre>${esc(code.join('\n'))}</pre>`);
+    } else if (/^#{1,3} /.test(l)) {
+      const n = l.indexOf(' ') + 1;
+      out.push(`<h${n}>${inl(l.slice(n))}</h${n}>`);
+    } else if (l.startsWith('|')) {
+      const [head, , ...rows] = take(x => x.startsWith('|')).map(r => r.slice(1, -1).split('|').map(c => inl(c.trim())));
+      out.push(`<table><thead><tr>${head.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
+    } else if (l.startsWith('- ')) {
+      out.push(`<ul>${take(x => x.startsWith('- ')).map(x => `<li>${inl(x.slice(2))}</li>`).join('')}</ul>`);
+    } else if (l.trim()) out.push(`<p>${inl(l)}</p>`);
+  }
+  return out.join('');
 }
 
 function addressText() {
