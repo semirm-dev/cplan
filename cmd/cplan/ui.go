@@ -314,9 +314,9 @@ func box(title, content string, width int, active bool) string {
 	width = max(width, lipgloss.Width(title)+2)
 
 	var b strings.Builder
-	b.WriteString(edge.Render("╭─ ") + label.Render(title) + edge.Render(" "+strings.Repeat("─", width-lipgloss.Width(title)-1)+"╮") + "\n")
+	fmt.Fprintf(&b, "%s%s%s\n", edge.Render("╭─ "), label.Render(title), edge.Render(" "+strings.Repeat("─", width-lipgloss.Width(title)-1)+"╮"))
 	for _, l := range lines {
-		b.WriteString(edge.Render("│") + " " + l + strings.Repeat(" ", width-lipgloss.Width(l)) + " " + edge.Render("│") + "\n")
+		fmt.Fprintf(&b, "%s %s%s %s\n", edge.Render("│"), l, strings.Repeat(" ", width-lipgloss.Width(l)), edge.Render("│"))
 	}
 	b.WriteString(edge.Render("╰" + strings.Repeat("─", width+2) + "╯"))
 	return b.String()

@@ -89,7 +89,7 @@ func (g *grid) View() string {
 		b.WriteString(title.Render(fmt.Sprintf("%-*s", colW, c.title)))
 	}
 	for i, r := range g.rows {
-		b.WriteString("\n" + fmt.Sprintf("%-*s", nameW, r))
+		fmt.Fprintf(&b, "\n%-*s", nameW, r)
 		for j, c := range g.cols {
 			mark := "[ ]"
 			if slices.Contains(*c.value, r) {
@@ -100,7 +100,8 @@ func (g *grid) View() string {
 			} else {
 				mark = " " + mark
 			}
-			b.WriteString(mark + strings.Repeat(" ", colW-4))
+			b.WriteString(mark)
+			b.WriteString(strings.Repeat(" ", colW-4))
 		}
 	}
 	return base.Width(g.width).Render(b.String())
