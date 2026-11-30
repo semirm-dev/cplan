@@ -195,7 +195,7 @@ func TestAddressPlan(t *testing.T) {
 		"10.0.0.0/16      hub",
 		"10.10.0.0/16     dev",
 		"10.50.0.0/16     prod  (pinned, 10.51.0.0/16 kept for a 2nd region)",
-		"10.128.0.0/9     kept clear: GCP default VPCs",
+		"10.128.0.0/9     not used: GCP default VPCs",
 		"free             121 of 256 /16 blocks, first 10.1.0.0/16",
 	} {
 		if !strings.Contains(got, want) {

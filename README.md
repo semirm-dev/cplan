@@ -20,7 +20,7 @@ make run web               # same questions in the browser (http://localhost:808
 - **Shared VPC:** one host project, `<prefix>-net`, owns every env's network and the env projects attach to it. Needs a GCP organization. Off by default.
 - **HA per env:** regional cluster across 3 zones, plus regional DB or 3 CNPG instances.
 - **Typical pod size and peak pods per env.** These decide node count and machine type, and the form shows the result as you type.
-- **Ranges to keep clear:** common clashes (GCP auto-mode, kubeadm/k3s defaults) plus your own on-prem/VPN ranges. There's a live preview of which `/16` each env gets.
+- **Ranges not to use:** common clashes (GCP auto-mode, kubeadm/k3s defaults) plus your own on-prem/VPN ranges. There's a live preview of which `/16` each env gets.
 
 Every answer is checked as you type, and each question says why you'd want it and what we'd pick. Ctrl+C quits without writing anything.
 

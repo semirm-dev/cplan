@@ -190,7 +190,7 @@ func (w *wizard) network() *huh.Form {
 	names := w.EnvNames()
 	opts := avoidOptions(w.AvoidRanges())
 
-	keep := huh.NewMultiSelect[string]().Title("Keep clear").Options(opts...).
+	keep := huh.NewMultiSelect[string]().Title("Don't use").Options(opts...).
 		// huh sizes an unsized option list as options minus title lines, hiding some: size it exactly.
 		Height(len(opts) + 1).Value(&w.Avoid)
 	other := huh.NewInput().Title(fmt.Sprintf("%-9s", "Other")).Inline(true).
@@ -265,7 +265,7 @@ func (w *wizard) addressPlan() string {
 			lines = append(lines, row(r.CIDR, fmt.Sprintf("%-5s %s", r.Env,
 				dimSty.Render("(")+pinned+dimSty.Render(r.Spare+" kept for a 2nd region)"))))
 		default:
-			lines = append(lines, row(r.CIDR, errSty.Render("kept clear: ")+r.Why))
+			lines = append(lines, row(r.CIDR, errSty.Render("not used: ")+r.Why))
 		}
 	}
 	return strings.Join(append(lines, row("free", fmt.Sprintf("%d of 256 /16 blocks, first %s", ap.Free, ap.FirstFree))), "\n")

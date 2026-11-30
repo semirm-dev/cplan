@@ -110,7 +110,7 @@ func reviewPanels(w *wizard, a plan.Answers, res flow.Result, buildErr error) []
 	}
 	summary := strings.Join([]string{
 		fmt.Sprintf("%s · %s · %s, %s pods", db, https, a.Machines, a.PodSize),
-		fmt.Sprintf("hub %s · kept clear %s · %s", plan.Hub, clear, res.Note),
+		fmt.Sprintf("hub %s · not used %s · %s", plan.Hub, clear, res.Note),
 	}, "\n")
 	checksText := summary + "\n" + strings.Join(checks(res.Rows), "\n")
 	// Checks come first: on a short terminal they must stay visible next to Write.

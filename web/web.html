@@ -175,7 +175,7 @@ function renderStep() {
       ${why('pods')}`,
     network: () => `
       <fieldset class="box" style="padding: 12px 16px; margin: 0">
-        <legend class="hint" style="padding: 0 6px">keep clear</legend>
+        <legend class="hint" style="padding: 0 6px">don't use</legend>
         ${V.avoidOptions.map(r => `<label class="check"><input type="checkbox" data-list="avoid" value="${esc(r.CIDR)}" ${on('avoid', r.CIDR)}>${esc(r.CIDR.padEnd(15))} <span class="dim">${esc(r.Why)}</span></label>`).join('')}
       </fieldset>
       ${why('avoid')}
@@ -271,7 +271,7 @@ function addressText() {
   return a.Rows.map(r =>
     r.Kind === 'hub' ? row(r.CIDR, 'hub: ' + esc(r.Why)) :
     r.Kind === 'env' ? row(r.CIDR, `${esc(r.Env.padEnd(6))}<span class="dim">(${r.Pinned ? '</span><span class="acc">pinned</span><span class="dim">, ' : ''}${esc(r.Spare)} kept for a 2nd region)</span>`) :
-    row(r.CIDR, `<span class="acc">kept clear:</span> ${esc(r.Why)}`)
+    row(r.CIDR, `<span class="acc">not used:</span> ${esc(r.Why)}`)
   ).concat(row('free', `${a.Free} of 256 /16 blocks, first ${esc(a.FirstFree)}`)).join('\n');
 }
 

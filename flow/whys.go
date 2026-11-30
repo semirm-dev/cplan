@@ -56,15 +56,15 @@ func (s *State) Whys() map[string]Why {
 		"pods": {"Peak pods", "Every replica of every service at the busiest moment; with an HPA, use its max. Leave out " +
 			"Kubernetes' own system pods. A rough guess is fine: the autoscaler moves between min and max.\n\n" +
 			s.Prov.SizingHelp},
-		"avoid": {"Keep clear", "10.x ranges other tools use by default. Once networks get connected (VPN, " +
+		"avoid": {"Don't use", "10.x ranges other tools use by default. Once networks get connected (VPN, " +
 			"peering, interconnect), overlapping ranges can't reach each other, and fixing that means renumbering. " +
 			"Ticked ranges are never handed out.\n\nGCP default VPCs: every project's auto-mode network, ticked by " +
 			"default. kind/kubeadm, flannel, k3s: only if you'll route to self-managed clusters.\n\nRanges outside " +
 			"10.0.0.0/8 (home Wi-Fi, Docker, AWS default VPCs, Tailscale) never clash with this plan."},
 		"other": {"Other ranges", "Ranges already in use anywhere your clusters might connect to: on-prem, " +
-			"other clouds, VPNs, partners. Your network team knows. Comma-separated, empty if none. They're kept " +
-			"clear like the ticked ones."},
-		"blocks": {"Block", "Empty takes the suggestion, which moves as you keep ranges clear or pin other blocks. Type a /16 " +
+			"other clouds, VPNs, partners. Your network team knows. Comma-separated, empty if none. They're left unused " +
+			"like the ticked ones."},
+		"blocks": {"Block", "Empty takes the suggestion, which moves as you exclude ranges or pin other blocks. Type a /16 " +
 			"from 10.0.0.0/8 to pin it, e.g. one your network team assigned.\n\n" + s.Prov.SplitHelp},
 	}
 }
