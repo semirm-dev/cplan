@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"net/netip"
+	"strings"
 
 	"cplan/plan"
 )
@@ -96,13 +97,41 @@ type Plan struct {
 	Envs        []Env
 }
 
+// RegionCities names where each region is, for showing next to the region answer.
+var RegionCities = map[string]string{
+	"africa-south1": "Johannesburg", "asia-east1": "Taiwan", "asia-east2": "Hong Kong",
+	"asia-northeast1": "Tokyo", "asia-northeast2": "Osaka", "asia-northeast3": "Seoul",
+	"asia-south1": "Mumbai", "asia-south2": "Delhi", "asia-southeast1": "Singapore",
+	"asia-southeast2": "Jakarta", "asia-southeast3": "Bangkok", "australia-southeast1": "Sydney",
+	"australia-southeast2": "Melbourne", "europe-central2": "Warsaw", "europe-north1": "Finland",
+	"europe-north2": "Stockholm", "europe-southwest1": "Madrid", "europe-west1": "Belgium",
+	"europe-west10": "Berlin", "europe-west12": "Turin", "europe-west2": "London",
+	"europe-west3": "Frankfurt", "europe-west4": "Netherlands", "europe-west6": "Zurich",
+	"europe-west8": "Milan", "europe-west9": "Paris", "me-central1": "Doha",
+	"me-central2": "Dammam", "me-west1": "Tel Aviv", "northamerica-northeast1": "Montréal",
+	"northamerica-northeast2": "Toronto", "northamerica-south1": "Querétaro", "southamerica-east1": "São Paulo",
+	"southamerica-west1": "Santiago", "us-central1": "Iowa", "us-east1": "South Carolina",
+	"us-east4": "Northern Virginia", "us-east5": "Columbus", "us-south1": "Dallas",
+	"us-west1": "Oregon", "us-west2": "Los Angeles", "us-west3": "Salt Lake City", "us-west4": "Las Vegas",
+}
+
+// RegionInfo is where a region is and its zones, e.g. "Belgium · zones b, c, d";
+// empty for an unknown region.
+func RegionInfo(region string) string {
+	zones, ok := Regions[region]
+	if !ok {
+		return ""
+	}
+	return RegionCities[region] + " · zones " + strings.Join(strings.Split(zones, ""), ", ")
+}
+
 func (p Plan) CloudSQL() bool { return p.Database == plan.DatabaseManaged }
 
 func (p Plan) CNPG() bool { return p.Database == plan.DatabaseCNPG }
 
 // Table is the per-env overview for a summary screen.
 func (p Plan) Table() (headers []string, rows [][]string) {
-	headers = []string{"ENV", "PROJECT", "HA", "LOCATION", "BLOCK", "NODES", "MACHINE", "PODS/NODE", "MAX PODS", "POD RANGE"}
+	headers = []string{"ENV", "PROJECT", "HA", "LOCATION", "BLOCK", "NODES", "MACHINE", "PODS/NODE", "MAX PODS", "POD RANGE", "HOSTNAME"}
 	for _, e := range p.Envs {
 		ha := "no"
 		if e.HA {
@@ -110,7 +139,7 @@ func (p Plan) Table() (headers []string, rows [][]string) {
 		}
 		rows = append(rows, []string{
 			e.Name, e.Project, ha, e.Location, e.CIDR.Env.String(),
-			fmt.Sprintf("%d-%d", e.NodeMin, e.NodeMax), e.Machine(), fmt.Sprint(e.PodsPerNode), fmt.Sprint(e.MaxPods()), e.CIDR.Pods.String(),
+			fmt.Sprintf("%d-%d", e.NodeMin, e.NodeMax), e.Machine(), fmt.Sprint(e.PodsPerNode), fmt.Sprint(e.MaxPods()), e.CIDR.Pods.String(), e.Hostname,
 		})
 	}
 	return headers, rows

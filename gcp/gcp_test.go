@@ -495,3 +495,28 @@ func TestNewPinnedBlock(t *testing.T) {
 		t.Errorf("prod ranges = %+v", prod.CIDR)
 	}
 }
+
+func TestRegionInfo(t *testing.T) {
+	for r := range gcp.Regions {
+		if gcp.RegionCities[r] == "" {
+			t.Errorf("region %s has no city", r)
+		}
+	}
+	if got := gcp.RegionInfo("europe-west1"); got != "Belgium · zones b, c, d" {
+		t.Errorf("RegionInfo = %q", got)
+	}
+	if got := gcp.RegionInfo("mars-north1"); got != "" {
+		t.Errorf("unknown region should be empty, got %q", got)
+	}
+}
+
+func TestTableHostnames(t *testing.T) {
+	p, err := gcp.New(answers())
+	if err != nil {
+		t.Fatal(err)
+	}
+	headers, rows := p.Table()
+	if headers[len(headers)-1] != "HOSTNAME" || rows[0][len(headers)-1] != "app.dev.example.com" || rows[2][len(headers)-1] != "app.example.com" {
+		t.Errorf("hostnames: %v %v", headers, rows)
+	}
+}

@@ -23,6 +23,7 @@ type provider struct {
 	defaultRegion string
 	regionHelp    string
 	checkRegion   func(string) error
+	regionInfo    func(string) string  // where a region is and its zones; empty if unknown
 	managedDB     string               // the provider's managed Postgres, e.g. "Cloud SQL"
 	splitHelp     string               // how an env block is cut up
 	sizingHelp    string               // how peak pods turn into nodes
@@ -51,6 +52,7 @@ func gcpProvider() provider {
 		defaultRegion: gcp.DefaultRegion,
 		regionHelp:    "Closest to your users, with the services you need. All envs use the same one, so stg behaves like prod. e.g. europe-west1, us-central1.",
 		checkRegion:   gcp.CheckRegion,
+		regionInfo:    gcp.RegionInfo,
 		managedDB:     "Cloud SQL",
 		splitHelp: "Inside each /16 (65,536 IPs): pods /17 (32,768 IPs, up to 16,384 pods: GKE reserves 2 IPs per pod " +
 			"so a new pod never gets an IP that was just freed), nodes /22 (1,024), Services /22 (1,024), " +

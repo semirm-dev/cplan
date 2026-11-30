@@ -40,7 +40,7 @@ func checkFits(t *testing.T, view string, width int) {
 func TestPanelsFit(t *testing.T) {
 	var a, b string
 	form := func() *huh.Form {
-		return stepForm("hdr",
+		return stepForm("hdr", nil,
 			newPanel("Left", huh.NewInput().Title("First").Description("A description long enough to need wrapping in a narrow panel.").Value(&a)),
 			newPanel("Right", huh.NewInput().Title("Second").Value(&b)),
 		)
@@ -153,7 +153,8 @@ func TestReviewPanels(t *testing.T) {
 	for _, p := range reviewPanels(w, a, res, nil) {
 		all += p.content() + "\n"
 	}
-	for _, want := range []string{"acme", "10.10.0.0/16", "2-4", "spot", "e2-standard-16"} {
+	for _, want := range []string{"10.10.0.0/16", "2-4", "spot", "e2-standard-16", "app.dev.example.com", "HA",
+		"Cloud SQL", "10.128.0.0/9", "hub 10.0.0.0/16"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("review missing %q:\n%s", want, all)
 		}
@@ -161,8 +162,11 @@ func TestReviewPanels(t *testing.T) {
 
 	view := renderAt(reviewForm(w, "infra", a, res, nil, new(int)), 120)
 	checkFits(t, view, 120)
-	if line(view, "╭─ Project") != line(view, "╭─ Environments") || line(view, "╭─ Network") <= line(view, "╭─ Project") {
-		t.Errorf("review should show Project and Environments side by side, Network below:\n%s", view)
+	if line(view, "╭─ dev") != line(view, "╭─ prod") || line(view, "╭─ Plan & checks") >= line(view, "╭─ dev") {
+		t.Errorf("review should show checks first, then env cards side by side:\n%s", view)
+	}
+	if !strings.Contains(view, "files to infra") {
+		t.Errorf("review should say what gets written:\n%s", view)
 	}
 }
 
@@ -193,10 +197,10 @@ func TestStepsFitHeight(t *testing.T) {
 		focused string
 	}{
 		{w.project, "Name prefix"},
-		{w.environments, "dev"},
+		{w.environments, "HA"},
 		{w.capacity, "dev"},
 		{w.network, "GCP default VPCs"},
-		{func() *huh.Form { return reviewForm(w, "infra", a, res, nil, new(int)) }, "Looks right?"},
+		{func() *huh.Form { return reviewForm(w, "infra", a, res, nil, new(int)) }, "files to infra"},
 	}
 	for i, f := range forms {
 		for _, width := range []int{80, 120} {
@@ -233,5 +237,101 @@ func TestWizardBlocks(t *testing.T) {
 	*w.blocks["dev"] = "10.50.0.0/16"
 	if err := w.checkBlocks(); err == nil {
 		t.Error("two envs on one block should be rejected")
+	}
+}
+
+func TestWhyPanel(t *testing.T) {
+	termHeight = func() int { return 0 }
+	defer func() { termHeight = func() int { return 0 } }()
+	w := newWizard(providers[0])
+
+	view := ansiSeq.ReplaceAllString(renderAt(w.project(), 120), "")
+	if line(view, "╭─ Project") != line(view, "╭─ Why · Name prefix") || !strings.Contains(view, "hard boundary") {
+		t.Errorf("project step should explain the focused field beside it:\n%s", view)
+	}
+
+	view = ansiSeq.ReplaceAllString(renderAt(w.environments(), 120), "")
+	if !strings.Contains(view, "Why · HA for dev") || !strings.Contains(view, "→ dev: off") {
+		t.Errorf("grid should explain HA for the cell under the cursor:\n%s", view)
+	}
+
+	view = ansiSeq.ReplaceAllString(renderAt(w.capacity(), 120), "")
+	if !strings.Contains(view, "Why · peak pods for dev") || !strings.Contains(view, "7 pods of medium size fit a e2-standard-4, so 2 to 4 nodes") {
+		t.Errorf("capacity should explain with live numbers:\n%s", view)
+	}
+}
+
+func TestAddressMap(t *testing.T) {
+	w := newWizard(providers[0])
+	*w.blocks["prod"] = "10.50.0.0/16"
+	m := ansiSeq.ReplaceAllString(w.addressMap(), "")
+	cells := strings.Split(m, "\n")[1]
+	// 10.0 hub, 10.8-11 dev, 10.20-23 stg, 10.48-51 prod (pinned), 10.128+ GCP default VPCs.
+	if []rune(cells)[0] != '█' || []rune(cells)[2] != '▓' || []rune(cells)[12] != '▓' || []rune(cells)[32] != '█' || []rune(cells)[1] != '·' {
+		t.Errorf("map = %q", cells)
+	}
+	// 256 /16s minus hub, 3 blocks, 3 second regions and 128 kept clear.
+	if !strings.Contains(m, "free (121 /16s)") {
+		t.Errorf("legend = %q", m)
+	}
+}
+
+func TestChecks(t *testing.T) {
+	w := newWizard(providers[0])
+	a, _ := w.answers()
+	res, err := w.prov.build(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := ansiSeq.ReplaceAllString(strings.Join(checks(res.rows), "\n"), "")
+	if !strings.Contains(got, "stg runs e2-standard-8, prod e2-standard-16") || strings.Contains(got, "isn't HA") {
+		t.Errorf("default plan checks:\n%s", got)
+	}
+
+	w.ha, w.spot = nil, []string{"prod"}
+	a, _ = w.answers()
+	res, _ = w.prov.build(a)
+	got = ansiSeq.ReplaceAllString(strings.Join(checks(res.rows), "\n"), "")
+	if !strings.Contains(got, "prod isn't HA") || !strings.Contains(got, "prod runs on Spot") {
+		t.Errorf("risky prod should be flagged:\n%s", got)
+	}
+}
+
+// At 80x24 a step's explanation and the review's warnings must still be on screen.
+func TestSmallTerminalKeepsWhyAndChecks(t *testing.T) {
+	defer func(h func() int) { termHeight = h }(termHeight)
+	termHeight = func() int { return 24 }
+	w := newWizard(providers[0])
+	a, _ := w.answers()
+	res, _ := w.prov.build(a)
+
+	for i, step := range w.steps() {
+		if view := renderAt(step(), 80); line(view, "Why ·") < 0 {
+			t.Errorf("step %d at 80x24 shows no Why panel:\n%s", i, ansiSeq.ReplaceAllString(view, ""))
+		}
+	}
+	x := actionWrite
+	if view := renderAt(reviewForm(w, "infra", a, res, nil, &x), 80); line(view, "stg runs e2-standard-8") < 0 {
+		t.Errorf("review at 80x24 hides the checks:\n%s", ansiSeq.ReplaceAllString(view, ""))
+	}
+}
+
+func TestTinyTerminal(t *testing.T) {
+	defer func(h func() int) { termHeight = h }(termHeight)
+	w := newWizard(providers[0])
+	for h := 1; h <= 12; h++ {
+		termHeight = func() int { return h }
+		for _, step := range w.steps() {
+			renderAt(step(), 80) // must not panic
+		}
+	}
+}
+
+func TestCapacityRowError(t *testing.T) {
+	w := newWizard(providers[0])
+	// It must fit the row like a normal result, so the table doesn't break.
+	ok := ansiSeq.ReplaceAllString(w.capacityRow("prod", "100"), "")
+	if row := ansiSeq.ReplaceAllString(w.capacityRow("prod", "99999"), ""); lipgloss.Width(row) > lipgloss.Width(ok) || !strings.Contains(row, "too many") {
+		t.Errorf("row = %q", row)
 	}
 }

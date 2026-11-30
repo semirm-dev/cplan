@@ -123,7 +123,7 @@ func askProvider() (provider, error) {
 			}
 			return nil
 		})
-	if err := stepForm(header("plan a Kubernetes platform, get Terraform and steps", nil, 0), newPanel("Cloud", sel)).Run(); err != nil {
+	if err := stepForm(header("plan a Kubernetes platform, get Terraform and steps", nil, 0), nil, newPanel("Cloud", sel)).Run(); err != nil {
 		return provider{}, err
 	}
 
@@ -137,15 +137,6 @@ func byKey(key string) provider {
 		}
 	}
 	return provider{}
-}
-
-// sizing describes what a peak pod count turns into, live while typing.
-func sizing(prov provider, s, example string, a plan.Answers, ha bool) string {
-	pool, err := peakPods(prov, s, a, ha)
-	if err != nil {
-		return example + "\n→ " + err.Error()
-	}
-	return example + fmt.Sprintf("\n→ %d to %d nodes of %s, %d pods fit on each", pool.Min, pool.Max, pool.MachineType, pool.PodsPerNode)
 }
 
 func peakPods(prov provider, s string, a plan.Answers, ha bool) (plan.NodePool, error) {

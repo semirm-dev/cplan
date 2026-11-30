@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"charm.land/huh/v2"
+	"charm.land/lipgloss/v2"
 
 	"cplan/plan"
 )
@@ -122,115 +123,177 @@ func (w *wizard) header(step int) string {
 }
 
 func (w *wizard) project() *huh.Form {
-	return stepForm(w.header(0),
-		newPanel("Project",
-			huh.NewInput().
-				Title("Name prefix").
-				Description("Projects become <prefix>-<env>, Terraform state goes to <prefix>-tfstate. Names are global, so use something unique to your org.").
-				Value(&w.a.Prefix).
-				Validate(plan.CheckPrefix),
-			huh.NewInput().
-				Title("Environments").
-				Description("Comma-separated, least important first: that's the apply order. Each gets its own project and network. Recommended: dev,stg,prod.").
-				Value(&w.envs).
-				Validate(func(s string) error { return plan.CheckEnvs(splitList(s)) }),
-			huh.NewInput().
-				Title("Region").
-				Description(w.prov.regionHelp).
-				Value(&w.a.Region).
-				Validate(w.prov.checkRegion),
-		),
-		newPanel("Services",
-			huh.NewSelect[plan.Database]().
-				Title("Postgres").
-				Description(w.prov.managedDB+": the cloud runs failover, backups and patching. CloudNativePG: cheaper, runs in the cluster, but operating it is your job.").
-				Options(
-					huh.NewOption(w.prov.managedDB+" (managed)", plan.DatabaseManaged),
-					huh.NewOption("CloudNativePG (in-cluster)", plan.DatabaseCNPG),
-					huh.NewOption("None", plan.DatabaseNone),
-				).
-				Value(&w.a.Database),
-			huh.NewConfirm().
-				Title("Public HTTPS entrypoint?").
-				Description("Static IP, managed TLS cert and a Gateway that redirects HTTP to HTTPS. Skip it for internal-only clusters.").
-				Value(&w.a.Ingress),
-			huh.NewInput().
-				Title("Base domain").
-				Description("Only used with HTTPS. prod serves app.<domain>, other envs app.<env>.<domain>.").
-				Value(&w.a.Domain).
-				Validate(w.checkDomain),
-		),
-	)
+	names := func() string {
+		var ps []string
+		for _, e := range splitList(w.envs) {
+			ps = append(ps, w.a.Prefix+"-"+e)
+		}
+		return "→ " + strings.Join(ps, " · ") + "\n→ state bucket " + w.a.Prefix + "-tfstate"
+	}
+	order := func() string { return "→ applied in order: " + strings.Join(splitList(w.envs), " → ") }
+	region := func() string {
+		if info := w.prov.regionInfo(w.a.Region); info != "" {
+			return "→ " + info
+		}
+		return "→ unknown region"
+	}
+	hosts := func() string {
+		if !w.a.Ingress {
+			return "→ not used: HTTPS is off"
+		}
+		return "→ app." + w.a.Domain + " for prod, app.<env>." + w.a.Domain
+	}
+
+	prefix := huh.NewInput().Title("Name prefix").
+		Description(names()).DescriptionFunc(names, []any{&w.a.Prefix, &w.envs}).
+		Value(&w.a.Prefix).Validate(plan.CheckPrefix)
+	envs := huh.NewInput().Title("Environments").
+		Description(order()).DescriptionFunc(order, &w.envs).
+		Value(&w.envs).Validate(func(s string) error { return plan.CheckEnvs(splitList(s)) })
+	reg := huh.NewInput().Title("Region").
+		Description(region()).DescriptionFunc(region, &w.a.Region).
+		Value(&w.a.Region).Validate(w.prov.checkRegion)
+	db := huh.NewSelect[plan.Database]().Title("Postgres").
+		Options(
+			huh.NewOption(fmt.Sprintf("%-15s managed failover", w.prov.managedDB), plan.DatabaseManaged),
+			huh.NewOption("CloudNativePG   in-cluster, cheaper", plan.DatabaseCNPG),
+			huh.NewOption("None", plan.DatabaseNone),
+		).Value(&w.a.Database)
+	https := huh.NewConfirm().Title("Public HTTPS").Inline(true).Affirmative("on").Negative("off").Value(&w.a.Ingress)
+	domain := huh.NewInput().Title("Domain").
+		Description(hosts()).DescriptionFunc(hosts, []any{&w.a.Domain, &w.a.Ingress}).
+		Value(&w.a.Domain).Validate(w.checkDomain)
+
+	whys := map[huh.Field]why{
+		prefix: whyText("Name prefix", "Every environment gets its own cloud project, <prefix>-<env>: a hard boundary for "+
+			"access, quotas and mistakes. Terraform keeps its state in a bucket called <prefix>-tfstate.\n\n"+
+			"Project and bucket names are global across every customer of the cloud, so pick something unique "+
+			"to your org: 3-20 lowercase letters, digits or hyphens."),
+		envs: whyText("Environments", "Comma-separated, least important first. Terraform is applied in this order, "+
+			"so a change reaches dev before prod. Each env gets its own project, network and cluster.\n\n"+
+			"Most teams run dev,stg,prod and keep stg shaped like prod, so upgrades get tested there first."),
+		reg: func() (string, string) {
+			return "Region", "Every environment uses the same region, so stg behaves like prod. Pick the one " +
+				"closest to your users that has the services you need.\n\nHA environments spread over the " +
+				"region's 3 zones; the others run in its first zone.\n\n" + region()
+		},
+		db: whyText("Postgres", w.prov.managedDB+": the cloud runs failover, patching, backups and point-in-time "+
+			"recovery. Private IP only. Costs more and gives less control (extensions, superuser). The safe default.\n\n"+
+			"CloudNativePG: a Postgres operator inside the cluster, on its own nodes, backing up to object storage. "+
+			"Cheaper and fully yours, but failover drills, restores and major upgrades become your job.\n\n"+
+			"None: no database, or it lives somewhere else."),
+		https: whyText("Public HTTPS", "Creates a static IP, a managed TLS certificate and a Gateway that redirects "+
+			"HTTP to HTTPS.\n\nOn for anything people reach from the internet. Off for internal-only clusters, or "+
+			"when another edge (a CDN, an existing load balancer) already takes the traffic."),
+		domain: whyText("Domain", "prod serves app.<domain>, every other env app.<env>.<domain>.\n\n"+
+			"After applying, you add an A record per env pointing at its IP, and a CNAME that proves you own the "+
+			"domain so the certificate can be issued. STEPS.md lists both. Ignored when HTTPS is off."),
+	}
+	return stepForm(w.header(0), whys, newPanel("Project", prefix, envs, reg, db, https, domain))
 }
 
 func (w *wizard) environments() *huh.Form {
 	w.syncEnvs()
-	envs := splitList(w.envs)
+	g := newGrid(splitList(w.envs), gridColumn{"HA", &w.ha}, gridColumn{"Spot", &w.spot})
+	pod := huh.NewSelect[plan.PodSize]().Title("Typical pod").
+		Options(
+			huh.NewOption("Small   250m CPU, 512Mi", plan.PodSmall),
+			huh.NewOption("Medium  500m CPU, 1Gi", plan.PodMedium),
+			huh.NewOption("Large   1 CPU, 2Gi", plan.PodLarge),
+		).Value(&w.a.PodSize)
+	machines := huh.NewSelect[string]().Title("Machines").Options(w.prov.families...).Value(&w.a.Machines)
 
-	return stepForm(w.header(1),
-		newPanel("Resilience",
-			huh.NewNote().
-				Title("High availability").
-				Description("A regional cluster across 3 zones: survives a zone outage, no API downtime during upgrades, standby Postgres. Costs roughly 2-3x."),
-			checklist(envs, &w.ha),
-			huh.NewNote().
-				Title("Spot nodes").
-				Description("Google's spare machines at 60-91% off. One can be taken back with 30s warning and its pods restart elsewhere. Fine for dev."),
-			checklist(envs, &w.spot),
-		),
-		newPanel("Nodes",
-			huh.NewSelect[plan.PodSize]().
-				Title("Typical app pod").
-				Description("What an average pod requests (resources.requests). Not sure? Medium.").
-				Options(
-					huh.NewOption("Small   250m CPU, 512Mi", plan.PodSmall),
-					huh.NewOption("Medium  500m CPU, 1Gi", plan.PodMedium),
-					huh.NewOption("Large   1 CPU, 2Gi", plan.PodLarge),
-				).
-				Value(&w.a.PodSize),
-			huh.NewSelect[string]().
-				Title("Machine family").
-				Description("Same in every env; cplan picks the size. Not sure? e2-standard.").
-				Options(w.prov.families...).
-				Value(&w.a.Machines),
-		),
-	)
+	whys := map[huh.Field]why{
+		g: func() (string, string) {
+			env, col := g.cell()
+			state := "off"
+			if slices.Contains(map[string][]string{"HA": w.ha, "Spot": w.spot}[col], env) {
+				state = "on"
+			}
+			if col == "HA" {
+				return "HA for " + env, "A regional cluster: control plane and nodes spread over 3 zones. It survives " +
+					"a zone outage and the Kubernetes API stays up during upgrades. Managed Postgres gets a standby " +
+					"in another zone; CloudNativePG runs 3 instances, one per zone.\n\nCosts roughly 2-3x the nodes " +
+					"and database.\n\nMost teams: on for prod and stg (so stg tests what prod runs), off for dev.\n\n" +
+					"→ " + env + ": " + state
+			}
+			return "Spot for " + env, "Spare cloud capacity at 60-91% off. The cloud can take a node back at any " +
+				"time with 30 seconds' warning; its pods restart on another node, so the app blips briefly. Same " +
+				"machines, one setting on the node pool.\n\nMost teams: on for dev, off for prod. Run at least 2 " +
+				"replicas of anything that must stay up.\n\n→ " + env + ": " + state
+		},
+		pod: whyText("Typical pod", "What an average app pod asks for in resources.requests. It decides how many "+
+			"pods fit on a node, so the machine size and node count on the next step.\n\n"+
+			"Small: lean Go or Node APIs, workers. Medium: typical Python or JVM services. Large: heavy JVM, data "+
+			"processing. Not sure? Medium."),
+		machines: whyText("Machines", "The machine family for app nodes; cplan picks the size per env. Every env "+
+			"uses the same family, so stg behaves like prod.\n\ne2: cheapest list price, older CPUs; fine for dev "+
+			"and most apps. n2d: AMD, faster than e2 for a bit more; balanced prod. t2d: a full physical core per "+
+			"vCPU; strong for scale-out web and APIs. n4: newest Intel, boots from Hyperdisk (cplan sets that)."),
+	}
+	return stepForm(w.header(1), whys, newPanel("Environments", g, pod, machines))
 }
 
-// checklist is a multi-select of names whose title and help live in the note above it.
-// Each gets fresh options: huh keeps the ticks inside them, so shared options share ticks.
-func checklist(names []string, value *[]string) *huh.MultiSelect[string] {
-	opts := make([]huh.Option[string], len(names))
-	for i, n := range names {
-		opts[i] = huh.NewOption(n, n)
+// capacityRow is what peak pods s turn into for an env, as a row of the capacity table.
+func (w *wizard) capacityRow(name, s string) string {
+	n, err := strconv.Atoi(strings.TrimSpace(s))
+	if err != nil {
+		return errSty.Render(fmt.Sprintf("%-58s", "✗ not a number"))
 	}
-	// huh sizes an unsized option list as options minus title lines, hiding some: size it exactly.
-	return huh.NewMultiSelect[string]().Options(opts...).Height(len(opts)).Value(value)
+	pool, err := peakPods(w.prov, s, w.a, slices.Contains(w.ha, name))
+	if err != nil { // the full reason is in the Why panel
+		return errSty.Render(fmt.Sprintf("%-58s", "✗ too many pods for one cluster"))
+	}
+	machine := pool.MachineType
+	if slices.Contains(w.spot, name) {
+		machine += " spot"
+	}
+	most := pool.Max * pool.PodsPerNode
+	return fmt.Sprintf("%-5s %-19s %9d  %s %-10s  ", fmt.Sprintf("%d–%d", pool.Min, pool.Max), machine, pool.PodsPerNode,
+		loadBar(n, most), fmt.Sprintf("%d of %d", n, most))
+}
+
+// loadBar shows used of total in 8 cells.
+func loadBar(used, total int) string {
+	n := min(8, 8*used/max(total, 1))
+	return okSty.Render(strings.Repeat("█", n)) + dimSty.Render(strings.Repeat("░", 8-n))
 }
 
 func (w *wizard) capacity() *huh.Form {
 	w.syncEnvs()
-	fields := []huh.Field{huh.NewNote().Title("Peak app pods").
-		Description("Total across all your services: every replica at the busiest moment, HPA max included, " +
-			"Kubernetes' own system pods left out. A rough guess is fine. " + w.prov.sizingHelp)}
+	var fields []huh.Field
+	whys := map[huh.Field]why{}
 	for _, name := range splitList(w.envs) {
-		envHA := slices.Contains(w.ha, name)
-		def, _ := strconv.Atoi(cmp.Or(defaultPeakPods[name], "50"))
-		example := fmt.Sprintf("e.g. 10 services × %d replicas = %d", def/10, def)
 		p := w.pods[name]
-
-		fields = append(fields, huh.NewInput().
-			Title(name).
-			// Seed the text: huh sizes the group before DescriptionFunc first runs.
-			Description(sizing(w.prov, *p, example, w.a, envHA)).
-			DescriptionFunc(func() string { return sizing(w.prov, *p, example, w.a, envHA) }, p).
+		row := func() string { return w.capacityRow(name, *p) }
+		in := huh.NewInput().Title(fmt.Sprintf("%-9s", name)).Inline(true).CharLimit(6).
+			Description(row()).DescriptionFunc(row, p).
 			Value(p).
 			Validate(func(s string) error {
-				_, err := peakPods(w.prov, s, w.a, envHA)
+				_, err := peakPods(w.prov, s, w.a, slices.Contains(w.ha, name))
 				return err
-			}))
+			})
+		fields = append(fields, in)
+
+		def, _ := strconv.Atoi(cmp.Or(defaultPeakPods[name], "50"))
+		whys[in] = func() (string, string) {
+			text := "Every replica of every service at the busiest moment; with an HPA, use its max. Leave out " +
+				"Kubernetes' own system pods. A rough guess is fine: the autoscaler moves between min and max.\n" +
+				dimSty.Render(fmt.Sprintf("e.g. 10 services × %d replicas = %d", def/10, def)) + "\n\n" +
+				w.prov.sizingHelp
+			if pool, err := peakPods(w.prov, *p, w.a, slices.Contains(w.ha, name)); err != nil {
+				text += "\n\n" + errSty.Render("✗ "+err.Error())
+			} else {
+				text += fmt.Sprintf("\n\n→ %d pods of %s size fit a %s, so %d to %d nodes, up to %d pods.",
+					pool.PodsPerNode, w.a.PodSize, pool.MachineType, pool.Min, pool.Max, pool.Max*pool.PodsPerNode)
+			}
+			return "peak pods for " + name, text
+		}
 	}
-	return stepForm(w.header(2), newPanel("Capacity", fields...))
+	cap := newPanel("Capacity · type peak pods on the right, cplan sizes the nodes", fields...).full()
+	cap.head = dimSty.Render(fmt.Sprintf("  %-8s %-5s %-19s %9s  %-19s %s",
+		"env", "nodes", "machine", "pods/node", "room at peak", "enter ↓"))
+	return stepForm(w.header(2), whys, cap)
 }
 
 // suggested is each env's block with the current answers: pinned or next free.
@@ -264,20 +327,42 @@ func (w *wizard) network() *huh.Form {
 	names := splitList(w.envs)
 	opts := avoidOptions(w.prov)
 
+	keep := huh.NewMultiSelect[string]().Title("Keep clear").Options(opts...).
+		// huh sizes an unsized option list as options minus title lines, hiding some: size it exactly.
+		Height(len(opts) + 1).Value(&w.avoid)
+	other := huh.NewInput().Title(fmt.Sprintf("%-9s", "Other")).Inline(true).
+		Placeholder("e.g. 10.20.0.0/16").Value(&w.other).
+		Validate(func(s string) error {
+			w.other = s
+			return w.checkBlocks()
+		})
+	fields := []huh.Field{keep, other}
+	whys := map[huh.Field]why{
+		keep: whyText("Keep clear", "10.x ranges other tools use by default. Once networks get connected (VPN, "+
+			"peering, interconnect), overlapping ranges can't reach each other, and fixing that means renumbering. "+
+			"Ticked ranges are never handed out.\n\nGCP default VPCs: every project's auto-mode network, ticked by "+
+			"default. kind/kubeadm, flannel, k3s: only if you'll route to self-managed clusters.\n\nRanges outside "+
+			"10.0.0.0/8 (home Wi-Fi, Docker, AWS default VPCs, Tailscale) never clash with this plan."),
+		other: whyText("Other ranges", "Ranges already in use anywhere your clusters might connect to: on-prem, "+
+			"other clouds, VPNs, partners. Your network team knows. Comma-separated, empty if none. They're kept "+
+			"clear like the ticked ones."),
+	}
+
 	// Suggestions move as ranges are reserved or other blocks pinned.
 	bindings := []any{&w.avoid, &w.other}
 	for _, n := range names {
 		bindings = append(bindings, w.blocks[n])
 	}
-	blocks := []huh.Field{huh.NewNote().
-		Description("Each env gets a /16 so its pod range never runs out (256 nodes, 16,384 pods), and the next /16 " +
-			"stays free for a 2nd region. Hub " + plan.Hub.String() + " is for VPN and shared services. " +
-			"Leave a block empty for the suggestion, or type your own /16 from 10.0.0.0/8.")}
 	for _, name := range names {
 		p := w.blocks[name]
-		blocks = append(blocks, huh.NewInput().
-			Title(fmt.Sprintf("%-8s", name)). // env names are at most 8 chars
-			Inline(true).
+		tag := func() string {
+			if strings.TrimSpace(*p) == "" {
+				return "auto  "
+			}
+			return "pinned"
+		}
+		in := huh.NewInput().Title(fmt.Sprintf("%-9s", name)).Inline(true).
+			Description(tag()).DescriptionFunc(tag, p).
 			Value(p).
 			// Seed it: huh only runs PlaceholderFunc once a binding changes.
 			Placeholder(w.suggested()[name]).
@@ -285,25 +370,83 @@ func (w *wizard) network() *huh.Form {
 			Validate(func(s string) error {
 				*p = s // huh stores the value after validating; check the plan with it
 				return w.checkBlocks()
-			}))
+			})
+		fields = append(fields, in)
+		whys[in] = func() (string, string) {
+			text := "Empty takes the suggestion, which moves as you keep ranges clear or pin other blocks. Type a /16 " +
+				"from 10.0.0.0/8 to pin it, e.g. one your network team assigned.\n\n" + w.prov.splitHelp
+			if b, err := netip.ParsePrefix(w.suggested()[name]); err == nil {
+				text += "\n\n→ " + b.String() + ", with " + plan.NextRegion(b).String() + " kept free for a 2nd region."
+			}
+			return "block for " + name, text
+		}
 	}
-	blocks = append(blocks, huh.NewNote().Description(w.prov.splitHelp))
 
-	return stepForm(w.header(3),
-		newPanel("Ranges",
-			huh.NewNote().
-				Title("Keep clear").
-				Description("10.x ranges that would clash once networks get connected. Space ticks one. Ranges outside 10.0.0.0/8 (home Wi-Fi, Docker, AWS default VPCs, Tailscale) never clash."),
-			huh.NewMultiSelect[string]().Options(opts...).Height(len(opts)).Value(&w.avoid),
-			huh.NewInput().
-				Title("Other ranges already in use").
-				Description("On-prem, other clouds, VPNs. Comma-separated, empty if none. e.g. 10.20.0.0/16").
-				Value(&w.other).
-				Validate(func(s string) error {
-					w.other = s
-					return w.checkBlocks()
-				}),
-		),
-		newPanel("Address plan", blocks...),
+	return stepForm(w.header(3), whys,
+		newInfoPanel("Address map · 10.0.0.0/8", w.addressMap).full(),
+		newPanel("Blocks", fields...),
 	)
+}
+
+// addressMap draws 10.0.0.0/8 as 64 cells of four /16s each, with what every /16 is used for.
+func (w *wizard) addressMap() string {
+	a, err := w.answers()
+	if err != nil {
+		return errSty.Render(err.Error())
+	}
+	blocks, err := plan.Assign(a.Envs, a.Reserved)
+	if err != nil {
+		return errSty.Render(err.Error())
+	}
+
+	const (
+		free = iota
+		second
+		reserved
+		hub
+		env
+		pinned
+	)
+	var kind [256]int
+	mark := func(p netip.Prefix, k int) {
+		for i := range kind {
+			if netip.PrefixFrom(netip.AddrFrom4([4]byte{10, byte(i), 0, 0}), 16).Overlaps(p) {
+				kind[i] = max(kind[i], k)
+			}
+		}
+	}
+	for _, r := range a.Reserved {
+		mark(r, reserved)
+	}
+	mark(plan.Hub, hub)
+	for i, b := range blocks {
+		mark(plan.NextRegion(b), second)
+		if a.Envs[i].Block.IsValid() {
+			mark(b, pinned)
+		} else {
+			mark(b, env)
+		}
+	}
+
+	cells := map[int]string{
+		free: dimSty.Render("·"), second: activeSty.Render("░"), reserved: errSty.Render("█"),
+		hub: lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC")).Render("█"),
+		env: activeSty.Render("▓"), pinned: lipgloss.NewStyle().Foreground(lipgloss.Color("#F780E2")).Render("▓"),
+	}
+	var b strings.Builder
+	b.WriteString(dimSty.Render(fmt.Sprintf("%-32s%-26s%s", "10.0", "10.128", "10.255")) + "\n")
+	nfree := 0
+	for c := 0; c < 64; c++ {
+		k := slices.Max(kind[c*4 : c*4+4])
+		b.WriteString(cells[k])
+	}
+	for _, k := range kind {
+		if k == free {
+			nfree++
+		}
+	}
+	b.WriteString("\n" + cells[hub] + dimSty.Render(" hub  ") + cells[env] + dimSty.Render(" env  ") +
+		cells[pinned] + dimSty.Render(" pinned  ") + cells[second] + dimSty.Render(" 2nd region  ") +
+		cells[reserved] + dimSty.Render(" kept clear  ") + cells[free] + dimSty.Render(fmt.Sprintf(" free (%d /16s)", nfree)))
+	return b.String()
 }
