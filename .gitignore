@@ -1,2 +1,3 @@
 bin/
 infra/
+.claude/settings.local.json

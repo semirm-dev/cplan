@@ -416,3 +416,24 @@ func TestRenderLabelsGatewayAndLimits(t *testing.T) {
 		t.Error("STEPS.md is missing pods per node, max pods or the limits table")
 	}
 }
+
+func TestRegionsAndZones(t *testing.T) {
+	for _, r := range []string{"europe-west5", "us-east2", "europe", "EUROPE-WEST1", ""} {
+		if gcp.CheckRegion(r) == nil {
+			t.Errorf("%q accepted, it's not a GCP region", r)
+		}
+	}
+
+	// Zonal clusters go to the region's first zone, which isn't always "a".
+	for region, want := range map[string]string{"us-central1": "us-central1-a", "us-east1": "us-east1-b", "europe-west1": "europe-west1-b", "asia-southeast3": "asia-southeast3-a"} {
+		a := answers()
+		a.Region = region
+		p, err := gcp.New(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if dev := p.Envs[0]; dev.Location != want {
+			t.Errorf("%s: zonal location = %s, want %s", region, dev.Location, want)
+		}
+	}
+}

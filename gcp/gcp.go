@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"regexp"
 
 	"cplan/plan"
 )
@@ -33,7 +32,54 @@ var (
 	// AutoModeRange is where GCP auto-mode and default VPCs put their subnets.
 	AutoModeRange = netip.MustParsePrefix("10.128.0.0/9")
 
-	regionPattern = regexp.MustCompile(`^[a-z]+-[a-z]+[0-9]+$`)
+	// Regions maps every public GCP region to its zone suffixes, from
+	// https://docs.cloud.google.com/compute/docs/regions-zones (checked 2026-11-30).
+	// shortcut: a static list, so a region launched later is rejected until it's added here.
+	Regions = map[string]string{
+		"africa-south1":           "abc",
+		"asia-east1":              "abc",
+		"asia-east2":              "abc",
+		"asia-northeast1":         "abc",
+		"asia-northeast2":         "abc",
+		"asia-northeast3":         "abc",
+		"asia-south1":             "abc",
+		"asia-south2":             "abc",
+		"asia-southeast1":         "abc",
+		"asia-southeast2":         "abc",
+		"asia-southeast3":         "abc",
+		"australia-southeast1":    "abc",
+		"australia-southeast2":    "abc",
+		"europe-central2":         "abc",
+		"europe-north1":           "abc",
+		"europe-north2":           "abc",
+		"europe-southwest1":       "abc",
+		"europe-west1":            "bcd",
+		"europe-west10":           "abc",
+		"europe-west12":           "abc",
+		"europe-west2":            "abc",
+		"europe-west3":            "abc",
+		"europe-west4":            "abc",
+		"europe-west6":            "abc",
+		"europe-west8":            "abc",
+		"europe-west9":            "abc",
+		"me-central1":             "abc",
+		"me-central2":             "abc",
+		"me-west1":                "abc",
+		"northamerica-northeast1": "abc",
+		"northamerica-northeast2": "abc",
+		"northamerica-south1":     "abc",
+		"southamerica-east1":      "abc",
+		"southamerica-west1":      "abc",
+		"us-central1":             "abcf",
+		"us-east1":                "bcd",
+		"us-east4":                "abc",
+		"us-east5":                "abc",
+		"us-south1":               "abc",
+		"us-west1":                "abc",
+		"us-west2":                "abc",
+		"us-west3":                "abc",
+		"us-west4":                "abc",
+	}
 )
 
 type Plan struct {
@@ -141,7 +187,7 @@ func New(a plan.Answers) (Plan, error) {
 			DB:       dbSize(e.Name, e.HA),
 		}
 		if !e.HA {
-			env.Location = a.Region + "-b" // shortcut: assumes the region has a "b" zone; change location in envs/<env>/main.tf if not
+			env.Location = a.Region + "-" + Regions[a.Region][:1] // the region's first zone
 		}
 		if a.Ingress {
 			env.Hostname = hostname(e.Name, a.Domain)
@@ -161,7 +207,7 @@ func New(a plan.Answers) (Plan, error) {
 }
 
 func CheckRegion(s string) error {
-	if !regionPattern.MatchString(s) {
+	if _, ok := Regions[s]; !ok {
 		return errors.New("not a GCP region, e.g. europe-west1")
 	}
 	return nil
