@@ -60,7 +60,6 @@ module, Cluster.dev). No order.
 - **Multi-region.** The `/16` after each env is already kept free for a second region.
 - **Memorystore** (Redis), next to the Postgres choice.
 - **Cloud Armor rules** on the public entrypoint (rate limiting, basic WAF).
-- **Web page polish.** The TUI's longer "why" texts per field.
 
 ## Done
 
@@ -80,3 +79,5 @@ module, Cluster.dev). No order.
 - **v0.7.0: Shared VPC.** Opt-in. The host project `<prefix>-net` owns one VPC per env
   (`network/`, `modules/shared-vpc`), attaches the env projects and grants GKE what it needs
   there. The address plan is unchanged.
+- **v0.7.0: "why" on the web page.** The TUI's "why" texts per field moved to `flow.Whys`;
+  the page shows the focused field's in a box under each step.

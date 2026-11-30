@@ -1,0 +1,69 @@
+package flow
+
+// Why explains one field: what it does, what it costs, what most teams pick and what
+// cplan does with the answer.
+type Why struct {
+	Title string
+	Text  string
+}
+
+// Whys are the explanations per field, keyed like the web page's fields. Frontends add
+// live details (region info, sizing, the env a cell is for) themselves.
+func (s *State) Whys() map[string]Why {
+	return map[string]Why{
+		"prefix": {"Name prefix", "Every environment gets its own cloud project, <prefix>-<env>: a hard boundary for " +
+			"access, quotas and mistakes. Terraform keeps its state in a bucket called <prefix>-tfstate.\n\n" +
+			"Project and bucket names are global across every customer of the cloud, so pick something unique " +
+			"to your org: 3-20 lowercase letters, digits or hyphens."},
+		"envs": {"Environments", "Comma-separated, least important first. Terraform is applied in this order, " +
+			"so a change reaches dev before prod. Each env gets its own project, network and cluster.\n\n" +
+			"Most teams run dev,stg,prod and keep stg shaped like prod, so upgrades get tested there first."},
+		"region": {"Region", "Every environment uses the same region, so stg behaves like prod. Pick the one " +
+			"closest to your users that has the services you need.\n\nHA environments spread over the " +
+			"region's 3 zones; the others run in its first zone."},
+		"database": {"Postgres", s.Prov.ManagedDB + ": the cloud runs failover, patching, backups and point-in-time " +
+			"recovery. Private IP only. Costs more and gives less control (extensions, superuser). The safe default.\n\n" +
+			"CloudNativePG: a Postgres operator inside the cluster, on its own nodes, backing up to object storage. " +
+			"Cheaper and fully yours, but failover drills, restores and major upgrades become your job.\n\n" +
+			"None: no database, or it lives somewhere else."},
+		"ingress": {"Public HTTPS", "Creates a static IP, a managed TLS certificate and a Gateway that redirects " +
+			"HTTP to HTTPS.\n\nOn for anything people reach from the internet. Off for internal-only clusters, or " +
+			"when another edge (a CDN, an existing load balancer) already takes the traffic."},
+		"domain": {"Domain", "prod serves app.<domain>, every other env app.<env>.<domain>.\n\n" +
+			"After applying, you add an A record per env pointing at its IP, and a CNAME that proves you own the " +
+			"domain so the certificate can be issued. STEPS.md lists both. Ignored when HTTPS is off."},
+		"sharedVpc": {"Shared VPC", "One host project, <prefix>-net, owns every env's network; the env projects " +
+			"attach to it and only run the clusters and databases. A central team can then own routing, firewall " +
+			"and NAT for all envs.\n\nNeeds a GCP organization. Common in bigger orgs. Off: each env project owns " +
+			"its own network, the simpler default."},
+		"ha": {"HA", "A regional cluster: control plane and nodes spread over 3 zones. It survives " +
+			"a zone outage and the Kubernetes API stays up during upgrades. Managed Postgres gets a standby " +
+			"in another zone; CloudNativePG runs 3 instances, one per zone.\n\nCosts roughly 2-3x the nodes " +
+			"and database.\n\nMost teams: on for prod and stg (so stg tests what prod runs), off for dev."},
+		"spot": {"Spot", "Spare cloud capacity at 60-91% off. The cloud can take a node back at any " +
+			"time with 30 seconds' warning; its pods restart on another node, so the app blips briefly. Same " +
+			"machines, one setting on the node pool.\n\nMost teams: on for dev, off for prod. Run at least 2 " +
+			"replicas of anything that must stay up."},
+		"podSize": {"Typical pod", "What an average app pod asks for in resources.requests. It decides how many " +
+			"pods fit on a node, so the machine size and node count on the next step.\n\n" +
+			"Small: lean Go or Node APIs, workers. Medium: typical Python or JVM services. Large: heavy JVM, data " +
+			"processing. Not sure? Medium."},
+		"machines": {"Machines", "The machine family for app nodes; cplan picks the size per env. Every env " +
+			"uses the same family, so stg behaves like prod.\n\ne2: cheapest list price, older CPUs; fine for dev " +
+			"and most apps. n2d: AMD, faster than e2 for a bit more; balanced prod. t2d: a full physical core per " +
+			"vCPU; strong for scale-out web and APIs. n4: newest Intel, boots from Hyperdisk (cplan sets that)."},
+		"pods": {"Peak pods", "Every replica of every service at the busiest moment; with an HPA, use its max. Leave out " +
+			"Kubernetes' own system pods. A rough guess is fine: the autoscaler moves between min and max.\n\n" +
+			s.Prov.SizingHelp},
+		"avoid": {"Keep clear", "10.x ranges other tools use by default. Once networks get connected (VPN, " +
+			"peering, interconnect), overlapping ranges can't reach each other, and fixing that means renumbering. " +
+			"Ticked ranges are never handed out.\n\nGCP default VPCs: every project's auto-mode network, ticked by " +
+			"default. kind/kubeadm, flannel, k3s: only if you'll route to self-managed clusters.\n\nRanges outside " +
+			"10.0.0.0/8 (home Wi-Fi, Docker, AWS default VPCs, Tailscale) never clash with this plan."},
+		"other": {"Other ranges", "Ranges already in use anywhere your clusters might connect to: on-prem, " +
+			"other clouds, VPNs, partners. Your network team knows. Comma-separated, empty if none. They're kept " +
+			"clear like the ticked ones."},
+		"blocks": {"Block", "Empty takes the suggestion, which moves as you keep ranges clear or pin other blocks. Type a /16 " +
+			"from 10.0.0.0/8 to pin it, e.g. one your network team assigned.\n\n" + s.Prov.SplitHelp},
+	}
+}

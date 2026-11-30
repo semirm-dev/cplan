@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"cplan/flow"
@@ -208,5 +209,17 @@ func TestWriteFilesLeavesNothingOnFailure(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(parent); len(entries) != 0 {
 		t.Errorf("left behind: %v", entries)
+	}
+}
+
+func TestWhys(t *testing.T) {
+	whys := flow.New(flow.Providers[0]).Whys()
+	for _, k := range []string{"prefix", "envs", "region", "database", "ingress", "domain", "sharedVpc", "ha", "spot", "podSize", "machines", "pods", "avoid", "other", "blocks"} {
+		if w := whys[k]; w.Title == "" || w.Text == "" {
+			t.Errorf("why for %s = %+v", k, w)
+		}
+	}
+	if !strings.Contains(whys["database"].Text, "Cloud SQL") {
+		t.Errorf("database why should name the provider's managed DB: %q", whys["database"].Text)
 	}
 }

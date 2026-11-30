@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -27,6 +29,7 @@ type view struct {
 		Pods      map[string]string `json:"pods"`
 		SharedVPC bool              `json:"sharedVpc"`
 	} `json:"state"`
+	Whys       map[string]struct{ Title, Text string } `json:"whys"`
 	EnvNames   []string                                `json:"envNames"`
 	Providers  []struct{ Value, Label string }         `json:"providers"`
 	Errors     map[string]string                       `json:"errors"`
@@ -96,5 +99,28 @@ func TestWebDownload(t *testing.T) {
 	}
 	if !slices.Contains(names, "shop-infra/STEPS.md") || !slices.Contains(names, "shop-infra/envs/prod/main.tf") {
 		t.Errorf("zip has %v", names)
+	}
+}
+
+// TestWebWhys checks every field on the page shows its why.
+func TestWebWhys(t *testing.T) {
+	var v view
+	json.Unmarshal(postJSON(web.Handler(), "/api/plan", "{}", "application/json").Body.Bytes(), &v)
+
+	page, err := os.ReadFile("web.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown := map[string]bool{}
+	for _, m := range regexp.MustCompile(`why\('(\w+)'`).FindAllStringSubmatch(string(page), -1) {
+		shown[m[1]] = true
+	}
+	for _, m := range regexp.MustCompile(`data-(?:k|list)="(\w+)"`).FindAllStringSubmatch(string(page), -1) {
+		if k := m[1]; k != "provider" && (v.Whys[k].Text == "" || !shown[k]) {
+			t.Errorf("field %s: why %q, shown on the page %v", k, v.Whys[k].Title, shown[k])
+		}
+	}
+	if strings.Contains(string(page), "why: ") || strings.Contains(string(page), `id="why"`) {
+		t.Error("page still has a hardcoded why or the focus-following box")
 	}
 }

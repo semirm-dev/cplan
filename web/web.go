@@ -77,12 +77,14 @@ type view struct {
 	Steps      string                   `json:"steps"`
 	Files      []string                 `json:"files"`
 	BuildError string                   `json:"buildError"`
+	Whys       map[string]flow.Why      `json:"whys"` // per field, shown for the focused one
 }
 
 func newView(s *flow.State) view {
 	v := view{
 		Errors:    s.Errors(),
 		ManagedDB: s.Prov.ManagedDB,
+		Whys:      s.Whys(),
 		Families:  s.Prov.Families,
 		AvoidOpts: s.AvoidRanges(),
 		Suggested: s.Suggested(),

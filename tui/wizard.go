@@ -37,6 +37,12 @@ func (w *wizard) header(step int) string {
 	return header(ctx, wizardSteps, step)
 }
 
+// whyOf is the shared why for a field, see flow.Whys.
+func (w *wizard) whyOf(key string) why {
+	x := w.Whys()[key]
+	return whyText(x.Title, x.Text)
+}
+
 func (w *wizard) project() *huh.Form {
 	names := func() string {
 		var ps []string
@@ -81,33 +87,16 @@ func (w *wizard) project() *huh.Form {
 	shared := huh.NewConfirm().Title("Shared VPC").Inline(true).Affirmative("on").Negative("off").Value(&w.Base.SharedVPC)
 
 	whys := map[huh.Field]why{
-		prefix: whyText("Name prefix", "Every environment gets its own cloud project, <prefix>-<env>: a hard boundary for "+
-			"access, quotas and mistakes. Terraform keeps its state in a bucket called <prefix>-tfstate.\n\n"+
-			"Project and bucket names are global across every customer of the cloud, so pick something unique "+
-			"to your org: 3-20 lowercase letters, digits or hyphens."),
-		envs: whyText("Environments", "Comma-separated, least important first. Terraform is applied in this order, "+
-			"so a change reaches dev before prod. Each env gets its own project, network and cluster.\n\n"+
-			"Most teams run dev,stg,prod and keep stg shaped like prod, so upgrades get tested there first."),
+		prefix: w.whyOf("prefix"),
+		envs:   w.whyOf("envs"),
 		reg: func() (string, string) {
-			return "Region", "Every environment uses the same region, so stg behaves like prod. Pick the one " +
-				"closest to your users that has the services you need.\n\nHA environments spread over the " +
-				"region's 3 zones; the others run in its first zone.\n\n" + region()
+			x := w.Whys()["region"]
+			return x.Title, x.Text + "\n\n" + region()
 		},
-		db: whyText("Postgres", w.Prov.ManagedDB+": the cloud runs failover, patching, backups and point-in-time "+
-			"recovery. Private IP only. Costs more and gives less control (extensions, superuser). The safe default.\n\n"+
-			"CloudNativePG: a Postgres operator inside the cluster, on its own nodes, backing up to object storage. "+
-			"Cheaper and fully yours, but failover drills, restores and major upgrades become your job.\n\n"+
-			"None: no database, or it lives somewhere else."),
-		https: whyText("Public HTTPS", "Creates a static IP, a managed TLS certificate and a Gateway that redirects "+
-			"HTTP to HTTPS.\n\nOn for anything people reach from the internet. Off for internal-only clusters, or "+
-			"when another edge (a CDN, an existing load balancer) already takes the traffic."),
-		domain: whyText("Domain", "prod serves app.<domain>, every other env app.<env>.<domain>.\n\n"+
-			"After applying, you add an A record per env pointing at its IP, and a CNAME that proves you own the "+
-			"domain so the certificate can be issued. STEPS.md lists both. Ignored when HTTPS is off."),
-		shared: whyText("Shared VPC", "One host project, <prefix>-net, owns every env's network; the env projects "+
-			"attach to it and only run the clusters and databases. A central team can then own routing, firewall "+
-			"and NAT for all envs.\n\nNeeds a GCP organization. Common in bigger orgs. Off: each env project owns "+
-			"its own network, the simpler default."),
+		db:     w.whyOf("database"),
+		https:  w.whyOf("ingress"),
+		domain: w.whyOf("domain"),
+		shared: w.whyOf("sharedVpc"),
 	}
 	return stepForm(w.header(0), whys, newPanel("Project", prefix, envs, reg, db, https, domain, shared))
 }
@@ -130,26 +119,11 @@ func (w *wizard) environments() *huh.Form {
 			if slices.Contains(map[string][]string{"HA": w.HA, "Spot": w.Spot}[col], env) {
 				state = "on"
 			}
-			if col == "HA" {
-				return "HA for " + env, "A regional cluster: control plane and nodes spread over 3 zones. It survives " +
-					"a zone outage and the Kubernetes API stays up during upgrades. Managed Postgres gets a standby " +
-					"in another zone; CloudNativePG runs 3 instances, one per zone.\n\nCosts roughly 2-3x the nodes " +
-					"and database.\n\nMost teams: on for prod and stg (so stg tests what prod runs), off for dev.\n\n" +
-					"→ " + env + ": " + state
-			}
-			return "Spot for " + env, "Spare cloud capacity at 60-91% off. The cloud can take a node back at any " +
-				"time with 30 seconds' warning; its pods restart on another node, so the app blips briefly. Same " +
-				"machines, one setting on the node pool.\n\nMost teams: on for dev, off for prod. Run at least 2 " +
-				"replicas of anything that must stay up.\n\n→ " + env + ": " + state
+			x := w.Whys()[strings.ToLower(col)]
+			return x.Title + " for " + env, x.Text + "\n\n→ " + env + ": " + state
 		},
-		pod: whyText("Typical pod", "What an average app pod asks for in resources.requests. It decides how many "+
-			"pods fit on a node, so the machine size and node count on the next step.\n\n"+
-			"Small: lean Go or Node APIs, workers. Medium: typical Python or JVM services. Large: heavy JVM, data "+
-			"processing. Not sure? Medium."),
-		machines: whyText("Machines", "The machine family for app nodes; cplan picks the size per env. Every env "+
-			"uses the same family, so stg behaves like prod.\n\ne2: cheapest list price, older CPUs; fine for dev "+
-			"and most apps. n2d: AMD, faster than e2 for a bit more; balanced prod. t2d: a full physical core per "+
-			"vCPU; strong for scale-out web and APIs. n4: newest Intel, boots from Hyperdisk (cplan sets that)."),
+		pod:      w.whyOf("podSize"),
+		machines: w.whyOf("machines"),
 	}
 	return stepForm(w.header(1), whys, newPanel("Environments", g, pod, machines))
 }
@@ -197,10 +171,7 @@ func (w *wizard) capacity() *huh.Form {
 
 		def, _ := strconv.Atoi(cmp.Or(flow.DefaultPeakPods[name], "50"))
 		whys[in] = func() (string, string) {
-			text := "Every replica of every service at the busiest moment; with an HPA, use its max. Leave out " +
-				"Kubernetes' own system pods. A rough guess is fine: the autoscaler moves between min and max.\n" +
-				dimSty.Render(fmt.Sprintf("e.g. 10 services × %d replicas = %d", def/10, def)) + "\n\n" +
-				w.Prov.SizingHelp
+			text := w.Whys()["pods"].Text + "\n" + dimSty.Render(fmt.Sprintf("e.g. 10 services × %d replicas = %d", def/10, def))
 			if pool, err := w.Size(name, *p); err != nil {
 				text += "\n\n" + errSty.Render("✗ "+err.Error())
 			} else {
@@ -232,14 +203,8 @@ func (w *wizard) network() *huh.Form {
 		})
 	fields := []huh.Field{keep, other}
 	whys := map[huh.Field]why{
-		keep: whyText("Keep clear", "10.x ranges other tools use by default. Once networks get connected (VPN, "+
-			"peering, interconnect), overlapping ranges can't reach each other, and fixing that means renumbering. "+
-			"Ticked ranges are never handed out.\n\nGCP default VPCs: every project's auto-mode network, ticked by "+
-			"default. kind/kubeadm, flannel, k3s: only if you'll route to self-managed clusters.\n\nRanges outside "+
-			"10.0.0.0/8 (home Wi-Fi, Docker, AWS default VPCs, Tailscale) never clash with this plan."),
-		other: whyText("Other ranges", "Ranges already in use anywhere your clusters might connect to: on-prem, "+
-			"other clouds, VPNs, partners. Your network team knows. Comma-separated, empty if none. They're kept "+
-			"clear like the ticked ones."),
+		keep:  w.whyOf("avoid"),
+		other: w.whyOf("other"),
 	}
 
 	// Suggestions move as ranges are reserved or other blocks pinned.
@@ -267,8 +232,7 @@ func (w *wizard) network() *huh.Form {
 			})
 		fields = append(fields, in)
 		whys[in] = func() (string, string) {
-			text := "Empty takes the suggestion, which moves as you keep ranges clear or pin other blocks. Type a /16 " +
-				"from 10.0.0.0/8 to pin it, e.g. one your network team assigned.\n\n" + w.Prov.SplitHelp
+			text := w.Whys()["blocks"].Text
 			if b, err := netip.ParsePrefix(w.Suggested()[name]); err == nil {
 				text += "\n\n→ " + b.String() + ", with " + plan.NextRegion(b).String() + " kept free for a 2nd region."
 			}
