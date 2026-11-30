@@ -215,7 +215,7 @@ func (s *State) AddressPlan() (AddressPlan, error) {
 func (s *State) answersWith(other string) (plan.Answers, error) {
 	a := s.Base
 	var err error
-	if a.Reserved, err = reservedRanges(s.Avoid, other); err != nil {
+	if a.Reserved, err = s.reserved(other); err != nil {
 		return a, err
 	}
 	a.Envs = nil
@@ -234,6 +234,23 @@ func (s *State) answersWith(other string) (plan.Answers, error) {
 		a.Envs = append(a.Envs, e)
 	}
 	return a, nil
+}
+
+// reserved is every range kept clear: the ticked ones and other. Only offered ranges
+// count as ticked, so Avoid can come from an untrusted page.
+func (s *State) reserved(other string) ([]netip.Prefix, error) {
+	extra, err := parseRanges(other)
+	if err != nil {
+		return nil, err
+	}
+
+	var out []netip.Prefix
+	for _, r := range s.AvoidRanges() {
+		if slices.Contains(s.Avoid, r.CIDR) {
+			out = append(out, netip.MustParsePrefix(r.CIDR))
+		}
+	}
+	return append(out, extra...), nil
 }
 
 // layout is the answers and each env's block as they stand. A half-typed Other range
@@ -354,19 +371,6 @@ func Write(dir string, files map[string][]byte) (err error) {
 		return fmt.Errorf("move output into %s: %w", dir, err)
 	}
 	return nil
-}
-
-func reservedRanges(avoid []string, other string) ([]netip.Prefix, error) {
-	extra, err := parseRanges(other)
-	if err != nil {
-		return nil, err
-	}
-
-	var out []netip.Prefix
-	for _, s := range avoid {
-		out = append(out, netip.MustParsePrefix(s))
-	}
-	return append(out, extra...), nil
 }
 
 func parseRanges(s string) ([]netip.Prefix, error) {

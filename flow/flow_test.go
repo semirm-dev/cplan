@@ -105,6 +105,19 @@ func TestOtherRanges(t *testing.T) {
 	}
 }
 
+func TestAvoidOnlyOffered(t *testing.T) {
+	s := flow.New(flow.Providers[0])
+	// Sent by a page: two offered ranges, one that isn't offered, and garbage.
+	s.Avoid = []string{"10.42.0.0/15", "not-a-cidr", "10.1.0.0/16", "10.128.0.0/9"}
+	a, err := s.Answers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(a.Reserved) != "[10.128.0.0/9 10.42.0.0/15]" {
+		t.Errorf("reserved = %v, want only the ticked offered ones", a.Reserved)
+	}
+}
+
 func TestErrors(t *testing.T) {
 	s := flow.New(flow.Providers[0])
 	if errs := s.Errors(); len(errs) != 0 {
