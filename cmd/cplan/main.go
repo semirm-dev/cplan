@@ -247,6 +247,8 @@ func ask(prov provider) (plan.Answers, error) {
 
 		load = append(load, huh.NewInput().
 			Title(name+": peak app pods").
+			// Seed the text: huh sizes the group before DescriptionFunc first runs.
+			Description(sizing(prov, pods[i], a.PodSize, envHA)).
 			DescriptionFunc(func() string { return sizing(prov, pods[i], a.PodSize, envHA) }, &pods[i]).
 			Value(&pods[i]).
 			Validate(func(s string) error {
@@ -255,18 +257,25 @@ func ask(prov provider) (plan.Answers, error) {
 			}))
 	}
 
+	opts := avoidOptions(prov)
+	avoidHelp := "Common 10.x ranges that clash when networks get connected later. Space ticks one.\n" +
+		"Ranges outside 10.0.0.0/8 never clash with this plan: home/office Wi-Fi (192.168.0.0/16),\n" +
+		"Docker (172.17.0.0/16), AWS default VPCs (172.31.0.0/16), Tailscale/CGNAT (100.64.0.0/10)."
+
 	details := huh.NewForm(
 		huh.NewGroup(load...),
 		huh.NewGroup(
 			huh.NewNote().
 				Title("Address plan").
+				// Seed the text, or the group is sized too short and hides the ranges below.
+				Description(preview(prov, names, avoid, other)).
 				DescriptionFunc(func() string { return preview(prov, names, avoid, other) }, []any{&avoid, &other}),
 			huh.NewMultiSelect[string]().
 				Title("Ranges to keep clear").
-				Description("Common 10.x ranges that clash when networks get connected later.\n"+
-					"Ranges outside 10.0.0.0/8 never clash with this plan: home/office Wi-Fi (192.168.0.0/16),\n"+
-					"Docker (172.17.0.0/16), AWS default VPCs (172.31.0.0/16), Tailscale/CGNAT (100.64.0.0/10).").
-				Options(avoidOptions(prov)...).
+				Description(avoidHelp).
+				Options(opts...).
+				// huh sizes the option list as options minus title/description lines when unset, hiding them.
+				Height(strings.Count(avoidHelp, "\n")+2+len(opts)).
 				Value(&avoid),
 			huh.NewInput().
 				Title("Other ranges already in use").
@@ -299,14 +308,14 @@ func ask(prov provider) (plan.Answers, error) {
 
 // sizing describes what a peak pod count turns into, live while typing.
 func sizing(prov provider, s string, size plan.PodSize, ha bool) string {
-	desc := "All replicas at peak, HPA max included, system pods not counted. A rough guess is fine:\n" +
-		"the cluster autoscaler handles the rest.\n"
+	desc := "Count every replica at the busiest moment; if you autoscale (HPA), use its max.\n" +
+		"Leave out Kubernetes' own system pods. A rough guess is fine.\n"
 
 	pool, err := peakPods(prov, s, size, ha)
 	if err != nil {
 		return desc + "→ " + err.Error()
 	}
-	return desc + fmt.Sprintf("→ %d-%d × %s (%d pods per node)", pool.Min, pool.Max, pool.MachineType, pool.PodsPerNode)
+	return desc + fmt.Sprintf("→ %d to %d nodes of %s, %d pods fit on each", pool.Min, pool.Max, pool.MachineType, pool.PodsPerNode)
 }
 
 func peakPods(prov provider, s string, size plan.PodSize, ha bool) (plan.NodePool, error) {

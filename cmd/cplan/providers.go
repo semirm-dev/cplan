@@ -51,9 +51,9 @@ func gcpProvider() provider {
 		checkRegion: gcp.CheckRegion,
 		managedDB:   "Cloud SQL",
 		splitHelp:   "nodes /22, services /22, pods /17",
-		sizingHelp: "Picks the smallest e2-standard type that runs peak load on 12 nodes or fewer, plus 25% headroom.\n" +
-			"With HA, node counts are multiples of 3 (one per zone). Max 64 pods per node; the /17 pod range\n" +
-			"holds 256 nodes, so anything bigger needs a second cluster.",
+		sizingHelp: "How many of your app's pods run at peak in each environment? From that, cplan picks the\n" +
+			"node machine (the smallest e2-standard that fits peak on 12 nodes or fewer, with 25% spare)\n" +
+			"and the node count the autoscaler moves between. HA nodes come in threes, one per zone.",
 		avoid: []avoidRange{
 			{gcp.AutoModeRange.String(), "GCP auto-mode / default VPCs (any old project you might peer with)", true},
 		},
