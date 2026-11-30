@@ -26,6 +26,7 @@ resource "google_project_service" "apis" {
     "container.googleapis.com",
     "iam.googleapis.com",
     "artifactregistry.googleapis.com",
+    "cloudkms.googleapis.com",
 {{- if .CloudSQL}}
     "servicenetworking.googleapis.com",
     "sqladmin.googleapis.com",
@@ -70,7 +71,7 @@ resource "google_compute_subnetwork" "gke" {
 
   log_config {
     aggregation_interval = "INTERVAL_5_SEC"
-    flow_sampling        = var.env == "prod" ? 0.5 : 0.1
+    flow_sampling        = var.env == "prod" ? 0.2 : 0.1 # cost grows with traffic; raise while investigating
     metadata             = "INCLUDE_ALL_METADATA"
   }
 }
@@ -152,20 +153,6 @@ resource "google_compute_firewall" "allow_lb_health_checks" {
   }
 }
 
-resource "google_compute_firewall" "allow_iap_ssh" {
-  name          = "${var.env}-allow-iap-ssh"
-  network       = google_compute_network.vpc.id
-  direction     = "INGRESS"
-  priority      = 1000
-  source_ranges = ["35.235.240.0/20"]
-  target_tags   = [local.node_tag]
-
-  allow {
-    protocol = "tcp"
-    ports    = ["22"]
-  }
-}
-
 # The implied deny rule doesn't log, this one does.
 resource "google_compute_firewall" "deny_all_ingress" {
   name          = "${var.env}-deny-all-ingress"
@@ -214,6 +201,12 @@ resource "google_sql_database_instance" "pg" {
     availability_type = var.ha ? "REGIONAL" : "ZONAL"
     disk_autoresize   = true
 
+    deletion_protection_enabled = true # API-level: also blocks deletes from the console and gcloud
+
+    insights_config {
+      query_insights_enabled = true # slow-query and load breakdown, free on Enterprise
+    }
+
     ip_configuration {
       ipv4_enabled    = false
       private_network = google_compute_network.vpc.id
@@ -236,6 +229,36 @@ resource "google_sql_database_instance" "pg" {
 }
 {{- end}}
 
+# ---------------------------------------------------------------- Secrets encryption
+
+data "google_project" "this" {
+  project_id = var.project_id
+}
+
+resource "google_kms_key_ring" "gke" {
+  name     = "${var.env}-gke"
+  location = var.region
+
+  depends_on = [google_project_service.apis]
+}
+
+# Encrypts Kubernetes Secrets in etcd with a key you control (application-layer secrets encryption).
+resource "google_kms_crypto_key" "gke_secrets" {
+  name            = "gke-secrets"
+  key_ring        = google_kms_key_ring.gke.id
+  rotation_period = "7776000s" # 90 days
+
+  lifecycle {
+    prevent_destroy = true # without this key every Secret in the cluster is unreadable
+  }
+}
+
+resource "google_kms_crypto_key_iam_member" "gke_secrets" {
+  crypto_key_id = google_kms_crypto_key.gke_secrets.id
+  role          = "roles/cloudkms.cryptoKeyEncrypterDecrypter"
+  member        = "serviceAccount:service-${data.google_project.this.number}@container-engine-robot.iam.gserviceaccount.com"
+}
+
 # ---------------------------------------------------------------- GKE
 
 resource "google_service_account" "gke_nodes" {
@@ -257,7 +280,7 @@ resource "google_project_iam_member" "gke_nodes" {
 
 resource "google_container_cluster" "gke" {
   name     = "${var.env}-gke"
-  location = var.ha ? var.region : "${var.region}-b"
+  location = var.location
 
   network         = google_compute_network.vpc.id
   subnetwork      = google_compute_subnetwork.gke.id
@@ -290,6 +313,11 @@ resource "google_container_cluster" "gke" {
 
   datapath_provider = "ADVANCED_DATAPATH" # Dataplane V2, enforces NetworkPolicy
 
+  database_encryption {
+    state    = "ENCRYPTED"
+    key_name = google_kms_crypto_key.gke_secrets.id
+  }
+
   workload_identity_config {
     workload_pool = "${var.project_id}.svc.id.goog"
   }
@@ -305,7 +333,7 @@ resource "google_container_cluster" "gke" {
   maintenance_policy {
     recurring_window {
       start_time = "2026-01-03T02:00:00Z"
-      end_time   = "2026-01-03T06:00:00Z"
+      end_time   = "2026-01-03T08:00:00Z" # 6h x 8+ weekend days: GKE needs 48h per 32 days
       recurrence = "FREQ=WEEKLY;BYDAY=SA,SU"
     }
   }
@@ -314,7 +342,7 @@ resource "google_container_cluster" "gke" {
   initial_node_count       = 1
   deletion_protection      = true
 
-  depends_on = [google_project_service.apis]
+  depends_on = [google_project_service.apis, google_kms_crypto_key_iam_member.gke_secrets]
 }
 
 resource "google_container_node_pool" "default" {
@@ -422,6 +450,12 @@ resource "google_storage_bucket" "pg_backups" {
   location                    = var.region
   uniform_bucket_level_access = true
   public_access_prevention    = "enforced"
+
+  # The backup identity can delete objects (barman prunes old backups), so a compromised
+  # Postgres pod could too. Deleted objects stay restorable for 30 days.
+  soft_delete_policy {
+    retention_duration_seconds = 2592000
+  }
 
   depends_on = [google_project_service.apis]
 }

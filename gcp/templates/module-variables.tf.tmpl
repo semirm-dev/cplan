@@ -10,6 +10,11 @@ variable "region" {
   type = string
 }
 
+# Cluster location: the region for HA (regional cluster), one zone in it otherwise.
+variable "location" {
+  type = string
+}
+
 # One /16 per env per region. The module cuts it up with cidrsubnet().
 variable "env_cidr" {
   type = string

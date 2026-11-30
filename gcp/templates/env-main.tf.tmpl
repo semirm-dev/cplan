@@ -15,6 +15,14 @@ terraform {
 provider "google" {
   project = "{{.Env.Project}}"
   region  = "{{.Plan.Region}}"
+
+  # Set on every resource that takes labels, so billing and inventory can filter by them.
+  # Add team, cost-center, ... as your org needs.
+  default_labels = {
+    env        = "{{.Env.Name}}"
+    platform   = "{{.Plan.Prefix}}"
+    managed-by = "terraform"
+  }
 }
 
 module "gke_network" {
@@ -23,6 +31,7 @@ module "gke_network" {
   project_id        = "{{.Env.Project}}"
   env               = "{{.Env.Name}}"
   region            = "{{.Plan.Region}}"
+  location          = "{{.Env.Location}}"
   env_cidr          = "{{.Env.CIDR.Env}}"
   ha                = {{.Env.HA}}
   nat_ip_count      = {{.Env.NATIPs}}

@@ -53,7 +53,7 @@ func (p Plan) CNPG() bool { return p.Database == plan.DatabaseCNPG }
 
 // Table is the per-env overview for a summary screen.
 func (p Plan) Table() (headers []string, rows [][]string) {
-	headers = []string{"ENV", "PROJECT", "HA", "LOCATION", "BLOCK", "NODES", "MACHINE", "PODS/NODE", "POD RANGE"}
+	headers = []string{"ENV", "PROJECT", "HA", "LOCATION", "BLOCK", "NODES", "MACHINE", "PODS/NODE", "MAX PODS", "POD RANGE"}
 	for _, e := range p.Envs {
 		ha := "no"
 		if e.HA {
@@ -61,7 +61,7 @@ func (p Plan) Table() (headers []string, rows [][]string) {
 		}
 		rows = append(rows, []string{
 			e.Name, e.Project, ha, e.Location, e.CIDR.Env.String(),
-			fmt.Sprintf("%d-%d", e.NodeMin, e.NodeMax), e.MachineType, fmt.Sprint(e.PodsPerNode), e.CIDR.Pods.String(),
+			fmt.Sprintf("%d-%d", e.NodeMin, e.NodeMax), e.MachineType, fmt.Sprint(e.PodsPerNode), fmt.Sprint(e.MaxPods()), e.CIDR.Pods.String(),
 		})
 	}
 	return headers, rows
@@ -82,6 +82,9 @@ type Env struct {
 	CIDR        Ranges
 	DB          DBSize // only used with CloudNativePG
 }
+
+// MaxPods is how many app pods fit when the autoscaler reaches NodeMax.
+func (e Env) MaxPods() int { return e.NodeMax * e.PodsPerNode }
 
 // Ranges mirrors the cidrsubnet() split in the generated Terraform module.
 type Ranges struct {
@@ -138,7 +141,7 @@ func New(a plan.Answers) (Plan, error) {
 			DB:       dbSize(e.Name, e.HA),
 		}
 		if !e.HA {
-			env.Location = a.Region + "-b" // matches the zonal location in the module
+			env.Location = a.Region + "-b" // shortcut: assumes the region has a "b" zone; change location in envs/<env>/main.tf if not
 		}
 		if a.Ingress {
 			env.Hostname = hostname(e.Name, a.Domain)

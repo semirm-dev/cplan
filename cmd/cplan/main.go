@@ -426,15 +426,42 @@ func checkEmpty(dir string) error {
 	return nil
 }
 
-func writeFiles(dir string, files map[string][]byte) error {
+// writeFiles writes into a temp dir next to dir and renames it into place, so a
+// failure leaves nothing behind. dir must be missing or empty (see checkEmpty).
+func writeFiles(dir string, files map[string][]byte) (err error) {
+	parent := filepath.Dir(filepath.Clean(dir))
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return fmt.Errorf("create %s: %w", parent, err)
+	}
+	tmp, err := os.MkdirTemp(parent, ".cplan-")
+	if err != nil {
+		return fmt.Errorf("create temp dir: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			os.RemoveAll(tmp)
+		}
+	}()
+
 	for path, b := range files {
-		full := filepath.Join(dir, path)
+		full := filepath.Join(tmp, path)
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 			return fmt.Errorf("write %s: %w", path, err)
 		}
 		if err := os.WriteFile(full, b, 0o644); err != nil {
 			return fmt.Errorf("write %s: %w", path, err)
 		}
+	}
+
+	if err := os.Chmod(tmp, 0o755); err != nil { // MkdirTemp makes it 0700
+		return fmt.Errorf("chmod %s: %w", tmp, err)
+	}
+	// macOS won't rename onto an existing dir; Remove only deletes it if empty.
+	if err := os.Remove(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("replace %s: %w", dir, err)
+	}
+	if err := os.Rename(tmp, dir); err != nil {
+		return fmt.Errorf("move output into %s: %w", dir, err)
 	}
 	return nil
 }

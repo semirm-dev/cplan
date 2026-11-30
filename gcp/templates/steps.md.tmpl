@@ -12,10 +12,10 @@ k8s/<env>/             {{if .Ingress}}Gateway + app wiring{{end}}{{if and .Ingre
 
 ## Environments
 
-| Env | Project | HA | Cluster location | Nodes min/max | Machine | NAT IPs |{{if .CNPG}} Postgres |{{end}}{{if .Ingress}} Hostname |{{end}}
-|---|---|---|---|---|---|---|{{if .CNPG}}---|{{end}}{{if .Ingress}}---|{{end}}
+| Env | Project | HA | Cluster location | Nodes min/max | Machine | Pods/node | Max app pods | NAT IPs |{{if .CNPG}} Postgres |{{end}}{{if .Ingress}} Hostname |{{end}}
+|---|---|---|---|---|---|---|---|---|{{if .CNPG}}---|{{end}}{{if .Ingress}}---|{{end}}
 {{- range .Envs}}
-| {{.Name}} | `{{.Project}}` | {{if .HA}}yes{{else}}no{{end}} | `{{.Location}}` ({{if .HA}}regional{{else}}zonal{{end}}) | {{.NodeMin}} / {{.NodeMax}} | `{{.MachineType}}` | {{.NATIPs}} |{{if $.CNPG}} {{.DB.Instances}} × `{{.DB.MachineType}}`, {{.DB.Storage}} |{{end}}{{if $.Ingress}} `{{.Hostname}}` |{{end}}
+| {{.Name}} | `{{.Project}}` | {{if .HA}}yes{{else}}no{{end}} | `{{.Location}}` ({{if .HA}}regional{{else}}zonal{{end}}) | {{.NodeMin}} / {{.NodeMax}} | `{{.MachineType}}` | {{.PodsPerNode}} | {{.MaxPods}} | {{.NATIPs}} |{{if $.CNPG}} {{.DB.Instances}} × `{{.DB.MachineType}}`, {{.DB.Storage}} |{{end}}{{if $.Ingress}} `{{.Hostname}}` |{{end}}
 {{- end}}
 
 Nodes are sized for these peak app pods ({{.PodSize}} pods): {{range $i, $e := .Envs}}{{if $i}}, {{end}}{{$e.Name}} {{$e.PeakPods}} ({{$e.PodsPerNode}} per node){{end}}. The smallest machine type that fits peak load on 12 nodes or fewer, plus 25% headroom; the cluster autoscaler moves between min and max.
@@ -38,7 +38,15 @@ Not used by this plan: `10.0.0.0/16` (hub / VPN transit){{range .Reserved}}, `{{
 CloudNativePG runs on pod and Service IPs from the ranges above. It needs no extra range or peering.
 {{- end}}
 
-With these ranges each cluster fits up to 256 nodes (`/17` pods at 64 pods per node), 1,024 Services and 1,020 node IPs. Out of pods? Add an extra pod range from the free space in the env block instead of rebuilding.
+### How far it scales
+
+| Limit | Value | Set by | To go further |
+|---|---|---|---|
+| App nodes per env | the max above | `node_max` in `envs/<env>/main.tf` (autoscaler ceiling) | raise `node_max`, up to the cluster limit |
+| App pods per node | the pods/node above | CPU and memory of the machine type vs. {{.PodSize}} pod requests | bigger machine type |
+| Pods per node, any size | 64 (54 for apps, ~10 go to system pods) | `default_max_pods_per_node`: each node gets a `/25` of pod IPs | not without shrinking the node limit: 110 pods means a `/24` per node and 128 nodes |
+| Nodes per cluster | 256 | the `/17` pod range, a `/25` per node | add a second pod range from the free space in the env block, no rebuild |
+| Services | 1,024 | the `/22` Services range | fixed: plan a second cluster |
 
 ## {{step}}. One-time bootstrap
 
@@ -207,9 +215,12 @@ curl -s https://{{.Hostname}}/healthz
 
 ## Before you go live
 
-- Check the maintenance windows (GKE: weekends 02:00-06:00 UTC{{if .CloudSQL}}, Cloud SQL: Sunday 03:00{{end}}) in `modules/gke-network/main.tf`.
+- Kubernetes Secrets are encrypted with the KMS key `gke-secrets` (rotated every 90 days). Don't disable or destroy it: every Secret in the cluster becomes unreadable.
+- All resources carry the labels `env`, `platform` and `managed-by` (`default_labels` in `envs/<env>/main.tf`). Add `team` or `cost-center` there for billing reports.
+- Check the maintenance windows (GKE: weekends 02:00-08:00 UTC{{if .CloudSQL}}, Cloud SQL: Sunday 03:00{{end}}) in `modules/gke-network/main.tf`.
 - Other admission webhooks (Istio, Kyverno) on ports other than 443/10250 need the same kind of firewall rule from the control plane.{{if not .CNPG}} Copy the source range from `gcloud compute firewall-rules list --filter="name~gke-<env>-gke.*master"`.{{end}}
 {{- if .Ingress}}
+- Only namespaces labelled `public-gateway=allowed` can attach routes to the public Gateway. Label a namespace on purpose, as a review step: anything in it can be published to the internet.
 - `k8s/<env>/app.yaml` is a placeholder for a Service `web` (80 -> 8080, `/healthz`). Change it to match your app.
 - Cloud Armor isn't included. Add a `google_compute_security_policy` and attach it with a `GCPBackendPolicy`.
 {{- end}}
@@ -223,4 +234,4 @@ curl -s https://{{.Hostname}}/healthz
 - The StorageClass uses `reclaimPolicy: Retain`, so deleting the Cluster leaves its disks behind. Clean them up on purpose with `kubectl get pv` and `gcloud compute disks list`.
 - Postgres major upgrades are your job now: test them in a non-prod env first.
 {{- end}}
-- The cluster{{if .CloudSQL}} and Cloud SQL have{{else}} has{{end}} `deletion_protection = true`. To tear an env down, set it to `false`, apply, then `terraform destroy`.{{if .CNPG}} The backup bucket refuses to delete while it holds backups; empty it first if you really mean it.{{end}}
+- The cluster{{if .CloudSQL}} and Cloud SQL have{{else}} has{{end}} `deletion_protection = true`{{if .CloudSQL}} (Cloud SQL also `deletion_protection_enabled`){{end}}. To tear an env down, set {{if .CloudSQL}}them{{else}}it{{end}} to `false`, apply, then `terraform destroy`. The KMS key has `prevent_destroy`, and GCP never deletes key rings: `terraform state rm` the key ring and key first, and use a new key ring name if you rebuild the env.{{if .CNPG}} The backup bucket refuses to delete while it holds backups; empty it first if you really mean it.{{end}}

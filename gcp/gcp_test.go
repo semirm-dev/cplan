@@ -2,11 +2,15 @@ package gcp_test
 
 import (
 	"bytes"
+	"fmt"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"cplan/gcp"
 	"cplan/plan"
@@ -70,16 +74,16 @@ func TestRenderComponents(t *testing.T) {
 		k8sFiles []string // expected under k8s/prod/
 	}{
 		{"cloud sql + https", plan.DatabaseManaged, true,
-			[]string{"google_sql_database_instance", "certificate_manager", "servicenetworking"},
-			[]string{"pg_backups", `"postgres"`},
+			[]string{"google_sql_database_instance", "certificate_manager", "servicenetworking", "deletion_protection_enabled", "query_insights_enabled", "database_encryption"},
+			[]string{"pg_backups", `"postgres"`, "allow_iap_ssh"},
 			[]string{"gateway.yaml", "app.yaml"}},
 		{"cnpg, no https", plan.DatabaseCNPG, false,
-			[]string{`google_container_node_pool" "postgres"`, "google_storage_bucket", "workloadIdentityUser"},
+			[]string{`google_container_node_pool" "postgres"`, "google_storage_bucket", "workloadIdentityUser", "soft_delete_policy", "database_encryption"},
 			[]string{"google_sql_database_instance", "certificate_manager", "servicenetworking"},
 			[]string{"postgres.yaml"}},
 		{"nothing extra", plan.DatabaseNone, false,
-			nil,
-			[]string{"google_sql_database_instance", "certificate_manager", "pg_backups"},
+			[]string{"database_encryption", "cloudkms.googleapis.com"},
+			[]string{"google_sql_database_instance", "certificate_manager", "pg_backups", "allow_iap_ssh"},
 			nil},
 	}
 
@@ -191,5 +195,224 @@ func terraform(t *testing.T, cache, dir string, args ...string) {
 	cmd.Env = append(os.Environ(), "TF_PLUGIN_CACHE_DIR="+cache, "TF_IN_AUTOMATION=1")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("terraform %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+}
+
+// TestProductionPatterns covers setups teams commonly run. Each one is checked for the
+// expected blocks and node pools, plus invariants that must hold for any plan.
+func TestProductionPatterns(t *testing.T) {
+	onPrem := netip.MustParsePrefix("10.0.0.0/12")
+
+	tests := []struct {
+		name       string
+		mutate     func(*plan.Answers)
+		wantBlocks []string
+		wantPools  map[string]string // env -> "machine min-max perNode"
+		wantErr    bool
+	}{
+		{
+			name: "startup: one prod env, zonal, in-cluster Postgres",
+			mutate: func(a *plan.Answers) {
+				a.Envs = []plan.EnvAnswer{{Name: "prod", PeakPods: 30}}
+				a.Database = plan.DatabaseCNPG
+			},
+			wantBlocks: []string{"10.10.0.0/16"},
+			wantPools:  map[string]string{"prod": "e2-standard-4 3-7 6"},
+		},
+		{
+			name:       "classic dev/stg/prod, Cloud SQL, HTTPS",
+			mutate:     func(a *plan.Answers) {},
+			wantBlocks: []string{"10.10.0.0/16", "10.20.0.0/16", "10.30.0.0/16"},
+			wantPools:  map[string]string{"prod": "e2-standard-8 6-12 13"},
+		},
+		{
+			name: "high-traffic API: 1000 small pods in HA prod",
+			mutate: func(a *plan.Answers) {
+				a.PodSize = plan.PodSmall
+				a.Envs[2].PeakPods = 1000
+			},
+			wantPools: map[string]string{"prod": "e2-standard-16 9-24 54"},
+		},
+		{
+			name: "data processing: 200 large pods, no public entrypoint",
+			mutate: func(a *plan.Answers) {
+				a.PodSize, a.Ingress = plan.PodLarge, false
+				a.Envs[2].PeakPods = 200
+			},
+			wantPools: map[string]string{"prod": "e2-standard-16 6-18 14"},
+		},
+		{
+			name: "internal-only platform: no database, no ingress",
+			mutate: func(a *plan.Answers) {
+				a.Database, a.Ingress, a.Domain = plan.DatabaseNone, false, ""
+			},
+			wantBlocks: []string{"10.10.0.0/16", "10.20.0.0/16", "10.30.0.0/16"},
+		},
+		{
+			name: "hybrid: on-prem 10.0/12 and GCP auto-mode kept clear",
+			mutate: func(a *plan.Answers) {
+				a.Reserved = []netip.Prefix{onPrem, gcp.AutoModeRange}
+			},
+			wantBlocks: []string{"10.20.0.0/16", "10.30.0.0/16", "10.40.0.0/16"},
+		},
+		{
+			name: "many envs: dev,qa,stg,uat,prod,dr with CNPG",
+			mutate: func(a *plan.Answers) {
+				a.Database = plan.DatabaseCNPG
+				a.Reserved = []netip.Prefix{gcp.AutoModeRange}
+				a.Envs = []plan.EnvAnswer{
+					{Name: "dev", PeakPods: 10}, {Name: "qa", PeakPods: 10}, {Name: "stg", HA: true, PeakPods: 50},
+					{Name: "uat", HA: true, PeakPods: 50}, {Name: "prod", HA: true, PeakPods: 300}, {Name: "dr", HA: true, PeakPods: 300},
+				}
+			},
+			wantBlocks: []string{"10.10.0.0/16", "10.20.0.0/16", "10.30.0.0/16", "10.40.0.0/16", "10.50.0.0/16", "10.60.0.0/16"},
+		},
+		{
+			name:    "too much load for one cluster",
+			mutate:  func(a *plan.Answers) { a.PodSize = plan.PodSmall; a.Envs[2].PeakPods = 15000 },
+			wantErr: true,
+		},
+		{
+			name: "no address space left",
+			mutate: func(a *plan.Answers) {
+				a.Reserved = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/9"), gcp.AutoModeRange}
+			},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := answers()
+			tt.mutate(&a)
+
+			p, err := gcp.New(a)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("expected an error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for i, want := range tt.wantBlocks {
+				if got := p.Envs[i].CIDR.Env.String(); got != want {
+					t.Errorf("%s block = %s, want %s", p.Envs[i].Name, got, want)
+				}
+			}
+			for _, e := range p.Envs {
+				if want, ok := tt.wantPools[e.Name]; ok {
+					if got := fmt.Sprintf("%s %d-%d %d", e.MachineType, e.NodeMin, e.NodeMax, e.PodsPerNode); got != want {
+						t.Errorf("%s pool = %s, want %s", e.Name, got, want)
+					}
+				}
+			}
+
+			checkInvariants(t, a, p)
+		})
+	}
+}
+
+func checkInvariants(t *testing.T, a plan.Answers, p gcp.Plan) {
+	t.Helper()
+
+	taken := append([]netip.Prefix{plan.Hub}, a.Reserved...)
+	for _, e := range p.Envs {
+		for _, r := range []netip.Prefix{e.CIDR.Env, e.CIDR.NextRegion} {
+			for _, other := range taken {
+				if r.Overlaps(other) {
+					t.Errorf("%s: %s overlaps %s", e.Name, r, other)
+				}
+			}
+			taken = append(taken, r)
+		}
+
+		if e.NodeMax*e.PodsPerNode < e.PeakPods {
+			t.Errorf("%s: %d nodes x %d pods can't hold %d peak pods", e.Name, e.NodeMax, e.PodsPerNode, e.PeakPods)
+		}
+		if e.NodeMin < 1 || e.NodeMin > e.NodeMax {
+			t.Errorf("%s: node range %d-%d", e.Name, e.NodeMin, e.NodeMax)
+		}
+		if e.HA && (e.NodeMin%3 != 0 || e.NodeMax%3 != 0 || e.Location != a.Region) {
+			t.Errorf("%s: HA needs a regional cluster with nodes in multiples of 3, got %s %d-%d", e.Name, e.Location, e.NodeMin, e.NodeMax)
+		}
+		if !e.HA && !strings.HasPrefix(e.Location, a.Region+"-") {
+			t.Errorf("%s: zonal location %s not in %s", e.Name, e.Location, a.Region)
+		}
+		if e.NATIPs < 1 {
+			t.Errorf("%s: no NAT IPs", e.Name)
+		}
+		// GCP limits: project IDs 6-30 chars, service account IDs 6-30 chars.
+		if n := len(e.Project); n < 6 || n > 30 {
+			t.Errorf("%s: project ID %q is %d chars", e.Name, e.Project, n)
+		}
+		if n := len(e.Name + "-pg-backup"); n > 30 {
+			t.Errorf("%s: service account ID is %d chars", e.Name, n)
+		}
+	}
+
+	files, err := gcp.Render(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, b := range files {
+		if bytes.Contains(b, []byte("<no value>")) {
+			t.Errorf("%s renders a missing value", path)
+		}
+	}
+	for _, e := range p.Envs {
+		env := string(files["envs/"+e.Name+"/main.tf"])
+		if !strings.Contains(env, `location          = "`+e.Location+`"`) {
+			t.Errorf("%s: main.tf doesn't set location %s", e.Name, e.Location)
+		}
+		_, gw := files["k8s/"+e.Name+"/gateway.yaml"]
+		_, pg := files["k8s/"+e.Name+"/postgres.yaml"]
+		if gw != a.Ingress || pg != p.CNPG() {
+			t.Errorf("%s: gateway.yaml %v (ingress %v), postgres.yaml %v (cnpg %v)", e.Name, gw, a.Ingress, pg, p.CNPG())
+		}
+	}
+}
+
+// GKE rejects maintenance policies with less than 48h of availability in any 32-day window.
+// The window recurs on weekends; any 32 days hold at least 8 weekend days.
+func TestMaintenanceWindowAllows48Hours(t *testing.T) {
+	module := string(render(t, answers())["modules/gke-network/main.tf"])
+
+	times := regexp.MustCompile(`(?:start|end)_time\s*=\s*"(\d{4}-[^"]+)"`).FindAllStringSubmatch(module, -1)
+	if len(times) != 2 || !strings.Contains(module, "BYDAY=SA,SU") {
+		t.Fatalf("unexpected maintenance policy: %v", times)
+	}
+	start, err1 := time.Parse(time.RFC3339, times[0][1])
+	end, err2 := time.Parse(time.RFC3339, times[1][1])
+	if err1 != nil || err2 != nil {
+		t.Fatal(err1, err2)
+	}
+	if got := 8 * end.Sub(start); got < 48*time.Hour {
+		t.Errorf("worst-case availability per 32 days = %v, GKE needs 48h", got)
+	}
+}
+
+func TestRenderLabelsGatewayAndLimits(t *testing.T) {
+	files := render(t, answers())
+
+	env := string(files["envs/prod/main.tf"])
+	for _, s := range []string{`env        = "prod"`, `platform   = "acme"`, `managed-by = "terraform"`} {
+		if !strings.Contains(env, s) {
+			t.Errorf("envs/prod/main.tf missing label %s", s)
+		}
+	}
+
+	if gw := string(files["k8s/prod/gateway.yaml"]); strings.Contains(gw, "from: All") || !strings.Contains(gw, "public-gateway: allowed") {
+		t.Errorf("public listener must only accept labelled namespaces:\n%s", gw)
+	}
+	if !strings.Contains(string(files["k8s/prod/app.yaml"]), "public-gateway: allowed") {
+		t.Error("app namespace isn't labelled for the public Gateway")
+	}
+
+	// prod: 6-12 e2-standard-8 at 13 medium pods per node.
+	if steps := string(files["STEPS.md"]); !strings.Contains(steps, "| 6 / 12 | `e2-standard-8` | 13 | 156 |") || !strings.Contains(steps, "### How far it scales") {
+		t.Error("STEPS.md is missing pods per node, max pods or the limits table")
 	}
 }

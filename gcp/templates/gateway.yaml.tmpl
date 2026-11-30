@@ -22,7 +22,11 @@ spec:
       port: 443
       allowedRoutes:
         namespaces:
-          from: All
+          # Only namespaces labelled public-gateway=allowed can publish routes on the internet.
+          from: Selector
+          selector:
+            matchLabels:
+              public-gateway: allowed
     - name: http
       protocol: HTTP
       port: 80

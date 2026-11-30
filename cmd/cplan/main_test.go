@@ -56,3 +56,40 @@ func TestProvidersComplete(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteFiles(t *testing.T) {
+	files := map[string][]byte{"STEPS.md": []byte("x"), "envs/dev/main.tf": []byte("y")}
+
+	for name, dir := range map[string]string{
+		"missing nested dir": filepath.Join(t.TempDir(), "a", "infra"),
+		"existing empty dir": t.TempDir(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := writeFiles(dir, files); err != nil {
+				t.Fatal(err)
+			}
+			for path, want := range files {
+				got, err := os.ReadFile(filepath.Join(dir, path))
+				if err != nil || string(got) != string(want) {
+					t.Errorf("%s = %q, %v", path, got, err)
+				}
+			}
+			if fi, _ := os.Stat(dir); fi.Mode().Perm() != 0o755 {
+				t.Errorf("dir mode = %v", fi.Mode().Perm())
+			}
+		})
+	}
+}
+
+func TestWriteFilesLeavesNothingOnFailure(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "infra")
+
+	// "a" can't be both a file and a directory, so one of the writes fails.
+	if err := writeFiles(dir, map[string][]byte{"a": nil, "a/b": nil}); err == nil {
+		t.Fatal("expected an error")
+	}
+	if entries, _ := os.ReadDir(parent); len(entries) != 0 {
+		t.Errorf("left behind: %v", entries)
+	}
+}

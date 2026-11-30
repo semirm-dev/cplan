@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+
 	"cplan/gcp"
 	"cplan/plan"
 )
@@ -68,7 +70,7 @@ func gcpProvider() provider {
 			}
 
 			headers, rows := p.Table()
-			return result{files: files, headers: headers, rows: rows, note: "state in gs://" + p.StateBucket}, nil
+			return result{files: files, headers: headers, rows: rows, note: fmt.Sprintf("state in gs://%s · per cluster at most %d nodes, %d pods per node", p.StateBucket, gcp.MaxNodes, gcp.MaxPodsPerNode)}, nil
 		},
 	}
 }
