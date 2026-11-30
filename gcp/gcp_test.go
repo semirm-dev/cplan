@@ -147,6 +147,8 @@ func TestTerraformValidate(t *testing.T) {
 		"cloudsql+https": func(a *plan.Answers) {},
 		"cnpg":           func(a *plan.Answers) { a.Database, a.Ingress = plan.DatabaseCNPG, false },
 		"minimal":        func(a *plan.Answers) { a.Database, a.Ingress = plan.DatabaseNone, false },
+		"shared":         func(a *plan.Answers) { a.SharedVPC = true },
+		"shared-minimal": func(a *plan.Answers) { a.Database, a.Ingress, a.SharedVPC = plan.DatabaseNone, false, true },
 	}
 
 	for name, mutate := range variants {
@@ -166,8 +168,12 @@ func TestTerraformValidate(t *testing.T) {
 			}
 
 			terraform(t, cache, dir, "fmt", "-check", "-recursive", "-diff")
-			for _, env := range []string{"dev", "prod"} {
-				root := filepath.Join(dir, "envs", env)
+			roots := []string{"envs/dev", "envs/prod"}
+			if a.SharedVPC {
+				roots = append(roots, "network")
+			}
+			for _, r := range roots {
+				root := filepath.Join(dir, r)
 				terraform(t, cache, root, "init", "-backend=false", "-input=false")
 				terraform(t, cache, root, "validate")
 			}
@@ -518,5 +524,108 @@ func TestTableHostnames(t *testing.T) {
 	headers, rows := p.Table()
 	if headers[len(headers)-1] != "HOSTNAME" || rows[0][len(headers)-1] != "app.dev.example.com" || rows[2][len(headers)-1] != "app.example.com" {
 		t.Errorf("hostnames: %v %v", headers, rows)
+	}
+}
+
+func TestNewSharedVPC(t *testing.T) {
+	a := answers()
+	p, err := gcp.New(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.SharedVPC || p.HostProject != "" {
+		t.Errorf("off: SharedVPC=%v HostProject=%q", p.SharedVPC, p.HostProject)
+	}
+
+	a.SharedVPC = true
+	if p, err = gcp.New(a); err != nil {
+		t.Fatal(err)
+	}
+	if !p.SharedVPC || p.HostProject != "acme-net" {
+		t.Errorf("on: SharedVPC=%v HostProject=%q", p.SharedVPC, p.HostProject)
+	}
+
+	a.Envs[0].Name = "net"
+	if _, err := gcp.New(a); err == nil || !strings.Contains(err.Error(), `"net"`) {
+		t.Errorf("env named net with Shared VPC: err = %v", err)
+	}
+}
+
+func TestRenderSharedVPC(t *testing.T) {
+	for _, db := range []plan.Database{plan.DatabaseManaged, plan.DatabaseCNPG, plan.DatabaseNone} {
+		t.Run(string(db), func(t *testing.T) {
+			a := answers()
+			a.Database, a.SharedVPC = db, true
+			files := render(t, a)
+
+			host := string(files["modules/shared-vpc/main.tf"])
+			for _, s := range []string{"google_compute_shared_vpc_service_project", "roles/compute.networkUser", "roles/container.hostServiceAgentUser", "roles/compute.securityAdmin", "google_compute_router_nat", `google_compute_network" "vpc"`} {
+				if !strings.Contains(host, s) {
+					t.Errorf("shared-vpc module missing %s", s)
+				}
+			}
+			// Keys can't come from the service project's number: module depends_on defers that data
+			// source to apply, and for_each needs its keys at plan.
+			if regexp.MustCompile(`toset\(\[\s*local\.gke_agent`).MatchString(host) {
+				t.Error("network_user for_each keys depend on the project number")
+			}
+			if !regexp.MustCompile(`(?s)"google_compute_shared_vpc_service_project" "env" \{[^}]*depends_on = \[google_project_service\.service\]`).MatchString(host) {
+				t.Error("service project attach must wait for its Compute API")
+			}
+			if got := strings.Contains(host, "google_service_networking_connection"); got != (db == plan.DatabaseManaged) {
+				t.Errorf("shared-vpc module has PSA = %v with %s", got, db)
+			}
+
+			root := string(files["network/main.tf"])
+			for _, s := range []string{"google_compute_shared_vpc_host_project", `module "prod"`, `project = "acme-net"`, `prefix = "network"`} {
+				if !strings.Contains(root, s) {
+					t.Errorf("network/main.tf missing %s", s)
+				}
+			}
+
+			module := string(files["modules/gke-network/main.tf"])
+			for _, s := range []string{"google_compute_network\"", "google_compute_subnetwork\"", "google_compute_router", "google_compute_firewall", "google_service_networking_connection"} {
+				if strings.Contains(module, s) {
+					t.Errorf("gke-network module still contains %s", s)
+				}
+			}
+			if env := string(files["envs/prod/main.tf"]); !strings.Contains(env, `host_project      = "acme-net"`) {
+				t.Errorf("envs/prod/main.tf doesn't pass the host project")
+			}
+		})
+	}
+
+	files := render(t, answers())
+	if _, ok := files["network/main.tf"]; ok {
+		t.Error("network/main.tf rendered without Shared VPC")
+	}
+	if !bytes.Contains(files["modules/gke-network/main.tf"], []byte(`google_compute_network" "vpc"`)) {
+		t.Error("gke-network module lost its VPC without Shared VPC")
+	}
+}
+
+func TestStepsSharedVPC(t *testing.T) {
+	want := []string{"\nnetwork/main.tf", "gcloud projects create acme-net", "billing projects link acme-net", "roles/compute.xpnAdmin", "terraform -chdir=network apply", "terraform -chdir=network output nat_ips_dev"}
+
+	a := answers()
+	a.SharedVPC = true
+	steps := string(render(t, a)["STEPS.md"])
+	for _, s := range want {
+		if !strings.Contains(steps, s) {
+			t.Errorf("STEPS.md missing %q", s)
+		}
+	}
+	if strings.Index(steps, "terraform -chdir=network apply") > strings.Index(steps, "terraform -chdir=envs/dev apply") {
+		t.Error("network/ must be applied before the envs")
+	}
+	if strings.Contains(steps, "terraform -chdir=envs/dev output nat_ips") {
+		t.Error("envs don't output nat_ips with Shared VPC")
+	}
+
+	steps = string(render(t, answers())["STEPS.md"])
+	for _, s := range want {
+		if strings.Contains(steps, s) {
+			t.Errorf("STEPS.md without Shared VPC contains %q", s)
+		}
 	}
 }

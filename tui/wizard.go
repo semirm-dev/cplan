@@ -78,6 +78,7 @@ func (w *wizard) project() *huh.Form {
 	domain := huh.NewInput().Title("Domain").
 		Description(hosts()).DescriptionFunc(hosts, []any{&w.Base.Domain, &w.Base.Ingress}).
 		Value(&w.Base.Domain).Validate(w.CheckDomain)
+	shared := huh.NewConfirm().Title("Shared VPC").Inline(true).Affirmative("on").Negative("off").Value(&w.Base.SharedVPC)
 
 	whys := map[huh.Field]why{
 		prefix: whyText("Name prefix", "Every environment gets its own cloud project, <prefix>-<env>: a hard boundary for "+
@@ -103,8 +104,12 @@ func (w *wizard) project() *huh.Form {
 		domain: whyText("Domain", "prod serves app.<domain>, every other env app.<env>.<domain>.\n\n"+
 			"After applying, you add an A record per env pointing at its IP, and a CNAME that proves you own the "+
 			"domain so the certificate can be issued. STEPS.md lists both. Ignored when HTTPS is off."),
+		shared: whyText("Shared VPC", "One host project, <prefix>-net, owns every env's network; the env projects "+
+			"attach to it and only run the clusters and databases. A central team can then own routing, firewall "+
+			"and NAT for all envs.\n\nNeeds a GCP organization. Common in bigger orgs. Off: each env project owns "+
+			"its own network, the simpler default."),
 	}
-	return stepForm(w.header(0), whys, newPanel("Project", prefix, envs, reg, db, https, domain))
+	return stepForm(w.header(0), whys, newPanel("Project", prefix, envs, reg, db, https, domain, shared))
 }
 
 func (w *wizard) environments() *huh.Form {

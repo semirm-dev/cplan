@@ -65,8 +65,10 @@ type Answers struct {
 	PodSize  PodSize
 	Machines string // node machine family, e.g. "e2-standard"; the provider checks it
 	Ingress  bool
-	Domain   string         // base domain for public hostnames, required with Ingress
-	Reserved []netip.Prefix // ranges already used elsewhere: on-prem, other clouds, VPN
+	Domain   string // base domain for public hostnames, required with Ingress
+	// SharedVPC puts every env's network in one host project the env projects attach to.
+	SharedVPC bool
+	Reserved  []netip.Prefix // ranges already used elsewhere: on-prem, other clouds, VPN
 }
 
 type EnvAnswer struct {

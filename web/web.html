@@ -139,7 +139,8 @@ function renderStep() {
         { Value: 'cnpg', Label: 'CloudNativePG · in-cluster, cheaper' },
         { Value: 'none', Label: 'none' }], S.database)}</select></label>
       <label class="check"><input type="checkbox" data-k="ingress" ${S.ingress ? 'checked' : ''}> public HTTPS (static IP, managed cert, Gateway)</label>
-      <label class="f" id="domain" ${S.ingress ? '' : 'hidden'}>domain, e.g. example.com<input type="text" data-k="domain" value="${esc(S.domain)}" autocomplete="off">${err('domain')}</label>`,
+      <label class="f" id="domain" ${S.ingress ? '' : 'hidden'}>domain, e.g. example.com<input type="text" data-k="domain" value="${esc(S.domain)}" autocomplete="off">${err('domain')}</label>
+      <label class="check"><input type="checkbox" data-k="sharedVpc" ${S.sharedVpc ? 'checked' : ''}> shared VPC (one host project owns every env's network; needs a GCP organization)</label>`,
     environments: () => `
       <label class="f">environments, comma-separated, least important first (applied in this order)<input type="text" data-k="envs" value="${esc(S.envs)}" autocomplete="off">${err('envs')}</label>
       <div class="box" id="envtable">${envTable()}</div>

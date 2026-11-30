@@ -1,0 +1,92 @@
+# One env's network in the Shared VPC host project, and what lets the env's project use it.
+
+terraform {
+  required_providers {
+    google = {
+      source  = "hashicorp/google"
+      version = "~> 7.0"
+    }
+  }
+}
+
+# The env project that attaches to this network.
+variable "service_project" {
+  type = string
+}
+
+variable "env" {
+  type = string
+}
+
+variable "region" {
+  type = string
+}
+
+# One /16 per env per region. The module cuts it up with cidrsubnet().
+variable "env_cidr" {
+  type = string
+}
+
+variable "nat_ip_count" {
+  type = number
+}
+
+{{template "locals" .}}
+
+{{template "network" .}}
+
+# ---------------------------------------------------------------- Attach the env project
+
+data "google_project" "service" {
+  project_id = var.service_project
+}
+
+# Enabling these creates the service agents granted below; the env apply enables them too.
+resource "google_project_service" "service" {
+  for_each           = toset(["compute.googleapis.com", "container.googleapis.com"])
+  project            = var.service_project
+  service            = each.value
+  disable_on_destroy = false
+}
+
+resource "google_compute_shared_vpc_service_project" "env" {
+  host_project    = google_compute_network.vpc.project
+  service_project = var.service_project
+
+  depends_on = [google_project_service.service]
+}
+
+locals {
+  gke_agent = "serviceAccount:service-${data.google_project.service.number}@container-engine-robot.iam.gserviceaccount.com"
+}
+
+# GKE and the Google APIs agent create nodes and load balancers in the env's subnet.
+# Static keys: the project number is only known at apply on the first run.
+resource "google_compute_subnetwork_iam_member" "network_user" {
+  for_each = {
+    gke           = local.gke_agent
+    cloudservices = "serviceAccount:${data.google_project.service.number}@cloudservices.gserviceaccount.com"
+  }
+  region     = var.region
+  subnetwork = google_compute_subnetwork.gke.name
+  role       = "roles/compute.networkUser"
+  member     = each.value
+
+  depends_on = [google_project_service.service]
+}
+
+# hostServiceAgentUser: GKE manages the network for the cluster. securityAdmin: GKE
+# creates the firewall rules its load balancers and control plane need.
+resource "google_project_iam_member" "gke_agent" {
+  for_each = toset(["roles/container.hostServiceAgentUser", "roles/compute.securityAdmin"])
+  project  = google_compute_network.vpc.project
+  role     = each.value
+  member   = local.gke_agent
+
+  depends_on = [google_project_service.service]
+}
+
+# Give these to partners who need to allowlist your egress.
+output "nat_ips" {
+  value = google_compute_address.nat[*].address
+}

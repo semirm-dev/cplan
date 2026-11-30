@@ -57,8 +57,6 @@ module, Cluster.dev). No order.
 - **Official GKE module.** Generate code that uses `terraform-google-modules/kubernetes-engine`
   instead of our own `gke-network`, so Google keeps the GKE details up to date.
 - **Autopilot.** Asked as a choice. It skips node sizing entirely.
-- **Shared VPC.** One host project owns the network and the env projects attach to it.
-  Common in bigger orgs.
 - **Multi-region.** The `/16` after each env is already kept free for a second region.
 - **Memorystore** (Redis), next to the Postgres choice.
 - **Cloud Armor rules** on the public entrypoint (rate limiting, basic WAF).
@@ -79,3 +77,6 @@ module, Cluster.dev). No order.
   only gets a database or a public entrypoint when someone asks for it.
 - **v0.6.1: only offered keep-clear ranges count.** A range the page doesn't offer, or a
   malformed one, is ignored instead of crashing the request.
+- **v0.7.0: Shared VPC.** Opt-in. The host project `<prefix>-net` owns one VPC per env
+  (`network/`, `modules/shared-vpc`), attaches the env projects and grants GKE what it needs
+  there. The address plan is unchanged.

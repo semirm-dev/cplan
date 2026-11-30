@@ -17,6 +17,7 @@ make run web               # same questions in the browser (http://localhost:808
 - **Name prefix, environments, region.** Projects become `<prefix>-<env>`, Terraform state lives in `<prefix>-tfstate`.
 - **Postgres:** managed (Cloud SQL), CloudNativePG in the cluster, or none.
 - **Public HTTPS entrypoint:** static IP, managed cert, Gateway. If yes, it also asks for a base domain.
+- **Shared VPC:** one host project, `<prefix>-net`, owns every env's network and the env projects attach to it. Needs a GCP organization. Off by default.
 - **HA per env:** regional cluster across 3 zones, plus regional DB or 3 CNPG instances.
 - **Typical pod size and peak pods per env.** These decide node count and machine type, and the form shows the result as you type.
 - **Ranges to keep clear:** common clashes (GCP auto-mode, kubeadm/k3s defaults) plus your own on-prem/VPN ranges. There's a live preview of which `/16` each env gets.
@@ -34,6 +35,8 @@ STEPS.md                 address plan, sizing, then bootstrap → apply → DNS 
 modules/gke-network/     one module shared by all envs
 envs/<env>/main.tf       backend, provider, sizes, CIDR for that env
 k8s/<env>/               Gateway + app wiring (HTTPS), postgres.yaml (CloudNativePG)
+network/main.tf          Shared VPC only: the host project, applied before the envs
+modules/shared-vpc/      Shared VPC only: one env's network in the host, attached to its project
 ```
 
 ## Layout

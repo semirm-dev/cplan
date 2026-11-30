@@ -24,7 +24,8 @@ func postJSON(h http.Handler, path, body, contentType string) *httptest.Response
 // view is the part of the page's data these tests look at.
 type view struct {
 	State struct {
-		Pods map[string]string `json:"pods"`
+		Pods      map[string]string `json:"pods"`
+		SharedVPC bool              `json:"sharedVpc"`
 	} `json:"state"`
 	EnvNames   []string                                `json:"envNames"`
 	Providers  []struct{ Value, Label string }         `json:"providers"`
@@ -56,6 +57,13 @@ func TestWebPlan(t *testing.T) {
 	json.Unmarshal(rec.Body.Bytes(), &v)
 	if v.Errors["prefix"] == "" || v.BuildError == "" || v.State.Pods["qa"] != "50" || v.State.Pods["stg"] != "" {
 		t.Errorf("bad prefix and a new env: errors %v, pods %v", v.Errors, v.State.Pods)
+	}
+
+	rec = postJSON(h, "/api/plan", `{"sharedVpc":true}`, "application/json")
+	v = view{}
+	json.Unmarshal(rec.Body.Bytes(), &v)
+	if !v.State.SharedVPC || !strings.Contains(v.Steps, "terraform -chdir=network apply") {
+		t.Errorf("shared VPC: state %v, steps without network apply", v.State.SharedVPC)
 	}
 
 	if rec := postJSON(h, "/api/plan", "{}", "text/plain"); rec.Code != http.StatusBadRequest {

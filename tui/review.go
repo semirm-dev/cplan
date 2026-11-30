@@ -90,6 +90,9 @@ func reviewPanels(w *wizard, a plan.Answers, res flow.Result, buildErr error) []
 	if a.Ingress {
 		https = "HTTPS on " + a.Domain
 	}
+	if a.SharedVPC {
+		https += " · Shared VPC"
+	}
 	db := map[plan.Database]string{plan.DatabaseManaged: w.Prov.ManagedDB, plan.DatabaseCNPG: "CloudNativePG", plan.DatabaseNone: "no database"}[a.Database]
 	clear := "nothing"
 	if len(a.Reserved) > 0 {

@@ -90,7 +90,7 @@ func TestStepsRender(t *testing.T) {
 
 func TestReviewPanels(t *testing.T) {
 	w := newWizard(flow.Providers[0])
-	w.Base.Database, w.Base.Ingress, w.Base.Domain = plan.DatabaseManaged, true, "example.com"
+	w.Base.Database, w.Base.Ingress, w.Base.Domain, w.Base.SharedVPC = plan.DatabaseManaged, true, "example.com", true
 	a, err := w.Answers()
 	if err != nil {
 		t.Fatal(err)
@@ -105,7 +105,7 @@ func TestReviewPanels(t *testing.T) {
 		all += p.content() + "\n"
 	}
 	for _, want := range []string{"10.10.0.0/16", "2-4", "spot", "e2-standard-16", "app.dev.example.com", "HA",
-		"Cloud SQL", "10.128.0.0/9", "hub 10.0.0.0/16"} {
+		"Cloud SQL", "10.128.0.0/9", "hub 10.0.0.0/16", "Shared VPC"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("review missing %q:\n%s", want, all)
 		}

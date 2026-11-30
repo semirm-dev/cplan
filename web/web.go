@@ -33,6 +33,7 @@ type state struct {
 	Database plan.Database     `json:"database"`
 	Ingress  bool              `json:"ingress"`
 	Domain   string            `json:"domain"`
+	Shared   bool              `json:"sharedVpc"`
 	PodSize  plan.PodSize      `json:"podSize"`
 	Machines string            `json:"machines"`
 	HA       []string          `json:"ha"`
@@ -46,7 +47,7 @@ type state struct {
 func toState(s *flow.State) state {
 	ws := state{
 		Provider: s.Prov.Key, Prefix: s.Base.Prefix, Envs: s.Envs, Region: s.Base.Region,
-		Database: s.Base.Database, Ingress: s.Base.Ingress, Domain: s.Base.Domain,
+		Database: s.Base.Database, Ingress: s.Base.Ingress, Domain: s.Base.Domain, Shared: s.Base.SharedVPC,
 		PodSize: s.Base.PodSize, Machines: s.Base.Machines,
 		HA: s.HA, Spot: s.Spot, Avoid: s.Avoid, Other: s.Other,
 		Pods: map[string]string{}, Blocks: map[string]string{},
@@ -213,7 +214,7 @@ func readState(w http.ResponseWriter, r *http.Request) (*flow.State, error) {
 	}
 	s := flow.New(prov)
 	s.Base.Prefix, s.Base.Region, s.Base.Database, s.Base.Ingress, s.Base.Domain = ws.Prefix, ws.Region, ws.Database, ws.Ingress, ws.Domain
-	s.Base.PodSize, s.Base.Machines = ws.PodSize, ws.Machines
+	s.Base.PodSize, s.Base.Machines, s.Base.SharedVPC = ws.PodSize, ws.Machines, ws.Shared
 	s.Envs, s.HA, s.Spot, s.Avoid, s.Other = ws.Envs, ws.HA, ws.Spot, ws.Avoid, ws.Other
 	for name, pods := range ws.Pods {
 		block := ws.Blocks[name]

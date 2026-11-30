@@ -5,11 +5,13 @@ output "cluster_name" {
 output "cluster_location" {
   value = google_container_cluster.gke.location
 }
+{{- if not .SharedVPC}}
 
 # Give these to partners who need to allowlist your egress.
 output "nat_ips" {
   value = google_compute_address.nat[*].address
 }
+{{- end}}
 {{- if .CloudSQL}}
 
 output "sql_private_ip" {

@@ -1,6 +1,13 @@
 variable "project_id" {
   type = string
 }
+{{- if .SharedVPC}}
+
+# Owns this env's network (Shared VPC).
+variable "host_project" {
+  type = string
+}
+{{- end}}
 
 variable "env" {
   type = string
@@ -31,10 +38,12 @@ variable "domain" {
   type = string
 }
 {{- end}}
+{{- if not .SharedVPC}}
 
 variable "nat_ip_count" {
   type = number
 }
+{{- end}}
 
 variable "node_machine_type" {
   type = string

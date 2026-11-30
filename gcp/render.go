@@ -31,6 +31,12 @@ func Render(p Plan) (map[string][]byte, error) {
 		{"modules/gke-network/variables.tf", "module-variables.tf.tmpl", p},
 		{"modules/gke-network/outputs.tf", "module-outputs.tf.tmpl", p},
 	}
+	if p.SharedVPC {
+		jobs = append(jobs,
+			job{"network/main.tf", "host-main.tf.tmpl", p},
+			job{"modules/shared-vpc/main.tf", "shared-vpc-main.tf.tmpl", p},
+		)
+	}
 	for _, e := range p.Envs {
 		d := envData{Plan: p, Env: e}
 		jobs = append(jobs, job{"envs/" + e.Name + "/main.tf", "env-main.tf.tmpl", d})

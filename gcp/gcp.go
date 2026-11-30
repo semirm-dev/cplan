@@ -93,6 +93,8 @@ type Plan struct {
 	PodSize     plan.PodSize
 	Machines    string // node machine family
 	Ingress     bool
+	SharedVPC   bool
+	HostProject string // owns every env's network with SharedVPC, empty otherwise
 	Reserved    []netip.Prefix
 	Envs        []Env
 }
@@ -216,10 +218,17 @@ func New(a plan.Answers) (Plan, error) {
 		PodSize:     a.PodSize,
 		Machines:    a.Machines,
 		Ingress:     a.Ingress,
+		SharedVPC:   a.SharedVPC,
 		Reserved:    a.Reserved,
+	}
+	if a.SharedVPC {
+		p.HostProject = a.Prefix + "-net"
 	}
 
 	for i, e := range a.Envs {
+		if a.SharedVPC && e.Name == "net" {
+			return Plan{}, errors.New(`env "net" clashes with the Shared VPC host project, rename it`)
+		}
 		env := Env{
 			Name:     e.Name,
 			Project:  a.Prefix + "-" + e.Name,

@@ -1,0 +1,61 @@
+# The Shared VPC host project: every env's network lives here. Apply before envs/.
+
+terraform {
+  required_version = ">= 1.6"
+  required_providers {
+    google = {
+      source  = "hashicorp/google"
+      version = "~> 7.0"
+    }
+  }
+  backend "gcs" {
+    bucket = "{{.StateBucket}}"
+    prefix = "network"
+  }
+}
+
+provider "google" {
+  project = "{{.HostProject}}"
+  region  = "{{.Region}}"
+
+  default_labels = {
+    platform   = "{{.Prefix}}"
+    managed-by = "terraform"
+  }
+}
+
+resource "google_project_service" "apis" {
+  for_each = toset([
+    "compute.googleapis.com",
+    "container.googleapis.com",
+{{- if .CloudSQL}}
+    "servicenetworking.googleapis.com",
+{{- end}}
+  ])
+  service            = each.value
+  disable_on_destroy = false
+}
+
+resource "google_compute_shared_vpc_host_project" "host" {
+  project = "{{.HostProject}}"
+
+  depends_on = [google_project_service.apis]
+}
+{{range .Envs}}
+module "{{.Name}}" {
+  source = "../modules/shared-vpc"
+
+  service_project = "{{.Project}}"
+  env             = "{{.Name}}"
+  region          = "{{$.Region}}"
+  env_cidr        = "{{.CIDR.Env}}"
+  nat_ip_count    = {{.NATIPs}}
+
+  depends_on = [google_compute_shared_vpc_host_project.host]
+}
+
+# Give these to partners who need to allowlist your egress.
+output "nat_ips_{{.Name}}" {
+  value = module.{{.Name}}.nat_ips
+}
+{{end}}

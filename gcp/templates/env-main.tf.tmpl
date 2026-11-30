@@ -29,12 +29,17 @@ module "gke_network" {
   source = "../../modules/gke-network"
 
   project_id        = "{{.Env.Project}}"
+{{- if .Plan.SharedVPC}}
+  host_project      = "{{.Plan.HostProject}}"
+{{- end}}
   env               = "{{.Env.Name}}"
   region            = "{{.Plan.Region}}"
   location          = "{{.Env.Location}}"
   env_cidr          = "{{.Env.CIDR.Env}}"
   ha                = {{.Env.HA}}
+{{- if not .Plan.SharedVPC}}
   nat_ip_count      = {{.Env.NATIPs}}
+{{- end}}
   node_machine_type = "{{.Env.MachineType}}"
   node_disk_type    = "{{.Env.DiskType}}"
   node_spot         = {{.Env.Spot}}
@@ -55,10 +60,12 @@ output "cluster_name" {
 output "cluster_location" {
   value = module.gke_network.cluster_location
 }
+{{- if not .Plan.SharedVPC}}
 
 output "nat_ips" {
   value = module.gke_network.nat_ips
 }
+{{- end}}
 {{- if .Plan.CloudSQL}}
 
 output "sql_private_ip" {
