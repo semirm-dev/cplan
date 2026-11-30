@@ -37,7 +37,7 @@ var (
 		{"10.42.0.0/15", "k3s / RKE2 pod and Service ranges", false},
 	}
 
-	defaultPeakPods = map[string]string{"dev": "20", "prod": "100"}
+	defaultPeakPods = map[string]string{"dev": "20", "stg": "50", "prod": "100"}
 )
 
 func main() {
@@ -264,12 +264,14 @@ func ask(prov provider) (plan.Answers, error) {
 			pods[i] = "50"
 		}
 		envHA := slices.Contains(ha, name)
+		def, _ := strconv.Atoi(pods[i])
+		example := fmt.Sprintf("e.g. 10 services × %d replicas = %d", def/10, def)
 
 		load = append(load, huh.NewInput().
 			Title(name+": peak app pods").
 			// Seed the text: huh sizes the group before DescriptionFunc first runs.
-			Description(sizing(prov, pods[i], a, envHA)).
-			DescriptionFunc(func() string { return sizing(prov, pods[i], a, envHA) }, &pods[i]).
+			Description(sizing(prov, pods[i], example, a, envHA)).
+			DescriptionFunc(func() string { return sizing(prov, pods[i], example, a, envHA) }, &pods[i]).
 			Value(&pods[i]).
 			Validate(func(s string) error {
 				_, err := peakPods(prov, s, a, envHA)
@@ -327,8 +329,9 @@ func ask(prov provider) (plan.Answers, error) {
 }
 
 // sizing describes what a peak pod count turns into, live while typing.
-func sizing(prov provider, s string, a plan.Answers, ha bool) string {
-	desc := "Count every replica at the busiest moment; if you autoscale (HPA), use its max.\n" +
+func sizing(prov provider, s, example string, a plan.Answers, ha bool) string {
+	desc := "Total across all your services, " + example + ".\n" +
+		"Count every replica at the busiest moment; if you autoscale (HPA), use its max.\n" +
 		"Leave out Kubernetes' own system pods. A rough guess is fine.\n"
 
 	pool, err := peakPods(prov, s, a, ha)
