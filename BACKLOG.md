@@ -43,3 +43,20 @@ IAM for people, not just workloads.
 - Peering or Network Connectivity Center between the hub and each env.
 - Shared services that live there: CI runners, registry mirror, monitoring, bastion.
 - Only worth building once something actually needs to connect.
+
+## Nice to have
+
+Gaps compared to similar tools (Google's Cloud Foundation Fabric, the official GKE Terraform
+module, Cluster.dev). No order.
+
+- **AWS and Azure.** Already in the picker as "coming soon". Each one is a package like `gcp/`.
+- **Re-run on an existing output.** Today cplan only writes into an empty folder. Reading
+  the answers back and updating the files would cover changes after day one, like adding an env.
+- **Official GKE module.** Generate code that uses `terraform-google-modules/kubernetes-engine`
+  instead of our own `gke-network`, so Google keeps the GKE details up to date.
+- **Autopilot.** Asked as a choice. It skips node sizing entirely.
+- **Shared VPC.** One host project owns the network and the env projects attach to it.
+  Common in bigger orgs.
+- **Multi-region.** The `/16` after each env is already kept free for a second region.
+- **Memorystore** (Redis), next to the Postgres choice.
+- **Cloud Armor rules** on the public entrypoint (rate limiting, basic WAF).
