@@ -100,3 +100,6 @@ module, Cluster.dev). No order.
   prod's machines"), and the ranges check says "don't use" like the page.
 - **v0.9.7: pod size and machines first.** They sit above the env table (web) and the grid
   (TUI), so the nodes column shows the result of what was just picked.
+- **v0.10.0: MySQL.** The database choice adds Cloud SQL MySQL (8.4) and MOCO, a MySQL
+  operator in the cluster, next to Cloud SQL Postgres and CloudNativePG. MOCO backs up to GCS
+  with Workload Identity; the bucket expires old backups and the backup identity can't delete.

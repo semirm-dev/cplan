@@ -15,11 +15,11 @@ output "nat_ips" {
 {{- if .CloudSQL}}
 
 output "sql_private_ip" {
-  value = google_sql_database_instance.pg.private_ip_address
+  value = google_sql_database_instance.{{.DB}}.private_ip_address
 }
 
 output "sql_connection_name" {
-  value = google_sql_database_instance.pg.connection_name
+  value = google_sql_database_instance.{{.DB}}.connection_name
 }
 {{- end}}
 {{- if .Ingress}}
@@ -33,13 +33,13 @@ output "cert_dns_authorization" {
   value = one(google_certificate_manager_dns_authorization.app[*].dns_resource_record)
 }
 {{- end}}
-{{- if .CNPG}}
+{{- if .InCluster}}
 
-output "pg_backup_bucket" {
-  value = google_storage_bucket.pg_backups.name
+output "{{.DB}}_backup_bucket" {
+  value = google_storage_bucket.{{.DB}}_backups.name
 }
 
-output "pg_backup_service_account" {
-  value = google_service_account.pg_backup.email
+output "{{.DB}}_backup_service_account" {
+  value = google_service_account.{{.DB}}_backup.email
 }
 {{- end}}

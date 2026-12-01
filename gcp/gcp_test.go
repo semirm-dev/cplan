@@ -89,6 +89,14 @@ func TestRenderComponents(t *testing.T) {
 			[]string{`google_container_node_pool" "postgres"`, "google_storage_bucket", "workloadIdentityUser", "soft_delete_policy", "database_encryption"},
 			[]string{"google_sql_database_instance", "certificate_manager", "servicenetworking"},
 			[]string{"postgres.yaml"}},
+		{"cloud sql mysql", plan.DatabaseManagedMySQL, false,
+			[]string{`google_sql_database_instance" "mysql"`, `"MYSQL_8_4"`, "binary_log_enabled", "servicenetworking"},
+			[]string{"POSTGRES_16", "point_in_time_recovery_enabled", "mysql_backups", `google_container_node_pool" "mysql"`},
+			nil},
+		{"moco", plan.DatabaseMOCO, false,
+			[]string{`google_container_node_pool" "mysql"`, "mysql_backups", "roles/storage.objectCreator", "lifecycle_rule", "[db/mysql-backup]"},
+			[]string{"google_sql_database_instance", "pg_backups", `"postgres"`, "objectAdmin", "servicenetworking"},
+			[]string{"mysql.yaml"}},
 		{"nothing extra", plan.DatabaseNone, false,
 			[]string{"database_encryption", "cloudkms.googleapis.com"},
 			[]string{"google_sql_database_instance", "certificate_manager", "pg_backups", "allow_iap_ssh"},
@@ -156,6 +164,8 @@ func TestTerraformValidate(t *testing.T) {
 		"minimal":         func(a *plan.Answers) { a.Database = plan.DatabaseNone; setHTTPS(a, false) },
 		"https-prod-only": func(a *plan.Answers) { a.Envs[0].HTTPS, a.Envs[1].HTTPS = false, false },
 		"shared":          func(a *plan.Answers) { a.SharedVPC = true },
+		"cloudsql-mysql":  func(a *plan.Answers) { a.Database = plan.DatabaseManagedMySQL },
+		"moco":            func(a *plan.Answers) { a.Database = plan.DatabaseMOCO; setHTTPS(a, false) },
 		"shared-minimal":  func(a *plan.Answers) { a.Database, a.SharedVPC = plan.DatabaseNone, true; setHTTPS(a, false) },
 	}
 
@@ -387,8 +397,10 @@ func checkInvariants(t *testing.T, a plan.Answers, p gcp.Plan) {
 		}
 		_, gw := files["k8s/"+e.Name+"/gateway.yaml"]
 		_, pg := files["k8s/"+e.Name+"/postgres.yaml"]
-		if gw != (e.Hostname != "") || pg != p.CNPG() {
-			t.Errorf("%s: gateway.yaml %v (hostname %q), postgres.yaml %v (cnpg %v)", e.Name, gw, e.Hostname, pg, p.CNPG())
+		_, my := files["k8s/"+e.Name+"/mysql.yaml"]
+		if gw != (e.Hostname != "") || pg != p.CNPG() || my != p.MOCO() {
+			t.Errorf("%s: gateway.yaml %v (hostname %q), postgres.yaml %v (cnpg %v), mysql.yaml %v (moco %v)",
+				e.Name, gw, e.Hostname, pg, p.CNPG(), my, p.MOCO())
 		}
 	}
 }
@@ -562,7 +574,7 @@ func TestNewSharedVPC(t *testing.T) {
 }
 
 func TestRenderSharedVPC(t *testing.T) {
-	for _, db := range []plan.Database{plan.DatabaseManaged, plan.DatabaseCNPG, plan.DatabaseNone} {
+	for _, db := range []plan.Database{plan.DatabaseManaged, plan.DatabaseManagedMySQL, plan.DatabaseCNPG, plan.DatabaseMOCO, plan.DatabaseNone} {
 		t.Run(string(db), func(t *testing.T) {
 			a := answers()
 			a.Database, a.SharedVPC = db, true
@@ -582,7 +594,7 @@ func TestRenderSharedVPC(t *testing.T) {
 			if !regexp.MustCompile(`(?s)"google_compute_shared_vpc_service_project" "env" \{[^}]*depends_on = \[google_project_service\.service\]`).MatchString(host) {
 				t.Error("service project attach must wait for its Compute API")
 			}
-			if got := strings.Contains(host, "google_service_networking_connection"); got != (db == plan.DatabaseManaged) {
+			if got := strings.Contains(host, "google_service_networking_connection"); got != (db == plan.DatabaseManaged || db == plan.DatabaseManagedMySQL) {
 				t.Errorf("shared-vpc module has PSA = %v with %s", got, db)
 			}
 
@@ -660,5 +672,44 @@ func TestHTTPSPerEnv(t *testing.T) {
 	steps := string(files["STEPS.md"])
 	if strings.Contains(steps, "_acme-challenge.app.dev") || !strings.Contains(steps, "_acme-challenge.app.example.com") {
 		t.Error("STEPS.md DNS records don't follow per-env HTTPS")
+	}
+}
+
+func TestRenderMOCO(t *testing.T) {
+	a := answers()
+	a.Database = plan.DatabaseMOCO
+	files := render(t, a)
+
+	prod, dev := string(files["k8s/prod/mysql.yaml"]), string(files["k8s/dev/mysql.yaml"])
+	for _, s := range []string{"replicas: 3", "topology.kubernetes.io/zone", "bucketName: acme-prod-mysql-backups", "backendType: gcs",
+		"prod-mysql-backup@acme-prod.iam.gserviceaccount.com", "name: mysqld", "name: mysql-data", "deletes backups after 30 days"} {
+		if !strings.Contains(prod, s) {
+			t.Errorf("prod mysql.yaml missing %q", s)
+		}
+	}
+	if !strings.Contains(dev, "replicas: 1") || strings.Contains(dev, "podAntiAffinity") || !strings.Contains(dev, "after 7 days") {
+		t.Errorf("dev mysql.yaml should be one instance without anti-affinity, 7-day backups:\n%s", dev)
+	}
+
+	steps := string(files["STEPS.md"])
+	for _, s := range []string{"MySQL with MOCO", "helm upgrade --install moco moco/moco", "kubectl apply -f k8s/prod/mysql.yaml",
+		"Let the control plane reach the MOCO webhook", "kubectl get mysqlcluster -n db mysql", "gs://acme-dev-mysql-backups/", "| MySQL |"} {
+		if !strings.Contains(steps, s) {
+			t.Errorf("STEPS.md missing %q", s)
+		}
+	}
+	for _, s := range []string{"CloudNativePG", "cnpg", "postgres", "pg_isready"} {
+		if strings.Contains(steps, s) {
+			t.Errorf("STEPS.md mentions %q in a MOCO plan", s)
+		}
+	}
+}
+
+func TestStepsCloudSQLMySQL(t *testing.T) {
+	a := answers()
+	a.Database = plan.DatabaseManagedMySQL
+	steps := string(render(t, a)["STEPS.md"])
+	if !strings.Contains(steps, "Cloud SQL (MySQL 8.4)") || !strings.Contains(steps, "mysqladmin ping") || strings.Contains(steps, "pg_isready") {
+		t.Errorf("Cloud SQL MySQL steps:\n%s", steps)
 	}
 }

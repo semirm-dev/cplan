@@ -155,9 +155,11 @@ function renderStep() {
       ${why('prefix')}
       <label class="f">region<input type="text" data-k="region" value="${esc(S.region)}" autocomplete="off">${err('region')}</label>
       ${why('region')}
-      <label class="f">postgres<select data-k="database">${opts([
-        { Value: 'managed', Label: V.managedDB + ' · managed failover' },
-        { Value: 'cnpg', Label: 'CloudNativePG · in-cluster, cheaper' },
+      <label class="f">database<select data-k="database">${opts([
+        { Value: 'managed', Label: V.managedDB + ' Postgres · managed failover' },
+        { Value: 'managed-mysql', Label: V.managedDB + ' MySQL · managed failover' },
+        { Value: 'cnpg', Label: 'CloudNativePG · in-cluster Postgres, cheaper' },
+        { Value: 'moco', Label: 'MOCO · in-cluster MySQL, cheaper' },
         { Value: 'none', Label: 'none' }], S.database)}</select></label>
       ${why('database')}
       <label class="check"><input type="checkbox" data-k="sharedVpc" ${S.sharedVpc ? 'checked' : ''}> shared VPC (one host project owns every env's network; needs a GCP organization)</label>

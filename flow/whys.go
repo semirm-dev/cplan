@@ -21,10 +21,12 @@ func (s *State) Whys() map[string]Why {
 		"region": {"Region", "Every environment uses the same region, so stg behaves like prod. Pick the one " +
 			"closest to your users that has the services you need.\n\nHA environments spread over the " +
 			"region's 3 zones; the others run in its first zone."},
-		"database": {"Postgres", s.Prov.ManagedDB + ": the cloud runs failover, patching, backups and point-in-time " +
-			"recovery. Private IP only. Costs more and gives less control (extensions, superuser). The safe default.\n\n" +
-			"CloudNativePG: a Postgres operator inside the cluster, on its own nodes, backing up to object storage. " +
-			"Cheaper and fully yours, but failover drills, restores and major upgrades become your job.\n\n" +
+		"database": {"Database", s.Prov.ManagedDB + " (Postgres or MySQL): the cloud runs failover, patching, backups " +
+			"and point-in-time recovery. Private IP only. Costs more and gives less control (extensions, superuser). " +
+			"The safe default.\n\n" +
+			"CloudNativePG (Postgres) or MOCO (MySQL): an operator inside the cluster, on its own nodes, backing up to " +
+			"object storage. Cheaper and fully yours, but failover drills, restores and major upgrades become your job.\n\n" +
+			"Postgres or MySQL? Postgres, unless your app or team already depends on MySQL.\n\n" +
 			"None: no database, or it lives somewhere else."},
 		"https": {"Public HTTPS", "Creates a static IP, a managed TLS certificate and a Gateway that redirects " +
 			"HTTP to HTTPS. The Gateway is a cloud load balancer, billed per env.\n\n" +
@@ -38,8 +40,8 @@ func (s *State) Whys() map[string]Why {
 			"and NAT for all envs.\n\nNeeds a GCP organization. Common in bigger orgs. Off: each env project owns " +
 			"its own network, the simpler default."},
 		"ha": {"HA", "A regional cluster: control plane and nodes spread over 3 zones. It survives " +
-			"a zone outage and the Kubernetes API stays up during upgrades. Managed Postgres gets a standby " +
-			"in another zone; CloudNativePG runs 3 instances, one per zone.\n\nCosts roughly 2-3x the nodes " +
+			"a zone outage and the Kubernetes API stays up during upgrades. A managed database gets a standby " +
+			"in another zone; CloudNativePG or MOCO run 3 instances, one per zone.\n\nCosts roughly 2-3x the nodes " +
 			"and database.\n\nMost teams: on for prod and stg (so stg tests what prod runs), off for dev."},
 		"spot": {"Spot", "Spare cloud capacity at 60-91% off. The cloud can take a node back at any " +
 			"time with 30 seconds' warning; its pods restart on another node, so the app blips briefly. Same " +

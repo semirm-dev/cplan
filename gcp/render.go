@@ -49,6 +49,9 @@ func Render(p Plan) (map[string][]byte, error) {
 		if p.CNPG() {
 			jobs = append(jobs, job{"k8s/" + e.Name + "/postgres.yaml", "postgres.yaml.tmpl", d})
 		}
+		if p.MOCO() {
+			jobs = append(jobs, job{"k8s/" + e.Name + "/mysql.yaml", "mysql.yaml.tmpl", d})
+		}
 	}
 
 	t, err := templates.Clone()

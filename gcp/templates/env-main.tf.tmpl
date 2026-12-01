@@ -48,7 +48,7 @@ module "gke_network" {
 {{- if .Env.Hostname}}
   domain            = "{{.Env.Hostname}}"
 {{- end}}
-{{- if .Plan.CNPG}}
+{{- if .Plan.InCluster}}
   db_machine_type   = "{{.Env.DB.MachineType}}"
 {{- end}}
 }
@@ -86,13 +86,13 @@ output "cert_dns_authorization" {
   value = module.gke_network.cert_dns_authorization
 }
 {{- end}}
-{{- if .Plan.CNPG}}
+{{- if .Plan.InCluster}}
 
-output "pg_backup_bucket" {
-  value = module.gke_network.pg_backup_bucket
+output "{{.Plan.DB}}_backup_bucket" {
+  value = module.gke_network.{{.Plan.DB}}_backup_bucket
 }
 
-output "pg_backup_service_account" {
-  value = module.gke_network.pg_backup_service_account
+output "{{.Plan.DB}}_backup_service_account" {
+  value = module.gke_network.{{.Plan.DB}}_backup_service_account
 }
 {{- end}}

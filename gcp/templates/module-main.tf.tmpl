@@ -38,7 +38,7 @@ resource "google_project_service" "apis" {
 {{- if .Ingress}}
     "certificatemanager.googleapis.com",
 {{- end}}
-{{- if .CNPG}}
+{{- if .InCluster}}
     "storage.googleapis.com",
 {{- end}}
   ])
@@ -53,14 +53,14 @@ resource "google_project_service" "apis" {
 
 # ---------------------------------------------------------------- Cloud SQL
 
-resource "google_sql_database_instance" "pg" {
-  name                = "${var.env}-pg"
+resource "google_sql_database_instance" "{{.DB}}" {
+  name                = "${var.env}-{{.DB}}"
   region              = var.region
-  database_version    = "POSTGRES_16"
+  database_version    = "{{if .MySQL}}MYSQL_8_4{{else}}POSTGRES_16{{end}}"
   deletion_protection = true
 
   settings {
-    edition           = "ENTERPRISE" # PG16+ defaults to Enterprise Plus, which rejects db-custom tiers
+    edition           = "ENTERPRISE" # {{if .MySQL}}set explicitly: Enterprise Plus rejects db-custom tiers{{else}}PG16+ defaults to Enterprise Plus, which rejects db-custom tiers{{end}}
     tier              = var.ha ? "db-custom-2-7680" : "db-custom-1-3840"
     availability_type = var.ha ? "REGIONAL" : "ZONAL"
     disk_autoresize   = true
@@ -78,9 +78,15 @@ resource "google_sql_database_instance" "pg" {
     }
 
     backup_configuration {
+{{- if .MySQL}}
+      enabled            = true
+      binary_log_enabled = true # point-in-time recovery, and required for REGIONAL
+      start_time         = "02:00"
+{{- else}}
       enabled                        = true
       point_in_time_recovery_enabled = true
       start_time                     = "02:00"
+{{- end}}
     }
 
     maintenance_window {
@@ -255,14 +261,14 @@ resource "google_container_node_pool" "default" {
 
   depends_on = [google_project_iam_member.gke_nodes]
 }
-{{- if .CNPG}}
+{{- if .InCluster}}
 
-# ---------------------------------------------------------------- CloudNativePG
+# ---------------------------------------------------------------- {{if .MOCO}}MOCO{{else}}CloudNativePG{{end}}
 
-# Dedicated, tainted nodes so Postgres doesn't fight app pods for CPU, memory and disk I/O.
+# Dedicated, tainted nodes so {{.Engine}} doesn't fight app pods for CPU, memory and disk I/O.
 # node_count is per zone: 3 nodes in a regional cluster (one per replica), 1 in a zonal one.
-resource "google_container_node_pool" "postgres" {
-  name       = "postgres"
+resource "google_container_node_pool" "{{.Workload}}" {
+  name       = "{{.Workload}}"
   cluster    = google_container_cluster.gke.id
   location   = google_container_cluster.gke.location
   node_count = 1
@@ -288,12 +294,12 @@ resource "google_container_node_pool" "postgres" {
     tags            = [local.node_tag]
 
     labels = {
-      workload = "postgres"
+      workload = "{{.Workload}}"
     }
 
     taint {
       key    = "dedicated"
-      value  = "postgres"
+      value  = "{{.Workload}}"
       effect = "NO_SCHEDULE"
     }
 
@@ -309,6 +315,55 @@ resource "google_container_node_pool" "postgres" {
 
   depends_on = [google_project_iam_member.gke_nodes]
 }
+{{- if .MOCO}}
+
+# Daily dumps + binlogs, written by MOCO's backup job. MOCO never deletes old backups, so
+# the bucket expires them, and the backup identity can't delete anything itself.
+resource "google_storage_bucket" "mysql_backups" {
+  name                        = "${var.project_id}-mysql-backups"
+  location                    = var.region
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+
+  lifecycle_rule {
+    condition {
+      age = var.env == "prod" ? 30 : 7
+    }
+    action {
+      type = "Delete"
+    }
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_service_account" "mysql_backup" {
+  account_id   = "${var.env}-mysql-backup"
+  display_name = "MOCO backups (${var.env})"
+
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_storage_bucket_iam_member" "mysql_backup" {
+  for_each = toset([
+    "roles/storage.objectCreator",
+    "roles/storage.objectViewer", # restores read and list the backups
+  ])
+  bucket = google_storage_bucket.mysql_backups.name
+  role   = each.value
+  member = "serviceAccount:${google_service_account.mysql_backup.email}"
+}
+
+# Lets the Kubernetes service account "mysql-backup" in namespace "db" (k8s/<env>/mysql.yaml)
+# act as mysql_backup.
+resource "google_service_account_iam_member" "mysql_backup_workload_identity" {
+  service_account_id = google_service_account.mysql_backup.name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "serviceAccount:${var.project_id}.svc.id.goog[db/mysql-backup]"
+
+  depends_on = [google_container_cluster.gke] # the identity pool exists once the cluster does
+}
+{{- else}}
 
 # Base backups + WAL archive, written by the Barman Cloud plugin. Retention is set in the
 # ObjectStore (k8s/<env>/postgres.yaml), not with bucket lifecycle rules.
@@ -352,6 +407,7 @@ resource "google_service_account_iam_member" "pg_backup_workload_identity" {
 
   depends_on = [google_container_cluster.gke] # the identity pool exists once the cluster does
 }
+{{- end}}
 {{- end}}
 {{- if .Ingress}}
 

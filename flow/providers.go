@@ -37,7 +37,7 @@ type Provider struct {
 	RegionHelp    string
 	CheckRegion   func(string) error
 	RegionInfo    func(string) string // where a region is and its zones; empty if unknown
-	ManagedDB     string              // the provider's managed Postgres, e.g. "Cloud SQL"
+	ManagedDB     string              // the provider's managed database service, e.g. "Cloud SQL"
 	SplitHelp     string              // how an env block is cut up
 	SizingHelp    string              // how peak pods turn into nodes
 	Families      []Option            // node machine families, the first is the default

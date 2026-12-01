@@ -1,0 +1,154 @@
+# MOCO MySQLCluster "mysql" for {{.Env.Name}}. Needs cert-manager and the MOCO operator
+# installed first (see STEPS.md).
+#
+# Apps connect to moco-mysql-primary.db.svc.cluster.local:3306 (primary) or moco-mysql-replica
+# (read-only replicas). Passwords are in the secret "moco-mysql" in namespace db:
+# WRITABLE_PASSWORD for user moco-writable, READONLY_PASSWORD for moco-readonly.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: db
+---
+# SSD for MySQL. Retain keeps the disk if the PVC is deleted by mistake;
+# WaitForFirstConsumer creates the disk in the zone the pod lands in.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: mysql-ssd
+provisioner: pd.csi.storage.gke.io
+parameters:
+  type: pd-ssd
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+---
+# The backup job runs as this account. Workload Identity maps it to the GCP service account
+# that may write to the backup bucket (bound in Terraform), so there are no keys.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mysql-backup
+  namespace: db
+  annotations:
+    iam.gke.io/gcp-service-account: {{.Env.Name}}-mysql-backup@{{.Env.Project}}.iam.gserviceaccount.com
+---
+# A full dump plus binlogs every night. The bucket deletes backups after {{if eq .Env.Name "prod"}}30{{else}}7{{end}} days.
+apiVersion: moco.cybozu.com/v1beta2
+kind: BackupPolicy
+metadata:
+  name: daily
+  namespace: db
+spec:
+  schedule: "0 2 * * *"
+  concurrencyPolicy: Forbid
+  jobConfig:
+    serviceAccountName: mysql-backup
+    bucketConfig:
+      bucketName: {{.Env.Project}}-mysql-backups
+      endpointURL: https://storage.googleapis.com
+      backendType: gcs
+    # The defaults (4 CPU, 4Gi) don't fit small app nodes.
+    cpu: 1
+    memory: 2Gi
+    # Scratch space for the dump before upload; deleted with the job.
+    workVolume:
+      ephemeral:
+        volumeClaimTemplate:
+          spec:
+            accessModes: [ReadWriteOnce]
+            storageClassName: standard-rwo
+            resources:
+              requests:
+                storage: {{.Env.DB.Storage}}
+---
+apiVersion: moco.cybozu.com/v1beta2
+kind: MySQLCluster
+metadata:
+  name: mysql
+  namespace: db
+spec:
+  replicas: {{.Env.DB.Instances}}
+  backupPolicyName: daily
+  podTemplate:
+    spec:
+      securityContext:
+        fsGroup: 10000 # mysqld runs as 10000 and must own the data disk
+        fsGroupChangePolicy: OnRootMismatch
+      nodeSelector:
+        workload: mysql
+      tolerations:
+        - key: dedicated
+          operator: Equal
+          value: mysql
+          effect: NoSchedule
+{{- if gt .Env.DB.Instances 1}}
+      affinity:
+        podAntiAffinity: # one instance per zone, so a zone outage costs one replica
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: mysql
+                  app.kubernetes.io/instance: mysql
+              topologyKey: topology.kubernetes.io/zone
+{{- end}}
+      containers:
+        - name: mysqld
+          image: ghcr.io/cybozu-go/moco/mysql:8.4.13
+          resources:
+            requests:
+              cpu: "{{.Env.DB.CPU}}"
+              memory: {{.Env.DB.Memory}}
+            limits:
+              memory: {{.Env.DB.Memory}}
+  volumeClaimTemplates:
+    - metadata:
+        name: mysql-data
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: mysql-ssd
+        resources:
+          requests:
+            storage: {{.Env.DB.Storage}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: db
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# Replication and cloning between instances, backups, the operator, and app traffic.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mysql
+  namespace: db
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: mysql
+      app.kubernetes.io/instance: mysql
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/created-by: moco # the other instances and the backup jobs
+      ports:
+        - port: 3306
+        - port: 33062
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: moco-system
+      ports:
+        - port: 33062 # admin connection
+        - port: 9080 # moco-agent
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: app # namespaces allowed to reach MySQL
+      ports:
+        - port: 3306

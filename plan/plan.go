@@ -12,13 +12,15 @@ import (
 	"slices"
 )
 
-// Database is where Postgres runs, if anywhere.
+// Database is which database runs where, if any.
 type Database string
 
 const (
-	DatabaseNone    Database = "none"
-	DatabaseManaged Database = "managed" // the provider's managed Postgres: Cloud SQL, RDS, ...
-	DatabaseCNPG    Database = "cnpg"    // CloudNativePG operator inside the cluster
+	DatabaseNone         Database = "none"
+	DatabaseManaged      Database = "managed"       // the provider's managed Postgres: Cloud SQL, RDS, ...
+	DatabaseManagedMySQL Database = "managed-mysql" // the provider's managed MySQL
+	DatabaseCNPG         Database = "cnpg"          // CloudNativePG: Postgres operator inside the cluster
+	DatabaseMOCO         Database = "moco"          // MOCO: MySQL operator inside the cluster
 )
 
 // PodSize is the typical resource request of an app pod.
@@ -100,9 +102,9 @@ func (a Answers) Validate() error {
 	}
 
 	switch a.Database {
-	case DatabaseNone, DatabaseManaged, DatabaseCNPG:
+	case DatabaseNone, DatabaseManaged, DatabaseManagedMySQL, DatabaseCNPG, DatabaseMOCO:
 	default:
-		return fmt.Errorf("database %q: use none, managed or cnpg", a.Database)
+		return fmt.Errorf("database %q: use none, managed, managed-mysql, cnpg or moco", a.Database)
 	}
 
 	if slices.ContainsFunc(a.Envs, func(e EnvAnswer) bool { return e.HTTPS }) {

@@ -127,9 +127,44 @@ func RegionInfo(region string) string {
 	return RegionCities[region] + " · zones " + strings.Join(strings.Split(zones, ""), ", ")
 }
 
-func (p Plan) CloudSQL() bool { return p.Database == plan.DatabaseManaged }
+func (p Plan) CloudSQL() bool {
+	return p.Database == plan.DatabaseManaged || p.Database == plan.DatabaseManagedMySQL
+}
 
 func (p Plan) CNPG() bool { return p.Database == plan.DatabaseCNPG }
+
+func (p Plan) MOCO() bool { return p.Database == plan.DatabaseMOCO }
+
+// InCluster is whether the database runs in the cluster, on its own node pool.
+func (p Plan) InCluster() bool { return p.CNPG() || p.MOCO() }
+
+func (p Plan) MySQL() bool {
+	return p.Database == plan.DatabaseManagedMySQL || p.Database == plan.DatabaseMOCO
+}
+
+// Engine is the database's display name.
+func (p Plan) Engine() string {
+	if p.MySQL() {
+		return "MySQL"
+	}
+	return "Postgres"
+}
+
+// DB is the database's short name in resource, bucket and file names: pg or mysql.
+func (p Plan) DB() string {
+	if p.MySQL() {
+		return "mysql"
+	}
+	return "pg"
+}
+
+// Workload is the in-cluster database's node pool name and label: postgres or mysql.
+func (p Plan) Workload() string {
+	if p.MySQL() {
+		return "mysql"
+	}
+	return "postgres"
+}
 
 // Ingress is whether any env has public HTTPS.
 func (p Plan) Ingress() bool {
@@ -167,7 +202,7 @@ type Env struct {
 	PodsPerNode int // how many pods of the chosen size fit on one node
 	NATIPs      int
 	CIDR        Ranges
-	DB          DBSize // only used with CloudNativePG
+	DB          DBSize // only used with an in-cluster database
 }
 
 // Machine is the node machine type, marked when it runs on Spot VMs.
@@ -192,7 +227,7 @@ type Ranges struct {
 	NextRegion netip.Prefix // kept free for this env's second region
 }
 
-// DBSize sizes the CloudNativePG cluster and its dedicated node pool.
+// DBSize sizes the in-cluster database and its dedicated node pool.
 type DBSize struct {
 	MachineType string
 	Instances   int // 3 with HA (one per zone), 1 without
@@ -336,7 +371,8 @@ func natIPs(env string, nodes int) int {
 	return n
 }
 
-// dbSize picks starting CloudNativePG sizes; they end up in k8s/<env>/postgres.yaml.
+// dbSize picks starting in-cluster database sizes; they end up in k8s/<env>/<workload>.yaml.
+// WALStorage is CloudNativePG only.
 func dbSize(env string, ha bool) DBSize {
 	var db DBSize
 	switch env {

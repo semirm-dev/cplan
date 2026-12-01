@@ -1,6 +1,6 @@
 # cplan
 
-Plans a Kubernetes platform for you. It asks which cloud, how many environments, which need HA, how many pods you expect, whether you want a database and a public entrypoint. Then it suggests the address plan and node sizes and writes the Terraform, Kubernetes manifests and a `STEPS.md` with the exact commands for your names.
+Plans a Kubernetes platform for you. It asks which cloud, how many environments, which need HA, how many pods you expect, whether you want a database (Postgres or MySQL) and a public entrypoint. Then it suggests the address plan and node sizes and writes the Terraform, Kubernetes manifests and a `STEPS.md` with the exact commands for your names.
 
 Right now it does Google Cloud (GKE). AWS and Azure show up in the picker as "coming soon".
 
@@ -16,7 +16,7 @@ make dev                   # web with live reload on http://localhost:8090 (air 
 
 - **Cloud provider.** Only GCP works for now.
 - **Name prefix, environments, region.** Projects become `<prefix>-<env>`, Terraform state lives in `<prefix>-tfstate`.
-- **Postgres:** managed (Cloud SQL), CloudNativePG in the cluster, or none.
+- **Database:** Postgres or MySQL, managed (Cloud SQL) or in the cluster (CloudNativePG for Postgres, MOCO for MySQL), or none.
 - **Public HTTPS entrypoint, per env:** static IP, managed cert, Gateway. If any env has it, it also asks for a base domain.
 - **Shared VPC:** one host project, `<prefix>-net`, owns every env's network and the env projects attach to it. Needs a GCP organization. Off by default.
 - **HA per env:** regional cluster across 3 zones, plus regional DB or 3 CNPG instances.
@@ -35,7 +35,7 @@ Each env gets a `/16` from `10.0.0.0/8`: `10.10`, `10.20`, `10.30`, and so on. T
 STEPS.md                 address plan, sizing, then bootstrap → apply → DNS → cluster → Postgres → verify
 modules/gke-network/     one module shared by all envs
 envs/<env>/main.tf       backend, provider, sizes, CIDR for that env
-k8s/<env>/               Gateway + app wiring (HTTPS), postgres.yaml (CloudNativePG)
+k8s/<env>/               Gateway + app wiring (HTTPS), postgres.yaml (CloudNativePG) or mysql.yaml (MOCO)
 network/main.tf          Shared VPC only: the host project, applied before the envs
 modules/shared-vpc/      Shared VPC only: one env's network in the host, attached to its project
 ```
@@ -56,7 +56,7 @@ Adding a cloud means writing a package like `gcp/` (a `New(plan.Answers)` and a 
 ## Tests
 
 ```bash
-make test         # includes terraform fmt + validate on generated output (6 variants)
+make test         # includes terraform fmt + validate on generated output (8 variants)
 make test-short   # skip the terraform part (it downloads the google provider)
 ```
 

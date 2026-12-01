@@ -99,7 +99,10 @@ func reviewPanels(w *wizard, a plan.Answers, res flow.Result, buildErr error) []
 	if a.SharedVPC {
 		https += " · Shared VPC"
 	}
-	db := map[plan.Database]string{plan.DatabaseManaged: w.Prov.ManagedDB, plan.DatabaseCNPG: "CloudNativePG", plan.DatabaseNone: "no database"}[a.Database]
+	db := map[plan.Database]string{
+		plan.DatabaseManaged: w.Prov.ManagedDB + " Postgres", plan.DatabaseManagedMySQL: w.Prov.ManagedDB + " MySQL",
+		plan.DatabaseCNPG: "CloudNativePG", plan.DatabaseMOCO: "MOCO", plan.DatabaseNone: "no database",
+	}[a.Database]
 	clear := "nothing"
 	if len(a.Reserved) > 0 {
 		var rs []string

@@ -69,10 +69,12 @@ func (w *wizard) project() *huh.Form {
 	reg := huh.NewInput().Title("Region").
 		Description(region()).DescriptionFunc(region, &w.Base.Region).
 		Value(&w.Base.Region).Validate(w.Prov.CheckRegion)
-	db := huh.NewSelect[plan.Database]().Title("Postgres").
+	db := huh.NewSelect[plan.Database]().Title("Database").
 		Options(
-			huh.NewOption(fmt.Sprintf("%-15s managed failover", w.Prov.ManagedDB), plan.DatabaseManaged),
-			huh.NewOption("CloudNativePG   in-cluster, cheaper", plan.DatabaseCNPG),
+			huh.NewOption(fmt.Sprintf("%-19s managed failover", w.Prov.ManagedDB+" Postgres"), plan.DatabaseManaged),
+			huh.NewOption(fmt.Sprintf("%-19s managed failover", w.Prov.ManagedDB+" MySQL"), plan.DatabaseManagedMySQL),
+			huh.NewOption("CloudNativePG       in-cluster Postgres, cheaper", plan.DatabaseCNPG),
+			huh.NewOption("MOCO                in-cluster MySQL, cheaper", plan.DatabaseMOCO),
 			huh.NewOption("None", plan.DatabaseNone),
 		).Value(&w.Base.Database)
 	shared := huh.NewConfirm().Title("Shared VPC").Inline(true).Affirmative("on").Negative("off").Value(&w.Base.SharedVPC)
