@@ -85,3 +85,8 @@ module, Cluster.dev). No order.
   dev can stay internal and skip the load balancer's cost. The domain is asked on the
   Environments step and only required when an env has HTTPS. The module's HTTPS resources now
   use `count`, so their addresses gained `[0]`.
+- **v0.8.1: "Keep clear" is now "Don't use".** Clearer label for the ranges cplan never
+  hands out.
+- **v0.9.0: Services range is a `/20`.** 4,096 Services per cluster instead of 1,024, at
+  `x.x.32.0/20`. It can't be resized after the cluster exists, so it starts at GKE's default
+  size. Changes the generated network, so existing clusters would be replaced.
