@@ -43,6 +43,11 @@ td input[type=text] { min-height: 30px; padding: 3px 6px; background: var(--pape
 .whys { display: grid; grid-template-columns: repeat(auto-fit, minmax(36ch, 1fr)); gap: 12px 24px; margin-top: -8px; }
 .whys .why { margin: 0; }
 td.nodes { white-space: nowrap; }
+#envtable th { width: 13%; }
+#envtable th:last-child { width: 35%; }
+[data-cap] { display: flex; align-items: center; gap: 24px; }
+.bar { flex: none; width: 64px; height: 10px; border: 1px solid var(--ink); background: var(--paper); }
+.bar span { display: block; height: 100%; background: var(--accent); }
 .why strong { color: var(--ink); }
 .actions { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .btn { padding: 6px 16px; min-height: 34px; background: transparent; border: 2px solid var(--ink); border-radius: 0; cursor: pointer; }
@@ -134,7 +139,7 @@ function envTable() {
       <td><input type="checkbox" aria-label="HA for ${esc(n)}" data-list="ha" value="${esc(n)}" ${on('ha', n)}></td>
       <td><input type="checkbox" aria-label="Spot for ${esc(n)}" data-list="spot" value="${esc(n)}" ${on('spot', n)}></td>
       <td><input type="checkbox" aria-label="HTTPS for ${esc(n)}" data-list="https" value="${esc(n)}" ${on('https', n)}></td>
-      <td style="width:90px"><input type="text" inputmode="numeric" aria-label="peak pods for ${esc(n)}" data-k="pods" data-env="${esc(n)}" value="${esc(S.pods[n])}"></td>
+      <td><input type="text" inputmode="numeric" style="width:80px" aria-label="peak pods for ${esc(n)}" data-k="pods" data-env="${esc(n)}" value="${esc(S.pods[n])}"></td>
       <td class="nodes"><span data-cap="${esc(n)}"></span>${err('pods.' + n)}</td></tr>`).join('')}</tbody>
   </table>`;
 }
@@ -213,8 +218,8 @@ function update() {
   document.querySelectorAll('[data-cap]').forEach(el => {
     const p = V.pools[el.dataset.cap], peak = +S.pods[el.dataset.cap];
     if (!p) { el.textContent = ''; return; }
-    const most = p.Max * p.PodsPerNode, fill = Math.min(8, Math.floor(8 * peak / Math.max(most, 1)));
-    el.innerHTML = `<span class="acc">${'█'.repeat(fill)}${'░'.repeat(8 - fill)}</span> ${p.Min}–${p.Max} × ${esc(p.MachineType)}${(S.spot || []).includes(el.dataset.cap) ? ' spot' : ''}<br><span class="dim">${peak} of ${most} pods at max</span>`;
+    const most = p.Max * p.PodsPerNode, fill = Math.min(100, 100 * peak / Math.max(most, 1));
+    el.innerHTML = `<span class="bar"><span style="width:${fill}%"></span></span><span>${p.Min}–${p.Max} × ${esc(p.MachineType)}${(S.spot || []).includes(el.dataset.cap) ? ' spot' : ''}<br><span class="dim">${peak} of ${most} pods at max</span></span>`;
   });
   document.querySelectorAll('[data-block]').forEach(el => el.placeholder = V.suggested[el.dataset.block] || '');
   const names = $('#names');
