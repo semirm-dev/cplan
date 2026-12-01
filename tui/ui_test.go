@@ -15,7 +15,7 @@ import (
 
 func TestHeader(t *testing.T) {
 	h := header("acme", wizardSteps, 1)
-	for _, want := range []string{"acme", "✓ Project", "● Environments", "○ Review", "2/5"} {
+	for _, want := range []string{"acme", "✓ Project", "● Environments", "○ Review", "2/4"} {
 		if !strings.Contains(h, want) {
 			t.Errorf("header missing %q:\n%s", want, h)
 		}
@@ -149,7 +149,7 @@ func TestStepsFitHeight(t *testing.T) {
 	}{
 		{w.project, "Name prefix"},
 		{w.environments, "HA"},
-		{w.capacity, "dev"},
+		{func() *huh.Form { f := w.environments(); f.Init(); f.NextGroup(); return f }, "dev"},
 		{w.network, "GCP default VPCs"},
 		{func() *huh.Form { return reviewForm(w, "infra", a, res, nil, new(int)) }, "files to infra"},
 	}
@@ -181,7 +181,10 @@ func TestWhyPanel(t *testing.T) {
 		t.Errorf("grid should explain HA for the cell under the cursor:\n%s", view)
 	}
 
-	view = ansiSeq.ReplaceAllString(renderAt(w.capacity(), 120), "")
+	f := w.environments()
+	f.Init()
+	f.NextGroup()
+	view = ansiSeq.ReplaceAllString(renderAt(f, 120), "")
 	if !strings.Contains(view, "Why · peak pods for dev") || !strings.Contains(view, "7 pods of medium size fit a e2-standard-4, so 2 to 4 nodes") {
 		t.Errorf("capacity should explain with live numbers:\n%s", view)
 	}

@@ -39,7 +39,10 @@ th { text-align: left; font-weight: 400; font-size: 13px; color: var(--muted); p
 td { padding: 4px 12px; border-bottom: 1px dashed var(--rule); vertical-align: middle; }
 tr:last-child td { border-bottom: 0; }
 td input[type=text] { min-height: 30px; padding: 3px 6px; background: var(--paper); }
-.why { margin: -8px 0 0; color: var(--muted); font-size: 13px; white-space: pre-line; max-width: 76ch; }
+.why { margin: -8px 0 0; color: var(--muted); font-size: 13px; white-space: pre-line; }
+.whys { display: grid; grid-template-columns: repeat(auto-fit, minmax(36ch, 1fr)); gap: 12px 24px; margin-top: -8px; }
+.whys .why { margin: 0; }
+td.nodes { white-space: nowrap; }
 .why strong { color: var(--ink); }
 .actions { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .btn { padding: 6px 16px; min-height: 34px; background: transparent; border: 2px solid var(--ink); border-radius: 0; cursor: pointer; }
@@ -88,10 +91,10 @@ ul.checks { margin: 0; padding: 0; list-style: none; display: flex; flex-directi
 <footer><span id="status">loading…</span><span id="foot"></span><span id="files"></span></footer>
 
 <script>
-const STEPS = ['project', 'environments', 'capacity', 'network', 'review'];
-const TABS = [['address', 'address plan'], ['plan', 'plan'], ['steps', 'STEPS.md'], ['files', 'files']];
-const STEP_OF = f => f.startsWith('pods.') ? 2 : f === 'network' ? 3 : f === 'envs' ? 1 : 0;
-let S = {}, V = null, step = 0, tab = 'address', seq = 0, timer = 0;
+const STEPS = ['project', 'environments', 'network', 'review'];
+const TABS = [['plan', 'plan'], ['steps', 'STEPS.md'], ['files', 'files']];
+const STEP_OF = f => f.startsWith('pods.') ? 1 : f === 'network' ? 2 : f === 'envs' ? 1 : 0;
+let S = {}, V = null, step = 0, tab = 'plan', seq = 0, timer = 0;
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -126,11 +129,13 @@ function go(i) { step = i; renderStep(); update(); $('#step h1').focus(); }
 
 function envTable() {
   return `<table>
-    <thead><tr><th scope="col">env</th><th scope="col">HA · 3 zones</th><th scope="col">Spot · cheap, can vanish</th><th scope="col">HTTPS · public</th></tr></thead>
+    <thead><tr><th scope="col">env</th><th scope="col">HA</th><th scope="col">Spot</th><th scope="col">HTTPS</th><th scope="col">peak pods</th><th scope="col">nodes</th></tr></thead>
     <tbody>${envs().map(n => `<tr><td><strong>${esc(n)}</strong></td>
-      <td><label class="check"><input type="checkbox" data-list="ha" value="${esc(n)}" ${on('ha', n)}><span class="dim">HA</span></label></td>
-      <td><label class="check"><input type="checkbox" data-list="spot" value="${esc(n)}" ${on('spot', n)}><span class="dim">Spot</span></label></td>
-      <td><label class="check"><input type="checkbox" data-list="https" value="${esc(n)}" ${on('https', n)}><span class="dim">HTTPS</span></label></td></tr>`).join('')}</tbody>
+      <td><input type="checkbox" aria-label="HA for ${esc(n)}" data-list="ha" value="${esc(n)}" ${on('ha', n)}></td>
+      <td><input type="checkbox" aria-label="Spot for ${esc(n)}" data-list="spot" value="${esc(n)}" ${on('spot', n)}></td>
+      <td><input type="checkbox" aria-label="HTTPS for ${esc(n)}" data-list="https" value="${esc(n)}" ${on('https', n)}></td>
+      <td style="width:90px"><input type="text" inputmode="numeric" aria-label="peak pods for ${esc(n)}" data-k="pods" data-env="${esc(n)}" value="${esc(S.pods[n])}"></td>
+      <td class="nodes"><span data-cap="${esc(n)}"></span>${err('pods.' + n)}</td></tr>`).join('')}</tbody>
   </table>`;
 }
 
@@ -156,9 +161,7 @@ function renderStep() {
       <label class="f">environments, comma-separated, least important first (applied in this order)<input type="text" data-k="envs" value="${esc(S.envs)}" autocomplete="off">${err('envs')}</label>
       ${why('envs')}
       <div class="box" id="envtable">${envTable()}</div>
-      ${why('ha', true)}
-      ${why('spot', true)}
-      ${why('https', true)}
+      <div class="whys">${why('ha', true)}${why('spot', true)}${why('https', true)}${why('pods', true)}</div>
       <div id="domain" class="stack" ${(S.https || []).length ? '' : 'hidden'}>
         <label class="f">domain, e.g. example.com<input type="text" data-k="domain" value="${esc(S.domain)}" autocomplete="off">${err('domain')}</label>
         ${why('domain')}
@@ -168,14 +171,6 @@ function renderStep() {
       ${why('podSize')}
       <label class="f">machines<select data-k="machines">${opts(V.families, S.machines)}</select></label>
       ${why('machines')}`,
-    capacity: () => `
-      <div class="box"><table>
-        <thead><tr><th scope="col">env</th><th scope="col">peak pods</th><th scope="col">nodes</th></tr></thead>
-        <tbody>${e.map(n => `<tr><td><strong>${esc(n)}</strong></td>
-          <td style="width:110px"><input type="text" inputmode="numeric" aria-label="peak pods for ${esc(n)}" data-k="pods" data-env="${esc(n)}" value="${esc(S.pods[n])}"></td>
-          <td><span data-cap="${esc(n)}"></span>${err('pods.' + n)}</td></tr>`).join('')}</tbody>
-      </table></div>
-      ${why('pods')}`,
     network: () => `
       <fieldset class="box" style="padding: 12px 16px; margin: 0">
         <legend class="hint" style="padding: 0 6px">don't use</legend>
@@ -219,7 +214,7 @@ function update() {
     const p = V.pools[el.dataset.cap], peak = +S.pods[el.dataset.cap];
     if (!p) { el.textContent = ''; return; }
     const most = p.Max * p.PodsPerNode, fill = Math.min(8, Math.floor(8 * peak / Math.max(most, 1)));
-    el.innerHTML = `<span class="acc">${'█'.repeat(fill)}${'░'.repeat(8 - fill)}</span> ${p.Min}–${p.Max} × ${esc(p.MachineType)}${(S.spot || []).includes(el.dataset.cap) ? ' spot' : ''} <span class="dim">· ${peak} of ${most}</span>`;
+    el.innerHTML = `<span class="acc">${'█'.repeat(fill)}${'░'.repeat(8 - fill)}</span> ${p.Min}–${p.Max} × ${esc(p.MachineType)}${(S.spot || []).includes(el.dataset.cap) ? ' spot' : ''}<br><span class="dim">${peak} of ${most} pods at max</span>`;
   });
   document.querySelectorAll('[data-block]').forEach(el => el.placeholder = V.suggested[el.dataset.block] || '');
   const names = $('#names');
@@ -235,7 +230,7 @@ function update() {
   }
 
   $('#tabs').innerHTML = TABS.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === tab}">${l}${k === 'files' && V.files ? ` (${V.files.length})` : ''}</button>`).join('');
-  $('#out').innerHTML = { address: addressText, plan: planText, steps: () => V.steps ? md(V.steps) : `<span class="acc">${esc(V.buildError)}</span>`, files: () => esc((V.files || []).join('\n') || V.buildError) }[tab]();
+  $('#out').innerHTML = { plan: () => [planText(), V.address && `<span class="dim">address plan · 10.0.0.0/8</span>\n` + addressText()].filter(Boolean).join('\n\n'), steps: () => V.steps ? md(V.steps) : `<span class="acc">${esc(V.buildError)}</span>`, files: () => esc((V.files || []).join('\n') || V.buildError) }[tab]();
   $('#out').className = tab === 'steps' && V.steps ? 'md' : '';
   $('#status').innerHTML = V.buildError ? `status: <strong class="acc">fix ${bad.size} step${bad.size === 1 ? '' : 's'}</strong>` : 'status: <strong>ok</strong>';
   $('#files').textContent = V.files ? `${V.files.length} files` : '';
@@ -269,7 +264,6 @@ function md(src) {
 
 function addressText() {
   const a = V.address;
-  if (!a) return `<span class="acc">${esc(V.errors.network || V.buildError || 'no address plan')}</span>`;
   const row = (cidr, what) => esc(cidr.padEnd(17)) + what;
   return a.Rows.map(r =>
     r.Kind === 'hub' ? row(r.CIDR, 'hub: ' + esc(r.Why)) :

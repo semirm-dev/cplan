@@ -3,6 +3,7 @@ package tui
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -26,7 +27,7 @@ func newWizard(prov flow.Provider) *wizard {
 
 // steps are the wizard's question steps in order; Review comes after them.
 func (w *wizard) steps() []func() *huh.Form {
-	return []func() *huh.Form{w.project, w.environments, w.capacity, w.network}
+	return []func() *huh.Form{w.project, w.environments, w.network}
 }
 
 func (w *wizard) header(step int) string {
@@ -123,7 +124,9 @@ func (w *wizard) environments() *huh.Form {
 		pod:      w.whyOf("podSize"),
 		machines: w.whyOf("machines"),
 	}
-	return stepForm(w.header(1), whys, newPanel("Environments", g, domain, pod, machines))
+	capacity, capWhys := w.capacity()
+	maps.Copy(whys, capWhys)
+	return stepForm(w.header(1), whys, newPanel("Environments", g, domain, pod, machines), capacity)
 }
 
 // capacityRow is what peak pods s turn into for an env, as a row of the capacity table.
@@ -151,8 +154,8 @@ func loadBar(used, total int) string {
 	return okSty.Render(strings.Repeat("█", n)) + dimSty.Render(strings.Repeat("░", 8-n))
 }
 
-func (w *wizard) capacity() *huh.Form {
-	w.Sync()
+// capacity is the peak pods per env, under the answers that size their nodes.
+func (w *wizard) capacity() (panel, map[huh.Field]why) {
 	var fields []huh.Field
 	whys := map[huh.Field]why{}
 	for _, name := range w.EnvNames() {
@@ -182,7 +185,7 @@ func (w *wizard) capacity() *huh.Form {
 	cap := newPanel("Capacity · type peak pods on the right, cplan sizes the nodes", fields...).full()
 	cap.head = dimSty.Render(fmt.Sprintf("  %-8s %-5s %-19s %9s  %-19s %s",
 		"env", "nodes", "machine", "pods/node", "room at peak", "enter ↓"))
-	return stepForm(w.header(2), whys, cap)
+	return cap, whys
 }
 
 func (w *wizard) network() *huh.Form {
@@ -238,7 +241,7 @@ func (w *wizard) network() *huh.Form {
 		}
 	}
 
-	return stepForm(w.header(3), whys,
+	return stepForm(w.header(2), whys,
 		newInfoPanel("Address plan · 10.0.0.0/8", w.addressPlan).full(),
 		newPanel("Blocks", fields...),
 	)

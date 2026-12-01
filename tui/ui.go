@@ -25,7 +25,7 @@ var termHeight = func() int {
 }
 
 var (
-	wizardSteps = []string{"Project", "Environments", "Capacity", "Network", "Review"}
+	wizardSteps = []string{"Project", "Environments", "Network", "Review"}
 
 	logoSty   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFFFFF")).Background(accent)
 	borderSty = lipgloss.NewStyle().Foreground(lipgloss.Color("#4A4B63"))

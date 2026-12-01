@@ -46,7 +46,7 @@ func (s *State) Whys() map[string]Why {
 			"machines, one setting on the node pool.\n\nMost teams: on for dev, off for prod. Run at least 2 " +
 			"replicas of anything that must stay up."},
 		"podSize": {"Typical pod", "What an average app pod asks for in resources.requests. It decides how many " +
-			"pods fit on a node, so the machine size and node count on the next step.\n\n" +
+			"pods fit on a node, so the machine size and node count per env.\n\n" +
 			"Small: lean Go or Node APIs, workers. Medium: typical Python or JVM services. Large: heavy JVM, data " +
 			"processing. Not sure? Medium."},
 		"machines": {"Machines", "The machine family for app nodes; cplan picks the size per env. Every env " +
