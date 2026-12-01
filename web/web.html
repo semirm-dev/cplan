@@ -47,6 +47,8 @@ td input[type=text] { min-height: 30px; padding: 3px 6px; background: var(--pape
 .btn.go:active { box-shadow: none; transform: translate(3px, 3px); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 #live { flex: 1; min-width: 0; background: var(--card); display: flex; flex-direction: column; }
+.live-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 10px 12px 8px; background: var(--paper); }
+.live-head h2 { margin: 0; font-size: 16px; }
 .tabs { display: flex; flex-wrap: wrap; border-bottom: 2px solid var(--ink); background: var(--paper); }
 #out { flex: 1; margin: 0; padding: 18px 22px; font: inherit; font-size: 14px; line-height: 1.6; overflow: auto; white-space: pre; }
 #out.md { white-space: normal; }
@@ -77,7 +79,8 @@ ul.checks { margin: 0; padding: 0; list-style: none; display: flex; flex-directi
 </header>
 <main>
   <section id="step" aria-live="off"></section>
-  <section id="live" aria-label="Live plan">
+  <section id="live" aria-labelledby="live-title">
+    <div class="live-head"><h2 id="live-title">Overview</h2><span class="hint">what will be generated, updated as you answer</span></div>
     <div class="tabs" role="tablist" id="tabs"></div>
     <div id="out" role="tabpanel"></div>
   </section>
