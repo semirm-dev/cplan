@@ -19,13 +19,18 @@ make dev                   # same with live reload on http://localhost:8090 (air
 - **Shared VPC:** one host project, `<prefix>-net`, owns every env's network and the env projects attach to it. Needs a GCP organization. Off by default.
 - **HA per env:** regional cluster across 3 zones, plus a regional Cloud SQL instance or 3 CloudNativePG/MOCO instances, one per zone.
 - **Typical pod size, machine family and peak pods per env.** These decide node count and machine type, and the form shows the result as you type.
-- **Ranges not to use:** common clashes (GCP auto-mode, kubeadm/k3s defaults) plus your own on-prem/VPN ranges. There's a live preview of which block each env gets.
+- **Ranges not to use:** common clashes (GCP auto-mode, kubeadm/k3s defaults) plus your own on-prem/VPN ranges.
+- **Block per env:** empty takes the suggested block, or type your own (`/12` to `/19`), e.g. one your network team gave you. It's checked for overlaps and for room for the env's nodes.
 
 Every answer is checked as you type, and each question says why you'd want it and what we'd pick.
 
 ## Address plan
 
-Each env gets a block from `10.0.0.0/8` at `10.10`, `10.20`, `10.30`, and so on, sized from its peak load: `/19` for a small dev env, bigger as it needs (up to `/12`). You can type your own instead. The same-size block right after each one stays free for a second region, and `10.0.0.0/16` is kept for a hub or VPN. Nothing overlaps, so you can peer or VPN everything later without renumbering.
+Each env gets a block from `10.0.0.0/8` at `10.10`, `10.20`, `10.30`, and so on. Its size comes from your answers: the smallest block with room for 8 times the nodes the env needs at peak, counting database nodes too. A small dev env gets a `/19` (fits 32 nodes), a busy prod a `/16` (256) or bigger, up to `/12`. You can type your own instead.
+
+The same-size block right after each one stays free for a second region, and `10.0.0.0/16` is kept for a hub or VPN. Nothing overlaps, so you can peer or VPN everything later without renumbering.
+
+Every block is cut up the same way: half for pods (each node takes 128 pod IPs), small slices for nodes, Services, proxy-only and private services, and about a third left free. The plan tab shows each env's slices with their IP counts, and so does `STEPS.md`.
 
 ## Output (GCP)
 

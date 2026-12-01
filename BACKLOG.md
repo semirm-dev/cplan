@@ -51,7 +51,7 @@ module, Cluster.dev). No order.
 
 - **AWS and Azure.** Already in the picker as "coming soon". Each one is a package like `gcp/`.
 - **Answer file.** Write the answers to `cplan.yaml` next to `STEPS.md`, and let cplan read it
-  back (prefilled TUI or web page, or no questions at all) to add an env like `staging` later. Today it only
+  back (prefilled web page, or no questions at all) to add an env like `staging` later. Today it only
   writes into an empty folder. Allocation is already deterministic and each env can pin its
   block, so existing envs keep their ranges.
 - **Official GKE module.** Generate code that uses `terraform-google-modules/kubernetes-engine`
@@ -105,3 +105,13 @@ module, Cluster.dev). No order.
   with Workload Identity; the bucket expires old backups and the backup identity can't delete.
 - **v0.10.1: webhook firewall with Shared VPC.** STEPS.md looks up and creates the webhook
   firewall rule in the host project, where the network and GKE's rules live.
+- **v0.11.0: block size from the load.** Env blocks aren't fixed `/16`s any more: the
+  suggestion is the smallest `/19` to `/12` with room for 8 times the env's peak nodes, and a
+  pinned block can be any size in that range. Shared VPC moved to the Network step.
+- **v0.11.1 - v0.11.2: block sizes explained.** IP counts next to every range in STEPS.md, a
+  size legend, and why each env got its block. Database nodes count toward the size, since
+  they take pod IPs too.
+- **v0.12.0: web only.** The terminal UI is gone; `cplan` serves the web page (`-addr`) and
+  the `-web` and `-out` flags were removed. The plan tab shows how each env block is cut up.
+- **v0.12.1: clearer plan tab.** Each number shows up once: the top table lost BLOCK and POD
+  RANGE, the address plan is the 10.0.0.0/8 map, and the IP legend sits on the Network step.
