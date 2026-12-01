@@ -13,14 +13,9 @@ const (
 	ColEnv = iota
 	_
 	ColHA
-	ColLocation
-	ColBlock
-	ColNodes
+	_
+	_
 	ColMachine
-	_
-	ColMaxPods
-	_
-	ColHostname
 )
 
 // Providers lists every cloud cplan offers, in picker order. To add one, write a
@@ -95,11 +90,7 @@ func gcpProvider() Provider {
 		CheckRegion:   gcp.CheckRegion,
 		RegionInfo:    gcp.RegionInfo,
 		ManagedDB:     "Cloud SQL",
-		SplitHelp: fmt.Sprintf("Suggested: the smallest block with room for %d times the nodes this env needs at peak.\n\n"+
-			"IP ranges:\n%s\n\n"+
-			"Bigger block, bigger cluster: a /19 fits 32 nodes, a /18 64, a /17 128, a /16 256, each running up to "+
-			"64 pods (cplan's setting; GKE's default is 110). Changing a block later means rebuilding the env's network, so round up if you expect to grow.",
-			gcp.Headroom, plan.Legend(gcp.LargestBlock, 26)),
+		SplitHelp:     fmt.Sprintf("Suggested: the smallest block with room for %d times the nodes this env needs at peak.", gcp.Headroom),
 		SizingHelp: fmt.Sprintf("From that, cplan picks the smallest machine in your family that fits peak on %d nodes or fewer "+
 			"with 25%% spare, and the node range the autoscaler moves between. HA nodes come in threes, one per zone.", plan.MaxPoolNodes),
 		Families: []Option{

@@ -165,7 +165,7 @@ func (s *State) Suggested() map[string]string {
 }
 
 // BlockReason says why env name gets its block, as the answers stand, e.g.
-// "up to 4 nodes at peak + 1 database, ×8 room = 40 → /18 (fits 64)". Empty while
+// "needs 4 app + 1 database nodes at peak · sized for 40 nodes (8× peak) · /18 fits 64". Empty while
 // an answer is invalid.
 func (s *State) BlockReason(name string) string {
 	a, err := s.Answers()
@@ -179,15 +179,15 @@ func (s *State) BlockReason(name string) string {
 		return ""
 	}
 
-	nodes := fmt.Sprintf("up to %d nodes at peak", app)
+	nodes := fmt.Sprintf("needs %d nodes at peak", app)
 	if db > 0 {
-		nodes += fmt.Sprintf(" + %d database", db)
+		nodes = fmt.Sprintf("needs %d app + %d database nodes at peak", app, db)
 	}
 	fits := s.Prov.MaxNodes(b.Bits())
 	if a.Envs[i].Block.IsValid() {
-		return fmt.Sprintf("%s, pinned /%d (fits %d)", nodes, b.Bits(), fits)
+		return fmt.Sprintf("%s · your /%d fits %d", nodes, b.Bits(), fits)
 	}
-	return fmt.Sprintf("%s, ×%d room = %d → /%d (fits %d)", nodes, s.Prov.Headroom, (app+db)*s.Prov.Headroom, b.Bits(), fits)
+	return fmt.Sprintf("%s · sized for %d nodes (%d× peak) · /%d fits %d", nodes, (app+db)*s.Prov.Headroom, s.Prov.Headroom, b.Bits(), fits)
 }
 
 // CheckBlocks checks that every env gets a block that overlaps nothing.
@@ -210,8 +210,7 @@ func (s *State) AddressPlan() (AddressPlan, error) {
 	out := AddressPlan{Rows: []AddressRow{{Kind: "hub", CIDR: plan.Hub.String(), Why: "VPN and shared services"}}}
 	taken := []netip.Prefix{plan.Hub}
 	for i, b := range blocks {
-		out.Rows = append(out.Rows, AddressRow{Kind: "env", CIDR: b.String(), Env: a.Envs[i].Name, Spare: plan.NextRegion(b).String(), Pinned: a.Envs[i].Block.IsValid(),
-			Size: fmt.Sprintf("%s IPs, %d nodes", plan.IPs(b), s.Prov.MaxNodes(b.Bits()))})
+		out.Rows = append(out.Rows, AddressRow{Kind: "env", CIDR: b.String(), Env: a.Envs[i].Name, Spare: plan.NextRegion(b).String(), Pinned: a.Envs[i].Block.IsValid()})
 		taken = append(taken, b, plan.NextRegion(b))
 	}
 
@@ -309,7 +308,6 @@ type AddressRow struct {
 	Env    string // env rows: the env's name
 	Spare  string // env rows: the /16 kept free for a 2nd region
 	Pinned bool   // env rows: the user typed the block
-	Size   string // env rows: e.g. "8,192 IPs, 32 nodes"
 	Why    string // hub and kept-clear rows
 }
 

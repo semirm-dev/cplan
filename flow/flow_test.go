@@ -69,17 +69,17 @@ func TestStateBlocks(t *testing.T) {
 	}
 
 	*s.Pods["dev"] = "100"
-	if got := s.BlockReason("dev"); got != "up to 5 nodes at peak, ×8 room = 40 → /18 (fits 64)" {
+	if got := s.BlockReason("dev"); got != "needs 5 nodes at peak · sized for 40 nodes (8× peak) · /18 fits 64" {
 		t.Errorf("reason = %q", got)
 	}
 	*s.Blocks["dev"] = "10.60.0.0/16"
-	if got := s.BlockReason("dev"); got != "up to 5 nodes at peak, pinned /16 (fits 256)" {
+	if got := s.BlockReason("dev"); got != "needs 5 nodes at peak · your /16 fits 256" {
 		t.Errorf("pinned reason = %q", got)
 	}
 	*s.Pods["dev"], *s.Blocks["dev"] = "20", ""
 
 	s.Base.Database = plan.DatabaseCNPG // database nodes take pod IPs too
-	if got := s.BlockReason("dev"); got != "up to 4 nodes at peak + 1 database, ×8 room = 40 → /18 (fits 64)" {
+	if got := s.BlockReason("dev"); got != "needs 4 app + 1 database nodes at peak · sized for 40 nodes (8× peak) · /18 fits 64" {
 		t.Errorf("reason with CNPG = %q", got)
 	}
 	s.Base.Database = plan.DatabaseNone
@@ -212,5 +212,25 @@ func TestSlices(t *testing.T) {
 		"pods 10.10.16.0/20 4,096|free the rest 2,880|2nd region 10.10.32.0/19 8,192"
 	if strings.Join(got, "|") != want {
 		t.Errorf("dev slices =\n%s\nwant\n%s", strings.Join(got, "|"), want)
+	}
+}
+
+func TestChecks(t *testing.T) {
+	s := flow.New(flow.Providers[0])
+	res, err := s.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := flow.Checks(res.Rows)
+	if len(got) != 1 || !strings.HasPrefix(got[0], "stg has HA but runs e2-standard-8 while prod runs e2-standard-16") {
+		t.Errorf("checks = %q", got)
+	}
+
+	s.HA = []string{"stg"}
+	if res, err = s.Build(); err != nil {
+		t.Fatal(err)
+	}
+	if got := flow.Checks(res.Rows); !slices.ContainsFunc(got, func(c string) bool { return strings.HasPrefix(c, "prod isn't HA") }) {
+		t.Errorf("checks without HA prod = %q", got)
 	}
 }

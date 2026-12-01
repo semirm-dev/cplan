@@ -179,15 +179,15 @@ func (p Plan) Ingress() bool {
 
 // Table is the per-env overview for a summary screen.
 func (p Plan) Table() (headers []string, rows [][]string) {
-	headers = []string{"ENV", "PROJECT", "HA", "LOCATION", "BLOCK", "NODES", "MACHINE", "PODS/NODE", "MAX PODS", "POD RANGE", "HOSTNAME"}
+	headers = []string{"ENV", "PROJECT", "HA", "LOCATION", "NODES", "MACHINE", "PODS/NODE", "MAX PODS", "HOSTNAME"}
 	for _, e := range p.Envs {
 		ha := "no"
 		if e.HA {
 			ha = "yes"
 		}
 		rows = append(rows, []string{
-			e.Name, e.Project, ha, e.Location, e.CIDR.Env.String(),
-			fmt.Sprintf("%d-%d", e.NodeMin, e.NodeMax), e.Machine(), fmt.Sprint(e.PodsPerNode), fmt.Sprint(e.MaxPods()), e.CIDR.Pods.String(), e.Hostname,
+			e.Name, e.Project, ha, e.Location,
+			fmt.Sprintf("%d-%d", e.NodeMin, e.NodeMax), e.Machine(), fmt.Sprint(e.PodsPerNode), fmt.Sprint(e.MaxPods()), e.Hostname,
 		})
 	}
 	return headers, rows

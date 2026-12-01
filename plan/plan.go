@@ -302,13 +302,13 @@ func Count(n int) string {
 	return s
 }
 
-// Legend lists how many IPs each size from /from to /to holds, e.g. "/19 8,192 · /20 4,096".
+// Legend is a Markdown table of how many IPs each size from /from to /to holds.
 func Legend(from, to int) string {
-	var parts []string
+	lines := []string{"| Size | IPs |", "|---|---:|"}
 	for bits := from; bits <= to; bits++ {
-		parts = append(parts, fmt.Sprintf("/%d %s", bits, IPs(netip.PrefixFrom(netip.IPv4Unspecified(), bits))))
+		lines = append(lines, fmt.Sprintf("| `/%d` | %s |", bits, IPs(netip.PrefixFrom(netip.IPv4Unspecified(), bits))))
 	}
-	return strings.Join(parts, " · ")
+	return strings.Join(lines, "\n")
 }
 
 // Subnet is Terraform's cidrsubnet() for IPv4.

@@ -43,6 +43,13 @@ td input[type=text] { min-height: 30px; padding: 3px 6px; background: var(--pape
 .whys { display: grid; grid-template-columns: repeat(auto-fit, minmax(36ch, 1fr)); gap: 12px 24px; margin-top: -8px; }
 .whys .why { margin: 0; }
 td.nodes { white-space: nowrap; }
+.legends { display: flex; flex-direction: column; gap: 12px; }
+.legend { width: max-content; max-width: 100%; }
+.legend th, .legend td { white-space: nowrap; text-align: right; }
+.legend th:first-child, .legend td:first-child { text-align: left; color: var(--muted); }
+.legend td + td, .legend th + th { border-left: 1px dashed var(--rule); }
+.legend tbody th { border-bottom: 1px dashed var(--rule); }
+.legend tbody tr:last-child th, .legend tbody tr:last-child td { border-bottom: 0; }
 #envtable th { width: 13%; }
 #envtable th:last-child { width: 35%; }
 [data-cap] { display: flex; align-items: center; gap: 24px; }
@@ -199,9 +206,9 @@ function renderStep() {
         <tbody>${e.map(n => `<tr><td><strong>${esc(n)}</strong></td>
           <td><input type="text" aria-label="block for ${esc(n)}" data-k="blocks" data-env="${esc(n)}" data-block="${esc(n)}" value="${esc(S.blocks[n])}" autocomplete="off"></td></tr>`).join('')}</tbody>
       </table></div></div>
-      <p class="why" id="reasons"></p>
       ${err('network')}
-      ${why('blocks')}`,
+      ${why('blocks')}
+      ${legendHTML()}`,
     review: () => `
       <ul class="checks" id="checks"></ul>
       <p class="hint" id="note"></p>`,
@@ -233,8 +240,6 @@ function update() {
     el.innerHTML = `<span class="bar"><span style="width:${fill}%"></span></span><span>${p.Min}–${p.Max} × ${esc(p.MachineType)}${(S.spot || []).includes(el.dataset.cap) ? ' spot' : ''}<br><span class="dim">${peak} of ${most} pods at max</span></span>`;
   });
   document.querySelectorAll('[data-block]').forEach(el => el.placeholder = V.suggested[el.dataset.block] || '');
-  const reasons = $('#reasons');
-  if (reasons) reasons.textContent = envs().filter(n => V.reasons[n]).map(n => `${n}: ${V.reasons[n]}`).join('\n');
   const names = $('#names');
   if (names) names.textContent = `→ projects ${envs().map(n => S.prefix + '-' + n).join(' · ')} · state ${S.prefix}-tfstate`;
   const checks = $('#checks');
@@ -285,9 +290,22 @@ function addressText() {
   const row = (cidr, what) => esc(cidr.padEnd(17)) + what;
   return a.Rows.map(r =>
     r.Kind === 'hub' ? row(r.CIDR, 'hub: ' + esc(r.Why)) :
-    r.Kind === 'env' ? row(r.CIDR, `${esc(r.Env.padEnd(6))}${esc(r.Size.padEnd(22))}<span class="dim">(${r.Pinned ? '</span><span class="acc">pinned</span><span class="dim">, ' : ''}${esc(r.Spare)} kept for a 2nd region)</span>`) :
+    r.Kind === 'env' ? row(r.CIDR, `${esc(r.Env.padEnd(6))}<span class="dim">(${r.Pinned ? '</span><span class="acc">pinned</span><span class="dim">, ' : ''}+ ${esc(r.Spare)} for a 2nd region)</span>`) :
     row(r.CIDR, `<span class="acc">not used:</span> ${esc(r.Why)}`)
   ).concat(row('free', `${a.Free} of 256 /16 blocks, first ${esc(a.FirstFree)}`)).join('\n');
+}
+
+// legendHTML is how many IPs each range size holds, one column per size: env block
+// sizes (/12 to /19) with the nodes they fit, then the smaller sizes below them.
+function legendHTML() {
+  const n = x => x.toLocaleString('en-US');
+  const sizes = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+  const table = (label, bits, fits) => `<div class="box legend"><table aria-label="${label}">
+    <thead><tr><th scope="row">${label}</th>${bits.map(b => `<th scope="col">/${b}</th>`).join('')}</tr></thead>
+    <tbody><tr><th scope="row">IPs</th>${bits.map(b => `<td>${n(2 ** (32 - b))}</td>`).join('')}</tr>
+    ${fits ? `<tr><th scope="row">fits nodes</th>${bits.map(b => `<td>${n(2 ** (24 - b))}</td>`).join('')}</tr>` : ''}</tbody>
+  </table></div>`;
+  return `<div class="legends">${table('env block', sizes(12, 19), true)}${table('smaller', sizes(20, 26), false)}</div>`;
 }
 
 // slicesHTML is how each env's block is cut up: one table per env.

@@ -222,7 +222,7 @@ func TestIPs(t *testing.T) {
 }
 
 func TestLegend(t *testing.T) {
-	if got := plan.Legend(15, 17); got != "/15 131,072 · /16 65,536 · /17 32,768" {
+	if got := plan.Legend(15, 17); got != "| Size | IPs |\n|---|---:|\n| `/15` | 131,072 |\n| `/16` | 65,536 |\n| `/17` | 32,768 |" {
 		t.Errorf("Legend = %q", got)
 	}
 }
