@@ -3,6 +3,7 @@ package plan_test
 import (
 	"errors"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 
@@ -35,7 +36,7 @@ func TestAllocate(t *testing.T) {
 				reserved = append(reserved, netip.MustParsePrefix(r))
 			}
 
-			blocks, err := plan.Allocate(3, reserved)
+			blocks, err := plan.Allocate([]int{16, 16, 16}, reserved)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -53,7 +54,7 @@ func TestAllocate(t *testing.T) {
 
 func TestAllocateNoSpace(t *testing.T) {
 	// 10.0.0.0/9 leaves 10.130-10.250: 13 slots.
-	_, err := plan.Allocate(14, []netip.Prefix{netip.MustParsePrefix("10.0.0.0/9")})
+	_, err := plan.Allocate(slices.Repeat([]int{16}, 14), []netip.Prefix{netip.MustParsePrefix("10.0.0.0/9")})
 	if !errors.Is(err, plan.ErrNoSpace) {
 		t.Errorf("err = %v, want ErrNoSpace", err)
 	}
@@ -75,8 +76,10 @@ func TestSubnetMatchesTerraform(t *testing.T) {
 			}
 		}
 	}
-	if n := plan.NextRegion(b); n.String() != "10.31.0.0/16" {
-		t.Errorf("next region = %s", n)
+	for in, want := range map[string]string{"10.30.0.0/16": "10.31.0.0/16", "10.30.32.0/19": "10.30.64.0/19", "10.16.0.0/12": "10.32.0.0/12"} {
+		if n := plan.NextRegion(netip.MustParsePrefix(in)); n.String() != want {
+			t.Errorf("next region of %s = %s, want %s", in, n, want)
+		}
 	}
 }
 
@@ -179,12 +182,13 @@ func TestAssign(t *testing.T) {
 		{"all suggested", envs("", "", ""), "10.10.0.0/16 10.20.0.0/16 10.30.0.0/16", ""},
 		{"prod pinned", envs("", "", "10.50.0.0/16"), "10.10.0.0/16 10.20.0.0/16 10.50.0.0/16", ""},
 		{"suggestions avoid a pinned block", envs("10.20.0.0/16", "", ""), "10.20.0.0/16 10.10.0.0/16 10.30.0.0/16", ""},
-		{"not a /16", envs("10.50.0.0/20", "", ""), "", "dev: block 10.50.0.0/20 must be a /16"},
+		{"any size", envs("10.50.0.0/19", "10.50.64.0/18", ""), "10.50.0.0/19 10.50.64.0/18 10.10.0.0/16", ""},
 		{"outside 10/8", envs("192.168.0.0/16", "", ""), "", "dev: block 192.168.0.0/16 must be inside 10.0.0.0/8"},
-		{"no room for a 2nd region", envs("10.255.0.0/16", "", ""), "", "dev: block 10.255.0.0/16 leaves no /16 for a 2nd region"},
+		{"no room for a 2nd region", envs("10.255.0.0/16", "", ""), "", "dev: block 10.255.0.0/16 leaves no room for a 2nd region"},
 		{"hub", envs("10.0.0.0/16", "", ""), "", "dev: block 10.0.0.0/16 overlaps 10.0.0.0/16"},
 		{"reserved", envs("", "10.40.0.0/16", ""), "", "stg: block 10.40.0.0/16 overlaps 10.40.0.0/16"},
 		{"another env's 2nd region", envs("10.50.0.0/16", "10.51.0.0/16", ""), "", "stg: block 10.51.0.0/16 overlaps 10.51.0.0/16"},
+		{"bigger block's 2nd region", envs("10.48.0.0/14", "10.53.0.0/16", ""), "", "stg: block 10.53.0.0/16 overlaps 10.52.0.0/14"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

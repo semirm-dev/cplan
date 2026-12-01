@@ -22,7 +22,7 @@ variable "location" {
   type = string
 }
 
-# One /16 per env per region. The module cuts it up with cidrsubnet().
+# One block (/12 to /19) per env per region. The module cuts it up with cidrsubnet().
 variable "env_cidr" {
   type = string
 }

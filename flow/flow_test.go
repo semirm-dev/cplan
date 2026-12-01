@@ -65,13 +65,18 @@ func TestDomainOnlyWithHTTPS(t *testing.T) {
 
 func TestStateBlocks(t *testing.T) {
 	s := flow.New(flow.Providers[0])
-	if got := s.Suggested(); got["prod"] != "10.30.0.0/16" {
+	if got := s.Suggested(); got["dev"] != "10.10.0.0/19" || got["prod"] != "10.30.0.0/18" {
 		t.Errorf("suggested = %v", got)
+	}
+
+	*s.Pods["prod"] = "3000" // the suggestion grows with the load
+	if got := s.Suggested(); got["prod"] != "10.40.0.0/14" {
+		t.Errorf("suggested for 3000 pods = %v", got)
 	}
 
 	*s.Blocks["prod"] = "10.50.0.0/16"
 	s.Other = "10.10.0.0/16"
-	if got := s.Suggested(); got["dev"] != "10.20.0.0/16" || got["prod"] != "10.50.0.0/16" {
+	if got := s.Suggested(); got["dev"] != "10.20.0.0/19" || got["prod"] != "10.50.0.0/16" {
 		t.Errorf("suggested after pinning prod and reserving 10.10 = %v", got)
 	}
 	a, err := s.Answers()
@@ -85,6 +90,15 @@ func TestStateBlocks(t *testing.T) {
 	*s.Blocks["dev"] = "10.50.0.0/16"
 	if err := s.CheckBlocks(); err == nil {
 		t.Error("two envs on one block should be rejected")
+	}
+	*s.Blocks["dev"] = "10.60.0.0/20"
+	if err := s.CheckBlocks(); err == nil || err.Error() != "dev: block 10.60.0.0/20 must be a /12 to /19" {
+		t.Errorf("a /20 should be rejected, got %v", err)
+	}
+	*s.Blocks["dev"] = ""
+	*s.Blocks["prod"] = "10.50.0.0/19"
+	if err := s.CheckBlocks(); err == nil || !strings.Contains(err.Error(), "holds 32 nodes") {
+		t.Errorf("a block too small for prod's 3000 pods should be rejected, got %v", err)
 	}
 }
 

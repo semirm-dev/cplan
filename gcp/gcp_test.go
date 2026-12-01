@@ -47,7 +47,7 @@ func TestNew(t *testing.T) {
 	}
 
 	dev, prod := p.Envs[0], p.Envs[2]
-	if prod.CIDR.Env.String() != "10.30.0.0/16" || prod.CIDR.Pods.String() != "10.30.128.0/17" || prod.CIDR.PSA.String() != "10.30.16.0/20" {
+	if prod.CIDR.Env.String() != "10.30.0.0/18" || prod.CIDR.Pods.String() != "10.30.32.0/19" || prod.CIDR.PSA.String() != "10.30.4.0/22" {
 		t.Errorf("prod ranges = %+v", prod.CIDR)
 	}
 	if dev.Location != "europe-west1-b" || prod.Location != "europe-west1" {
@@ -242,13 +242,13 @@ func TestProductionPatterns(t *testing.T) {
 				a.Envs = []plan.EnvAnswer{{Name: "prod", PeakPods: 30}}
 				a.Database = plan.DatabaseCNPG
 			},
-			wantBlocks: []string{"10.10.0.0/16"},
+			wantBlocks: []string{"10.10.0.0/18"},
 			wantPools:  map[string]string{"prod": "e2-standard-4 2-6 7"},
 		},
 		{
 			name:       "classic dev/stg/prod, Cloud SQL, HTTPS",
 			mutate:     func(a *plan.Answers) {},
-			wantBlocks: []string{"10.10.0.0/16", "10.20.0.0/16", "10.30.0.0/16"},
+			wantBlocks: []string{"10.10.0.0/19", "10.20.0.0/18", "10.30.0.0/18"},
 			wantPools:  map[string]string{"prod": "e2-standard-16 3-6 31", "dev": "e2-standard-4 2-4 7"},
 		},
 		{
@@ -257,7 +257,8 @@ func TestProductionPatterns(t *testing.T) {
 				a.PodSize = plan.PodSmall
 				a.Envs[2].PeakPods = 1000
 			},
-			wantPools: map[string]string{"prod": "e2-standard-16 9-24 54"},
+			wantBlocks: []string{"10.10.0.0/18", "10.20.0.0/18", "10.30.0.0/16"},
+			wantPools:  map[string]string{"prod": "e2-standard-16 9-24 54"},
 		},
 		{
 			name: "data processing: 200 large pods, no public entrypoint",
@@ -274,14 +275,14 @@ func TestProductionPatterns(t *testing.T) {
 				a.Database, a.Domain = plan.DatabaseNone, ""
 				setHTTPS(a, false)
 			},
-			wantBlocks: []string{"10.10.0.0/16", "10.20.0.0/16", "10.30.0.0/16"},
+			wantBlocks: []string{"10.10.0.0/19", "10.20.0.0/18", "10.30.0.0/18"},
 		},
 		{
 			name: "hybrid: on-prem 10.0/12 and GCP auto-mode kept clear",
 			mutate: func(a *plan.Answers) {
 				a.Reserved = []netip.Prefix{onPrem, gcp.AutoModeRange}
 			},
-			wantBlocks: []string{"10.20.0.0/16", "10.30.0.0/16", "10.40.0.0/16"},
+			wantBlocks: []string{"10.20.0.0/19", "10.30.0.0/18", "10.40.0.0/18"},
 		},
 		{
 			name: "many envs: dev,qa,stg,uat,prod,dr with CNPG",
@@ -293,11 +294,11 @@ func TestProductionPatterns(t *testing.T) {
 					{Name: "uat", HA: true, PeakPods: 50}, {Name: "prod", HA: true, PeakPods: 300}, {Name: "dr", HA: true, PeakPods: 300},
 				}
 			},
-			wantBlocks: []string{"10.10.0.0/16", "10.20.0.0/16", "10.30.0.0/16", "10.40.0.0/16", "10.50.0.0/16", "10.60.0.0/16"},
+			wantBlocks: []string{"10.10.0.0/18", "10.20.0.0/18", "10.30.0.0/18", "10.40.0.0/18", "10.50.0.0/17", "10.60.0.0/17"},
 		},
 		{
 			name:    "too much load for one cluster",
-			mutate:  func(a *plan.Answers) { a.PodSize = plan.PodSmall; a.Envs[2].PeakPods = 15000 },
+			mutate:  func(a *plan.Answers) { a.PodSize = plan.PodSmall; a.Envs[2].PeakPods = 300000 },
 			wantErr: true,
 		},
 		{

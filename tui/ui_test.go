@@ -104,7 +104,7 @@ func TestReviewPanels(t *testing.T) {
 	for _, p := range reviewPanels(w, a, res, nil) {
 		all += p.content() + "\n"
 	}
-	for _, want := range []string{"10.10.0.0/16", "2-4", "spot", "e2-standard-16", "app.dev.example.com", "HA",
+	for _, want := range []string{"10.10.0.0/19", "2-4", "spot", "e2-standard-16", "app.dev.example.com", "HA",
 		"Cloud SQL", "10.128.0.0/9", "hub 10.0.0.0/16", "Shared VPC"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("review missing %q:\n%s", want, all)
@@ -200,10 +200,10 @@ func TestAddressPlan(t *testing.T) {
 	got := ansiSeq.ReplaceAllString(w.addressPlan(), "")
 	for _, want := range []string{
 		"10.0.0.0/16      hub",
-		"10.10.0.0/16     dev",
+		"10.10.0.0/19     dev   (10.10.32.0/19 kept for a 2nd region)",
 		"10.50.0.0/16     prod  (pinned, 10.51.0.0/16 kept for a 2nd region)",
 		"10.128.0.0/9     not used: GCP default VPCs",
-		"free             121 of 256 /16 blocks, first 10.1.0.0/16",
+		"free             123 of 256 /16 blocks, first 10.1.0.0/16",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
@@ -211,10 +211,10 @@ func TestAddressPlan(t *testing.T) {
 	}
 
 	w.Other = "10.5" // half-typed: the plan keeps showing instead of blanking
-	if got := ansiSeq.ReplaceAllString(w.addressPlan(), ""); !strings.Contains(got, "10.10.0.0/16     dev") {
+	if got := ansiSeq.ReplaceAllString(w.addressPlan(), ""); !strings.Contains(got, "10.10.0.0/19     dev") {
 		t.Errorf("half-typed Other blanked the plan:\n%s", got)
 	}
-	if w.Suggested()["dev"] != "10.10.0.0/16" {
+	if w.Suggested()["dev"] != "10.10.0.0/19" {
 		t.Errorf("half-typed Other blanked the suggestions: %v", w.Suggested())
 	}
 }
@@ -274,7 +274,7 @@ func TestCapacityRowError(t *testing.T) {
 	w := newWizard(flow.Providers[0])
 	// It must fit the row like a normal result, so the table doesn't break.
 	ok := ansiSeq.ReplaceAllString(w.capacityRow("prod", "100"), "")
-	if row := ansiSeq.ReplaceAllString(w.capacityRow("prod", "99999"), ""); lipgloss.Width(row) > lipgloss.Width(ok) || !strings.Contains(row, "too many") {
+	if row := ansiSeq.ReplaceAllString(w.capacityRow("prod", "999999"), ""); lipgloss.Width(row) > lipgloss.Width(ok) || !strings.Contains(row, "too many") {
 		t.Errorf("row = %q", row)
 	}
 }

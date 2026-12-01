@@ -40,7 +40,7 @@ type State struct {
 	Spot   []string           // env names
 	HTTPS  []string           // env names
 	Pods   map[string]*string // peak pods per env name; pointers so fields can bind to them
-	Blocks map[string]*string // per env name, a pinned /16 or empty for the suggestion
+	Blocks map[string]*string // per env name, a pinned block or empty for the suggestion
 	Avoid  []string           // ticked CIDRs from AvoidRanges
 	Other  string             // more ranges to keep clear, comma-separated
 }
@@ -174,7 +174,7 @@ func (s *State) CheckBlocks() error {
 	if err != nil {
 		return err
 	}
-	_, err = plan.Assign(a.Envs, a.Reserved)
+	_, err = s.Prov.Blocks(a)
 	return err
 }
 
@@ -268,7 +268,7 @@ func (s *State) layout() (plan.Answers, []netip.Prefix, error) {
 	if err != nil {
 		return a, nil, err
 	}
-	blocks, err := plan.Assign(a.Envs, a.Reserved)
+	blocks, err := s.Prov.Blocks(a)
 	return a, blocks, err
 }
 

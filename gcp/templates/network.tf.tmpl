@@ -1,4 +1,5 @@
 {{define "locals"}}locals {
+  # Offsets are relative to env_cidr, of any size; the comments show a /16.
   cidr = {
     nodes      = cidrsubnet(var.env_cidr, 6, 0) # x.x.0.0/22
     services   = cidrsubnet(var.env_cidr, 4, 2) # x.x.32.0/20

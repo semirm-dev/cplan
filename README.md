@@ -21,13 +21,13 @@ make dev                   # web with live reload on http://localhost:8090 (air 
 - **Shared VPC:** one host project, `<prefix>-net`, owns every env's network and the env projects attach to it. Needs a GCP organization. Off by default.
 - **HA per env:** regional cluster across 3 zones, plus a regional Cloud SQL instance or 3 CloudNativePG/MOCO instances, one per zone.
 - **Typical pod size, machine family and peak pods per env.** These decide node count and machine type, and the form shows the result as you type.
-- **Ranges not to use:** common clashes (GCP auto-mode, kubeadm/k3s defaults) plus your own on-prem/VPN ranges. There's a live preview of which `/16` each env gets.
+- **Ranges not to use:** common clashes (GCP auto-mode, kubeadm/k3s defaults) plus your own on-prem/VPN ranges. There's a live preview of which block each env gets.
 
 Every answer is checked as you type, and each question says why you'd want it and what we'd pick. Ctrl+C quits without writing anything.
 
 ## Address plan
 
-Each env gets a `/16` from `10.0.0.0/8`: `10.10`, `10.20`, `10.30`, and so on. The `/16` right after each one stays free for a second region, and `10.0.0.0/16` is kept for a hub or VPN. Nothing overlaps, so you can peer or VPN everything later without renumbering.
+Each env gets a block from `10.0.0.0/8` at `10.10`, `10.20`, `10.30`, and so on, sized from its peak load: `/19` for a small dev env, bigger as it needs (up to `/12`). You can type your own instead. The same-size block right after each one stays free for a second region, and `10.0.0.0/16` is kept for a hub or VPN. Nothing overlaps, so you can peer or VPN everything later without renumbering.
 
 ## Output (GCP)
 

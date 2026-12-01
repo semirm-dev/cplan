@@ -2,6 +2,7 @@ package flow
 
 import (
 	"fmt"
+	"net/netip"
 
 	"cplan/gcp"
 	"cplan/plan"
@@ -43,6 +44,7 @@ type Provider struct {
 	Families      []Option            // node machine families, the first is the default
 	Avoid         []Range             // provider-specific ranges worth keeping clear
 	SizeNodes     func(peakPods int, size plan.PodSize, ha bool, family string) (plan.NodePool, error)
+	Blocks        func(plan.Answers) ([]netip.Prefix, error) // each env's block, pinned or suggested
 	Build         func(plan.Answers) (Result, error)
 }
 
@@ -84,9 +86,12 @@ func gcpProvider() Provider {
 		CheckRegion:   gcp.CheckRegion,
 		RegionInfo:    gcp.RegionInfo,
 		ManagedDB:     "Cloud SQL",
-		SplitHelp: "Inside each /16 (65,536 IPs): pods /17 (32,768 IPs, up to 16,384 pods: GKE reserves 2 IPs per pod " +
-			"so a new pod never gets an IP that was just freed), nodes /22 (1,024), Services /20 (4,096), " +
-			"proxy-only /23 (512), private services /20 (4,096), ~23,000 left free.",
+		SplitHelp: fmt.Sprintf("The suggestion is the smallest block, /%d up to /%d, whose pod range holds %d times "+
+			"the nodes the env needs at peak, so it can grow. Every block is cut up the same way: pods get half (a /25 "+
+			"per node: GKE reserves 2 IPs per pod so a new pod never gets an IP that was just freed), nodes 1/64, "+
+			"Services 1/16, proxy-only 1/128, private services 1/16, about a third left free. In a /16: pods /17 "+
+			"(256 nodes), nodes /22, Services /20 (4,096), proxy-only /23, private services /20. Each step smaller halves them all.",
+			gcp.SmallestBlock, gcp.LargestBlock, gcp.Headroom),
 		SizingHelp: fmt.Sprintf("From that, cplan picks the smallest machine in your family that fits peak on %d nodes or fewer "+
 			"with 25%% spare, and the node range the autoscaler moves between. HA nodes come in threes, one per zone.", plan.MaxPoolNodes),
 		Families: []Option{
@@ -99,6 +104,7 @@ func gcpProvider() Provider {
 			{gcp.AutoModeRange.String(), "GCP default VPCs", true},
 		},
 		SizeNodes: gcp.SizeNodes,
+		Blocks:    gcp.Blocks,
 		Build: func(a plan.Answers) (Result, error) {
 			p, err := gcp.New(a)
 			if err != nil {
@@ -111,7 +117,7 @@ func gcpProvider() Provider {
 			}
 
 			headers, rows := p.Table()
-			return Result{Files: files, Headers: headers, Rows: rows, Note: fmt.Sprintf("state in gs://%s · per cluster at most %d nodes, %d pods per node", p.StateBucket, gcp.MaxNodes, gcp.MaxPodsPerNode)}, nil
+			return Result{Files: files, Headers: headers, Rows: rows, Note: fmt.Sprintf("state in gs://%s · at most %d pods per node", p.StateBucket, gcp.MaxPodsPerNode)}, nil
 		},
 	}
 }

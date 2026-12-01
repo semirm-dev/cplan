@@ -17,10 +17,16 @@ import (
 const (
 	DefaultRegion = "europe-west1"
 
-	// MaxPodsPerNode matches default_max_pods_per_node in the module: a /25 per node,
-	// so the /17 pod range holds MaxNodes nodes.
+	// MaxPodsPerNode matches default_max_pods_per_node in the module: a /25 per node.
 	MaxPodsPerNode = 64
-	MaxNodes       = 256
+
+	// Env blocks go from /12 to /19. Below /19 the proxy-only subnet (1/128 of the
+	// block) would be smaller than GCP's /26 minimum.
+	LargestBlock  = 12
+	SmallestBlock = 19
+
+	// Headroom is how many times the peak node count a suggested block's pod range holds.
+	Headroom = 8
 )
 
 var (
@@ -245,7 +251,7 @@ func New(a plan.Answers) (Plan, error) {
 		return Plan{}, fmt.Errorf("region %q: %w", a.Region, err)
 	}
 
-	blocks, err := plan.Assign(a.Envs, a.Reserved)
+	blocks, err := Blocks(a)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -318,7 +324,37 @@ func SizeNodes(peakPods int, size plan.PodSize, ha bool, family string) (plan.No
 		m.CPU, m.Mem = Allocatable(float64(cpu), float64(4*cpu))
 		machines = append(machines, m)
 	}
-	return plan.SizeNodes(peakPods, size, ha, machines, MaxPodsPerNode, MaxNodes)
+	return plan.SizeNodes(peakPods, size, ha, machines, MaxPodsPerNode, MaxNodes(LargestBlock))
+}
+
+// MaxNodes is how many nodes an env block of that size holds: its pod range is half
+// the block, a /25 per node. 256 for a /16, 32 for a /19.
+func MaxNodes(block int) int { return 1 << (24 - block) }
+
+// Blocks gives each env its pinned block, or the smallest one whose pod range holds
+// Headroom times the nodes it needs at peak.
+func Blocks(a plan.Answers) ([]netip.Prefix, error) {
+	envs := slices.Clone(a.Envs)
+	for i, e := range envs {
+		nodes := 1 // the pods answer shows its own error
+		if pool, err := SizeNodes(e.PeakPods, a.PodSize, e.HA, a.Machines); err == nil {
+			nodes = pool.Max
+		}
+		if b := e.Block; b.IsValid() {
+			if b.Bits() < LargestBlock || b.Bits() > SmallestBlock {
+				return nil, fmt.Errorf("%s: block %s must be a /%d to /%d", e.Name, b, LargestBlock, SmallestBlock)
+			}
+			if nodes > MaxNodes(b.Bits()) {
+				return nil, fmt.Errorf("%s: block %s holds %d nodes, %s needs up to %d", e.Name, b, MaxNodes(b.Bits()), e.Name, nodes)
+			}
+			continue
+		}
+		envs[i].Bits = SmallestBlock
+		for envs[i].Bits > LargestBlock && MaxNodes(envs[i].Bits) < Headroom*nodes {
+			envs[i].Bits--
+		}
+	}
+	return plan.Assign(envs, a.Reserved)
 }
 
 // Allocatable is the vCPU and GiB app pods can request on a GKE Standard node: capacity

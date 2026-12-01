@@ -53,11 +53,11 @@ module, Cluster.dev). No order.
 - **Answer file.** Write the answers to `cplan.yaml` next to `STEPS.md`, and let cplan read it
   back (prefilled TUI or web page, or no questions at all) to add an env like `staging` later. Today it only
   writes into an empty folder. Allocation is already deterministic and each env can pin its
-  `/16`, so existing envs keep their ranges.
+  block, so existing envs keep their ranges.
 - **Official GKE module.** Generate code that uses `terraform-google-modules/kubernetes-engine`
   instead of our own `gke-network`, so Google keeps the GKE details up to date.
 - **Autopilot.** Asked as a choice. It skips node sizing entirely.
-- **Multi-region.** The `/16` after each env is already kept free for a second region.
+- **Multi-region.** The same-size block after each env is already kept free for a second region.
 - **Memorystore** (Redis), next to the database choice.
 - **Cloud Armor rules** on the public entrypoint (rate limiting, basic WAF).
 

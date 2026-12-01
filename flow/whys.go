@@ -66,7 +66,7 @@ func (s *State) Whys() map[string]Why {
 		"other": {"Other ranges", "Ranges already in use anywhere your clusters might connect to: on-prem, " +
 			"other clouds, VPNs, partners. Your network team knows. Comma-separated, empty if none. They're left unused " +
 			"like the ticked ones."},
-		"blocks": {"Block", "Empty takes the suggestion, which moves as you exclude ranges or pin other blocks. Type a /16 " +
-			"from 10.0.0.0/8 to pin it, e.g. one your network team assigned.\n\n" + s.Prov.SplitHelp},
+		"blocks": {"Block", "Empty takes the suggestion, which moves as you change pods, machines or HA, exclude ranges or pin other " +
+			"blocks. Type a CIDR from 10.0.0.0/8 to pin it, e.g. one your network team assigned.\n\n" + s.Prov.SplitHelp},
 	}
 }

@@ -4,6 +4,8 @@
 package plan
 
 import (
+	"cmp"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
@@ -48,7 +50,7 @@ func (s PodSize) requests() (cpu, memGi float64) {
 const MaxPoolNodes = 6
 
 var (
-	ErrNoSpace = errors.New("no free /16 left in 10.0.0.0/8")
+	ErrNoSpace = errors.New("no free block left in 10.0.0.0/8")
 
 	// Hub is never handed to an env: keep it for shared services and VPN transit.
 	Hub = netip.MustParsePrefix("10.0.0.0/16")
@@ -78,7 +80,8 @@ type EnvAnswer struct {
 	PeakPods int          // app pods at peak, all replicas, HPA max included
 	Spot     bool         // app nodes on Spot VMs: much cheaper, can be reclaimed any time
 	HTTPS    bool         // public HTTPS entrypoint: static IP, managed cert, Gateway
-	Block    netip.Prefix // a /16 the user pinned; zero means use the next free one
+	Block    netip.Prefix // a block the user pinned; zero means use the next free one
+	Bits     int          // size of the suggested block when Block is zero, e.g. 18 for a /18; zero means /16
 }
 
 // Validate checks everything except the region, which only the provider knows.
@@ -167,22 +170,24 @@ func CheckEnvs(names []string) error {
 	return nil
 }
 
-// Allocate hands out 10.10/16, 10.20/16, 10.30/16, ... Each candidate is checked
-// as a /15 so the /16 right after it stays free for that env's second region.
-func Allocate(n int, reserved []netip.Prefix) ([]netip.Prefix, error) {
+// Allocate gives each size a block at the first free 10.10, 10.20, 10.30, ... It's
+// checked together with the same-size block right after it, kept free for that env's
+// second region, so a start that can't hold that pair aligned is skipped.
+func Allocate(sizes []int, reserved []netip.Prefix) ([]netip.Prefix, error) {
 	taken := append([]netip.Prefix{Hub}, reserved...)
 
 	var blocks []netip.Prefix
-	for octet := 10; octet < 256 && len(blocks) < n; octet += 10 {
-		addr := netip.AddrFrom4([4]byte{10, byte(octet), 0, 0})
-		pair := netip.PrefixFrom(addr, 15)
-		if !slices.ContainsFunc(taken, pair.Overlaps) {
-			blocks = append(blocks, netip.PrefixFrom(addr, 16))
+	for i, bits := range sizes {
+		for octet := 10; octet < 256 && len(blocks) == i; octet += 10 {
+			pair := netip.PrefixFrom(netip.AddrFrom4([4]byte{10, byte(octet), 0, 0}), bits-1)
+			if pair.Masked() == pair && !slices.ContainsFunc(taken, pair.Overlaps) {
+				blocks = append(blocks, netip.PrefixFrom(pair.Addr(), bits))
+				taken = append(taken, pair)
+			}
 		}
-	}
-
-	if len(blocks) < n {
-		return nil, ErrNoSpace
+		if len(blocks) == i {
+			return nil, ErrNoSpace
+		}
 	}
 
 	return blocks, nil
@@ -190,37 +195,36 @@ func Allocate(n int, reserved []netip.Prefix) ([]netip.Prefix, error) {
 
 var private10 = netip.MustParsePrefix("10.0.0.0/8")
 
-// Assign gives each env its pinned Block, or the next free /16 from Allocate. A pinned
-// block and the /16 after it (kept for a 2nd region) must not overlap the hub, a
-// reserved range or another env's pair.
+// Assign gives each env its pinned Block, or the next free block of its Bits from
+// Allocate. A pinned block and the one after it (kept for a 2nd region) must not
+// overlap the hub, a reserved range or another env's pair.
 func Assign(envs []EnvAnswer, reserved []netip.Prefix) ([]netip.Prefix, error) {
 	taken := append([]netip.Prefix{Hub}, reserved...)
-	auto := 0
+	var sizes []int
 	for _, e := range envs {
 		b := e.Block
 		if !b.IsValid() {
-			auto++
+			sizes = append(sizes, cmp.Or(e.Bits, 16))
 			continue
 		}
+		next := NextRegion(b)
 		switch {
-		case b.Bits() != 16:
-			return nil, fmt.Errorf("%s: block %s must be a /16", e.Name, b)
 		case !private10.Contains(b.Addr()):
 			return nil, fmt.Errorf("%s: block %s must be inside %s", e.Name, b, private10)
-		case b.Addr().As4()[1] == 255:
-			return nil, fmt.Errorf("%s: block %s leaves no /16 for a 2nd region", e.Name, b)
+		case !private10.Contains(next.Addr()):
+			return nil, fmt.Errorf("%s: block %s leaves no room for a 2nd region", e.Name, b)
 		}
-		for _, r := range []netip.Prefix{b, NextRegion(b)} {
+		for _, r := range []netip.Prefix{b, next} {
 			for _, t := range taken {
 				if r.Overlaps(t) {
 					return nil, fmt.Errorf("%s: block %s overlaps %s", e.Name, b, t)
 				}
 			}
 		}
-		taken = append(taken, b, NextRegion(b))
+		taken = append(taken, b, next)
 	}
 
-	free, err := Allocate(auto, taken)
+	free, err := Allocate(sizes, taken)
 	if err != nil {
 		return nil, err
 	}
@@ -235,11 +239,12 @@ func Assign(envs []EnvAnswer, reserved []netip.Prefix) ([]netip.Prefix, error) {
 	return out, nil
 }
 
-// NextRegion is the /16 kept free after an env block for that env's second region.
+// NextRegion is the same-size block right after an env block, kept free for that env's
+// second region.
 func NextRegion(block netip.Prefix) netip.Prefix {
 	a := block.Addr().As4()
-	a[1]++
-	return netip.PrefixFrom(netip.AddrFrom4(a), 16)
+	binary.BigEndian.PutUint32(a[:], binary.BigEndian.Uint32(a[:])+1<<(32-block.Bits()))
+	return netip.PrefixFrom(netip.AddrFrom4(a), block.Bits())
 }
 
 // SizeNodes picks the smallest machine (machines sorted small to large) that runs
@@ -276,7 +281,7 @@ func SizeNodes(peakPods int, size PodSize, ha bool, machines []Machine, maxPodsP
 	}
 
 	if pool.Max > maxNodes {
-		return NodePool{}, fmt.Errorf("%d pods needs %d nodes, more than the pod range holds (%d): split the workload over more clusters", peakPods, pool.Max, maxNodes)
+		return NodePool{}, fmt.Errorf("%d pods needs %d nodes, more than one cluster holds (%d): split the workload over more clusters", peakPods, pool.Max, maxNodes)
 	}
 
 	pool.Min = roundUp(max(step, (pool.Max+2)/3), step)
