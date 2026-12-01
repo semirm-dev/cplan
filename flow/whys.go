@@ -19,8 +19,7 @@ func (s *State) Whys() map[string]Why {
 			"so a change reaches dev before prod. Each env gets its own project, network and cluster.\n\n" +
 			"Most teams run dev,stg,prod and keep stg shaped like prod, so upgrades get tested there first."},
 		"region": {"Region", "Every environment uses the same region, so stg behaves like prod. Pick the one " +
-			"closest to your users that has the services you need.\n\nHA environments spread over the " +
-			"region's 3 zones; the others run in its first zone."},
+			"closest to your users that has the services you need."},
 		"database": {"Database", s.Prov.ManagedDB + " (Postgres or MySQL): the cloud runs failover, patching, backups " +
 			"and point-in-time recovery. Private IP only. Costs more and gives less control (extensions, superuser). " +
 			"The safe default.\n\n" +
@@ -42,7 +41,7 @@ func (s *State) Whys() map[string]Why {
 		"ha": {"HA", "A regional cluster: control plane and nodes spread over 3 zones. It survives " +
 			"a zone outage and the Kubernetes API stays up during upgrades. A managed database gets a standby " +
 			"in another zone; CloudNativePG or MOCO run 3 instances, one per zone.\n\nCosts roughly 2-3x the nodes " +
-			"and database.\n\nMost teams: on for prod and stg (so stg tests what prod runs), off for dev."},
+			"and database. Off: the env runs in the region's first zone.\n\nMost teams: on for prod and stg (so stg tests what prod runs), off for dev."},
 		"spot": {"Spot", "Spare cloud capacity at 60-91% off. The cloud can take a node back at any " +
 			"time with 30 seconds' warning; its pods restart on another node, so the app blips briefly. Same " +
 			"machines, one setting on the node pool.\n\nMost teams: on for dev, off for prod. Run at least 2 " +

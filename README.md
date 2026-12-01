@@ -6,10 +6,8 @@ Right now it does Google Cloud (GKE). AWS and Azure show up in the picker as "co
 
 ```bash
 make                       # list targets
-make run                   # writes to ./infra
-make run OUT=../my-infra   # or anywhere else (must be empty or missing)
-make run web               # same questions in the browser (http://localhost:8080), plan downloads as a zip
-make dev                   # web with live reload on http://localhost:8090 (air rebuilds on .go/.html changes)
+make run                   # questions in the browser on http://localhost:8080, plan downloads as a zip
+make dev                   # same with live reload on http://localhost:8090 (air rebuilds on .go/.html changes)
 ```
 
 ## What it asks
@@ -23,7 +21,7 @@ make dev                   # web with live reload on http://localhost:8090 (air 
 - **Typical pod size, machine family and peak pods per env.** These decide node count and machine type, and the form shows the result as you type.
 - **Ranges not to use:** common clashes (GCP auto-mode, kubeadm/k3s defaults) plus your own on-prem/VPN ranges. There's a live preview of which block each env gets.
 
-Every answer is checked as you type, and each question says why you'd want it and what we'd pick. Ctrl+C quits without writing anything.
+Every answer is checked as you type, and each question says why you'd want it and what we'd pick.
 
 ## Address plan
 
@@ -45,13 +43,12 @@ modules/shared-vpc/      Shared VPC only: one env's network in the host, attache
 ```
 plan/          shared by every cloud: answers, checks, address allocation, pod-based node sizing
 gcp/           GCP: address split, machine types, Terraform/manifest templates, STEPS.md
-flow/          what every frontend drives: answers as typed, checks, address plan, sizing, writing files; providers.go lists the clouds
-tui/           the terminal frontend
-web/           the browser frontend (-web): one embedded page plus a small JSON API
-cmd/cplan/     wiring only: flags, then tui.Run or web.Serve
+flow/          what the web page drives: answers as typed, checks, address plan, sizing; providers.go lists the clouds
+web/           the browser frontend: one embedded page plus a small JSON API
+cmd/cplan/     wiring only: the -addr flag, then web.Serve
 ```
 
-Adding a cloud means writing a package like `gcp/` (a `New(plan.Answers)` and a `Render`) and adding one entry to `flow/providers.go`. Adding a frontend means driving a `flow.State`, the way `tui/` and `web/` do, and one branch in `cmd/cplan/main.go`.
+Adding a cloud means writing a package like `gcp/` (a `New(plan.Answers)` and a `Render`) and adding one entry to `flow/providers.go`.
 
 ## Tests
 

@@ -68,6 +68,12 @@ type Result struct {
 	Headers []string
 	Rows    [][]string
 	Note    string
+	Slices  map[string][]Slice // per env name: how its block is cut up, in address order
+}
+
+// Slice is one part of an env block and what gets an IP from it.
+type Slice struct {
+	Name, CIDR, IPs, For string
 }
 
 // ByKey is the provider with that key, or a zero Provider.
@@ -122,7 +128,34 @@ func gcpProvider() Provider {
 			}
 
 			headers, rows := p.Table()
-			return Result{Files: files, Headers: headers, Rows: rows, Note: fmt.Sprintf("state in gs://%s · at most %d pods per node", p.StateBucket, gcp.MaxPodsPerNode)}, nil
+			res := Result{Files: files, Headers: headers, Rows: rows, Slices: map[string][]Slice{},
+				Note: fmt.Sprintf("state in gs://%s · at most %d pods per node", p.StateBucket, gcp.MaxPodsPerNode)}
+			psa := "Cloud SQL's private IP"
+			if !p.CloudSQL() {
+				psa = "reserved, unused without Cloud SQL"
+			}
+			for _, e := range p.Envs {
+				c := e.CIDR
+				var out []Slice
+				free := 1 << (32 - c.Env.Bits())
+				for _, s := range []struct {
+					name string
+					r    netip.Prefix
+					use  string
+				}{
+					{"nodes", c.Nodes, "one IP per VM"},
+					{"proxy-only", c.ProxyOnly, "regional and internal load balancers"},
+					{"private services", c.PSA, psa},
+					{"Services", c.Services, "one per Kubernetes Service"},
+					{"pods", c.Pods, fmt.Sprintf("128 per node, so %d nodes", gcp.MaxNodes(c.Env.Bits()))},
+				} {
+					out = append(out, Slice{s.name, s.r.String(), plan.IPs(s.r), s.use})
+					free -= 1 << (32 - s.r.Bits())
+				}
+				res.Slices[e.Name] = append(out, Slice{"free", "the rest", plan.Count(free), "a second pod range or new subnets later"},
+					Slice{"2nd region", c.NextRegion.String(), plan.IPs(c.NextRegion), "kept free, outside this block"})
+			}
+			return res, nil
 		},
 	}
 }

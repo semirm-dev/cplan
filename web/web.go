@@ -73,6 +73,7 @@ type view struct {
 	Pools      map[string]plan.NodePool `json:"pools"`
 	Headers    []string                 `json:"headers"`
 	Rows       [][]string               `json:"rows"`
+	Slices     map[string][]flow.Slice  `json:"slices"`
 	Checks     []string                 `json:"checks"`
 	Note       string                   `json:"note"`
 	Steps      string                   `json:"steps"`
@@ -117,7 +118,7 @@ func newView(s *flow.State) view {
 		v.BuildError = err.Error()
 		return v
 	}
-	v.Headers, v.Rows, v.Note = res.Headers, res.Rows, res.Note
+	v.Headers, v.Rows, v.Note, v.Slices = res.Headers, res.Rows, res.Note, res.Slices
 	v.Checks = flow.Checks(res.Rows)
 	v.Steps = string(res.Files["STEPS.md"])
 	for path := range res.Files {

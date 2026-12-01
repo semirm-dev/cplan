@@ -291,8 +291,11 @@ func SizeNodes(peakPods int, size PodSize, ha bool, machines []Machine, maxPodsP
 }
 
 // IPs is how many addresses a range holds, e.g. "1,024" for a /22.
-func IPs(p netip.Prefix) string {
-	s := strconv.Itoa(1 << (32 - p.Bits()))
+func IPs(p netip.Prefix) string { return Count(1 << (32 - p.Bits())) }
+
+// Count writes n with thousands separators, e.g. "2,880".
+func Count(n int) string {
+	s := strconv.Itoa(n)
 	for i := len(s) - 3; i > 0; i -= 3 {
 		s = s[:i] + "," + s[i:]
 	}

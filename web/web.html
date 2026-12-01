@@ -69,6 +69,12 @@ td.nodes { white-space: nowrap; }
 #out.md code { background: var(--paper); padding: 0 3px; }
 #out.md table { width: auto; border: 2px solid var(--ink); }
 #out.md td, #out.md th { white-space: nowrap; }
+.slices { white-space: normal; display: flex; flex-wrap: wrap; gap: 24px 32px; margin-top: 8px; }
+.slices h3 { font-size: 14px; margin: 0 0 4px; }
+.slices p { margin: 0 0 8px; }
+.slices table { width: auto; border: 2px solid var(--ink); }
+.slices td, .slices th { white-space: nowrap; }
+.slices tr.pods td { font-weight: 700; }
 .dim { color: var(--muted); }
 .acc { color: var(--accent); }
 footer { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 6px 24px; background: var(--ink); color: var(--card); font-size: 13px; }
@@ -228,7 +234,7 @@ function update() {
   });
   document.querySelectorAll('[data-block]').forEach(el => el.placeholder = V.suggested[el.dataset.block] || '');
   const reasons = $('#reasons');
-  if (reasons) reasons.textContent = envs().map(n => V.reasons[n]).filter(Boolean).join('\n');
+  if (reasons) reasons.textContent = envs().filter(n => V.reasons[n]).map(n => `${n}: ${V.reasons[n]}`).join('\n');
   const names = $('#names');
   if (names) names.textContent = `→ projects ${envs().map(n => S.prefix + '-' + n).join(' · ')} · state ${S.prefix}-tfstate`;
   const checks = $('#checks');
@@ -242,7 +248,7 @@ function update() {
   }
 
   $('#tabs').innerHTML = TABS.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === tab}">${l}${k === 'files' && V.files ? ` (${V.files.length})` : ''}</button>`).join('');
-  $('#out').innerHTML = { plan: () => [planText(), V.address && `<span class="dim">address plan · 10.0.0.0/8</span>\n` + addressText()].filter(Boolean).join('\n\n'), steps: () => V.steps ? md(V.steps) : `<span class="acc">${esc(V.buildError)}</span>`, files: () => esc((V.files || []).join('\n') || V.buildError) }[tab]();
+  $('#out').innerHTML = { plan: () => [planText(), V.address && `<span class="dim">address plan · 10.0.0.0/8</span>\n` + addressText(), slicesHTML()].filter(Boolean).join('\n\n'), steps: () => V.steps ? md(V.steps) : `<span class="acc">${esc(V.buildError)}</span>`, files: () => esc((V.files || []).join('\n') || V.buildError) }[tab]();
   $('#out').className = tab === 'steps' && V.steps ? 'md' : '';
   $('#status').innerHTML = V.buildError ? `status: <strong class="acc">fix ${bad.size} step${bad.size === 1 ? '' : 's'}</strong>` : 'status: <strong>ok</strong>';
   $('#files').textContent = V.files ? `${V.files.length} files` : '';
@@ -282,6 +288,17 @@ function addressText() {
     r.Kind === 'env' ? row(r.CIDR, `${esc(r.Env.padEnd(6))}${esc(r.Size.padEnd(22))}<span class="dim">(${r.Pinned ? '</span><span class="acc">pinned</span><span class="dim">, ' : ''}${esc(r.Spare)} kept for a 2nd region)</span>`) :
     row(r.CIDR, `<span class="acc">not used:</span> ${esc(r.Why)}`)
   ).concat(row('free', `${a.Free} of 256 /16 blocks, first ${esc(a.FirstFree)}`)).join('\n');
+}
+
+// slicesHTML is how each env's block is cut up: one table per env.
+function slicesHTML() {
+  if (!V.slices) return '';
+  return `<span class="dim">inside each env block</span><div class="slices">` + envs().filter(n => V.slices[n]).map(n => {
+    const s = V.slices[n];
+    return `<section><h3>${esc(n)} · ${esc(V.suggested[n] || '')}</h3><p class="dim">${esc(V.reasons[n] || '')}</p>
+      <table><thead><tr><th scope="col">slice</th><th scope="col">range</th><th scope="col">IPs</th><th scope="col">used for</th></tr></thead>
+      <tbody>${s.map(r => `<tr class="${r.Name === 'pods' ? 'pods' : ''}"><td>${esc(r.Name)}</td><td>${esc(r.CIDR)}</td><td>${esc(r.IPs)}</td><td>${esc(r.For)}</td></tr>`).join('')}</tbody></table></section>`;
+  }).join('') + '</div>';
 }
 
 function planText() {

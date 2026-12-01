@@ -1,16 +1,12 @@
-// Package flow is what every cplan frontend (TUI, web, ...) drives: the answers as
-// typed, their checks, the views derived from them and writing the output. Frontends
-// only bind fields and render.
+// Package flow is what the cplan web page drives: the answers as typed, their checks
+// and the views derived from them. The page only binds fields and renders.
 package flow
 
 import (
 	"cmp"
 	"errors"
 	"fmt"
-	"io/fs"
 	"net/netip"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -169,7 +165,7 @@ func (s *State) Suggested() map[string]string {
 }
 
 // BlockReason says why env name gets its block, as the answers stand, e.g.
-// "dev: up to 4 nodes at peak + 1 database, ×8 room = 40 → /18 (fits 64)". Empty while
+// "up to 4 nodes at peak + 1 database, ×8 room = 40 → /18 (fits 64)". Empty while
 // an answer is invalid.
 func (s *State) BlockReason(name string) string {
 	a, err := s.Answers()
@@ -183,7 +179,7 @@ func (s *State) BlockReason(name string) string {
 		return ""
 	}
 
-	nodes := fmt.Sprintf("%s: up to %d nodes at peak", name, app)
+	nodes := fmt.Sprintf("up to %d nodes at peak", app)
 	if db > 0 {
 		nodes += fmt.Sprintf(" + %d database", db)
 	}
@@ -347,60 +343,6 @@ func SplitList(s string) []string {
 		}
 	}
 	return out
-}
-
-func CheckEmpty(dir string) error {
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("check output dir: %w", err)
-	}
-	if len(entries) > 0 {
-		return fmt.Errorf("%s is not empty, pass a new -out directory", dir)
-	}
-	return nil
-}
-
-// Write writes into a temp dir next to dir and renames it into place, so a failure
-// leaves nothing behind. dir must be missing or empty (see CheckEmpty).
-func Write(dir string, files map[string][]byte) (err error) {
-	parent := filepath.Dir(filepath.Clean(dir))
-	if err := os.MkdirAll(parent, 0o755); err != nil {
-		return fmt.Errorf("create %s: %w", parent, err)
-	}
-	tmp, err := os.MkdirTemp(parent, ".cplan-")
-	if err != nil {
-		return fmt.Errorf("create temp dir: %w", err)
-	}
-	defer func() {
-		if err != nil {
-			os.RemoveAll(tmp)
-		}
-	}()
-
-	for path, b := range files {
-		full := filepath.Join(tmp, path)
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			return fmt.Errorf("write %s: %w", path, err)
-		}
-		if err := os.WriteFile(full, b, 0o644); err != nil {
-			return fmt.Errorf("write %s: %w", path, err)
-		}
-	}
-
-	if err := os.Chmod(tmp, 0o755); err != nil { // MkdirTemp makes it 0700
-		return fmt.Errorf("chmod %s: %w", tmp, err)
-	}
-	// macOS won't rename onto an existing dir; Remove only deletes it if empty.
-	if err := os.Remove(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("replace %s: %w", dir, err)
-	}
-	if err := os.Rename(tmp, dir); err != nil {
-		return fmt.Errorf("move output into %s: %w", dir, err)
-	}
-	return nil
 }
 
 func parseRanges(s string) ([]netip.Prefix, error) {

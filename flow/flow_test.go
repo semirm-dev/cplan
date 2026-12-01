@@ -3,8 +3,6 @@ package flow_test
 import (
 	"fmt"
 	"net/netip"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -71,17 +69,17 @@ func TestStateBlocks(t *testing.T) {
 	}
 
 	*s.Pods["dev"] = "100"
-	if got := s.BlockReason("dev"); got != "dev: up to 5 nodes at peak, ×8 room = 40 → /18 (fits 64)" {
+	if got := s.BlockReason("dev"); got != "up to 5 nodes at peak, ×8 room = 40 → /18 (fits 64)" {
 		t.Errorf("reason = %q", got)
 	}
 	*s.Blocks["dev"] = "10.60.0.0/16"
-	if got := s.BlockReason("dev"); got != "dev: up to 5 nodes at peak, pinned /16 (fits 256)" {
+	if got := s.BlockReason("dev"); got != "up to 5 nodes at peak, pinned /16 (fits 256)" {
 		t.Errorf("pinned reason = %q", got)
 	}
 	*s.Pods["dev"], *s.Blocks["dev"] = "20", ""
 
 	s.Base.Database = plan.DatabaseCNPG // database nodes take pod IPs too
-	if got := s.BlockReason("dev"); got != "dev: up to 4 nodes at peak + 1 database, ×8 room = 40 → /18 (fits 64)" {
+	if got := s.BlockReason("dev"); got != "up to 4 nodes at peak + 1 database, ×8 room = 40 → /18 (fits 64)" {
 		t.Errorf("reason with CNPG = %q", got)
 	}
 	s.Base.Database = plan.DatabaseNone
@@ -170,23 +168,6 @@ func TestErrors(t *testing.T) {
 	}
 }
 
-func TestCheckEmpty(t *testing.T) {
-	dir := t.TempDir()
-	if err := flow.CheckEmpty(filepath.Join(dir, "missing")); err != nil {
-		t.Errorf("missing dir: %v", err)
-	}
-	if err := flow.CheckEmpty(dir); err != nil {
-		t.Errorf("empty dir: %v", err)
-	}
-
-	if err := os.WriteFile(filepath.Join(dir, "x"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := flow.CheckEmpty(dir); err == nil {
-		t.Error("non-empty dir should be rejected")
-	}
-}
-
 func TestProvidersComplete(t *testing.T) {
 	for _, p := range flow.Providers {
 		if p.Build == nil {
@@ -206,43 +187,6 @@ func TestProvidersComplete(t *testing.T) {
 	}
 }
 
-func TestWriteFiles(t *testing.T) {
-	files := map[string][]byte{"STEPS.md": []byte("x"), "envs/dev/main.tf": []byte("y")}
-
-	for name, dir := range map[string]string{
-		"missing nested dir": filepath.Join(t.TempDir(), "a", "infra"),
-		"existing empty dir": t.TempDir(),
-	} {
-		t.Run(name, func(t *testing.T) {
-			if err := flow.Write(dir, files); err != nil {
-				t.Fatal(err)
-			}
-			for path, want := range files {
-				got, err := os.ReadFile(filepath.Join(dir, path))
-				if err != nil || string(got) != string(want) {
-					t.Errorf("%s = %q, %v", path, got, err)
-				}
-			}
-			if fi, _ := os.Stat(dir); fi.Mode().Perm() != 0o755 {
-				t.Errorf("dir mode = %v", fi.Mode().Perm())
-			}
-		})
-	}
-}
-
-func TestWriteFilesLeavesNothingOnFailure(t *testing.T) {
-	parent := t.TempDir()
-	dir := filepath.Join(parent, "infra")
-
-	// "a" can't be both a file and a directory, so one of the writes fails.
-	if err := flow.Write(dir, map[string][]byte{"a": nil, "a/b": nil}); err == nil {
-		t.Fatal("expected an error")
-	}
-	if entries, _ := os.ReadDir(parent); len(entries) != 0 {
-		t.Errorf("left behind: %v", entries)
-	}
-}
-
 func TestWhys(t *testing.T) {
 	whys := flow.New(flow.Providers[0]).Whys()
 	for _, k := range []string{"prefix", "envs", "region", "database", "https", "domain", "sharedVpc", "ha", "spot", "podSize", "machines", "pods", "avoid", "other", "blocks"} {
@@ -252,5 +196,21 @@ func TestWhys(t *testing.T) {
 	}
 	if !strings.Contains(whys["database"].Text, "Cloud SQL") {
 		t.Errorf("database why should name the provider's managed DB: %q", whys["database"].Text)
+	}
+}
+
+func TestSlices(t *testing.T) {
+	res, err := flow.New(flow.Providers[0]).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, s := range res.Slices["dev"] {
+		got = append(got, s.Name+" "+s.CIDR+" "+s.IPs)
+	}
+	want := "nodes 10.10.0.0/25 128|proxy-only 10.10.1.0/26 64|private services 10.10.2.0/23 512|Services 10.10.4.0/23 512|" +
+		"pods 10.10.16.0/20 4,096|free the rest 2,880|2nd region 10.10.32.0/19 8,192"
+	if strings.Join(got, "|") != want {
+		t.Errorf("dev slices =\n%s\nwant\n%s", strings.Join(got, "|"), want)
 	}
 }
