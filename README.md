@@ -56,8 +56,8 @@ Adding a cloud means writing a package like `gcp/` (a `New(plan.Answers)` and a 
 ## Tests
 
 ```bash
-make test         # includes terraform fmt + validate on generated output (3 variants)
+make test         # includes terraform fmt + validate on generated output (6 variants)
 make test-short   # skip the terraform part (it downloads the google provider)
 ```
 
-Not covered yet: Shared VPC, Autopilot, multi-region, Memorystore, Cloud Armor rules.
+Not covered yet: Autopilot, multi-region, Memorystore, Cloud Armor rules.

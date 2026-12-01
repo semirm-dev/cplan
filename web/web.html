@@ -22,8 +22,8 @@ main { flex: 1; min-height: 0; display: flex; }
 #step > * { flex-shrink: 0; } /* scroll the column instead of squashing boxes */
 h1 { margin: 0; font-size: 20px; }
 .lead { margin: 0; color: var(--muted); }
-label.f { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
-input[type=text], select { font-size: 14px; color: var(--ink); background: var(--card); border: 2px solid var(--ink); border-radius: 0; padding: 5px 8px; min-height: 34px; width: 100%; }
+label.f { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 700; color: var(--ink); }
+input[type=text], select { font-size: 14px; font-weight: 400; color: var(--ink); background: var(--card); border: 2px solid var(--ink); border-radius: 0; padding: 5px 8px; min-height: 34px; width: 100%; }
 select { appearance: none; -webkit-appearance: none; padding-right: 34px; cursor: pointer; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' viewBox='0 0 14 9'%3E%3Cpath d='M1 1.5l6 6 6-6' fill='none' stroke='%232b2418' stroke-width='2'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; }
 input[type=text]:focus, select:focus, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
 input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--ink); }

@@ -90,3 +90,8 @@ module, Cluster.dev). No order.
 - **v0.9.0: Services range is a `/20`.** 4,096 Services per cluster instead of 1,024, at
   `x.x.32.0/20`. It can't be resized after the cluster exists, so it starts at GKE's default
   size. Changes the generated network, so existing clusters would be replaced.
+- **v0.9.1: `make dev`.** The web page with live reload (air) on `:8090`.
+- **v0.9.3: fewer steps and tabs.** Peak pods moved into the Environments step, next to the
+  pod size and machines that decide the nodes, in the web page and the TUI. The web Overview
+  shows the address plan inside the plan tab.
+- **v0.9.4: tidier env table.** Even columns, short headers and a CSS bar for the nodes.
