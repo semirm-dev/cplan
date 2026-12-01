@@ -229,7 +229,7 @@ function update() {
     checks.innerHTML = V.buildError
       ? `<li class="acc">✗ ${esc(V.buildError)}</li>`
       : (V.checks || []).map(c => `<li><span class="acc">!</span> ${esc(c)}</li>`).join('') +
-        `<li>✓ every env fits its peak with 25% spare · no block overlaps a kept-clear range</li>`;
+        `<li>✓ every env fits its peak with 25% spare · no block overlaps a "don't use" range</li>`;
     $('#note').textContent = V.note;
     $('#download').disabled = !!V.buildError;
   }

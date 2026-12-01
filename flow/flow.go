@@ -304,7 +304,7 @@ func Checks(rows [][]string) []string {
 	}
 	for _, r := range rows[:len(rows)-1] {
 		if m, _ := strings.CutSuffix(r[ColMachine], " (spot)"); r[ColHA] == "yes" && m != lastMachine {
-			out = append(out, fmt.Sprintf("%s runs %s, %s %s: it doesn't mirror %s's nodes",
+			out = append(out, fmt.Sprintf("%s has HA but runs %s while %s runs %s: it won't catch problems specific to %s's machines",
 				r[ColEnv], m, last[ColEnv], lastMachine, last[ColEnv]))
 		}
 	}

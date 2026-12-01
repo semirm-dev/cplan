@@ -153,5 +153,5 @@ func checks(rows [][]string) []string {
 	if len(out) == 0 {
 		out = append(out, okSty.Render("✓")+" nothing to flag")
 	}
-	return append(out, okSty.Render("✓")+" every env fits its peak with 25% spare · no block overlaps a kept-clear range")
+	return append(out, okSty.Render("✓")+" every env fits its peak with 25% spare · no block overlaps a \"don't use\" range")
 }

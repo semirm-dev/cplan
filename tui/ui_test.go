@@ -223,7 +223,7 @@ func TestChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := ansiSeq.ReplaceAllString(strings.Join(checks(res.Rows), "\n"), "")
-	if !strings.Contains(got, "stg runs e2-standard-8, prod e2-standard-16") || strings.Contains(got, "isn't HA") {
+	if !strings.Contains(got, "stg has HA but runs e2-standard-8 while prod runs e2-standard-16: it won't catch problems specific to prod's machines") || strings.Contains(got, "isn't HA") {
 		t.Errorf("default plan checks:\n%s", got)
 	}
 
@@ -250,7 +250,7 @@ func TestSmallTerminalKeepsWhyAndChecks(t *testing.T) {
 		}
 	}
 	x := actionWrite
-	if view := renderAt(reviewForm(w, "infra", a, res, nil, &x), 80); line(view, "stg runs e2-standard-8") < 0 {
+	if view := renderAt(reviewForm(w, "infra", a, res, nil, &x), 80); line(view, "stg has HA but runs e2-standard-8") < 0 {
 		t.Errorf("review at 80x24 hides the checks:\n%s", ansiSeq.ReplaceAllString(view, ""))
 	}
 }
