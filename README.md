@@ -19,8 +19,8 @@ make dev                   # web with live reload on http://localhost:8090 (air 
 - **Database:** Postgres or MySQL, managed (Cloud SQL) or in the cluster (CloudNativePG for Postgres, MOCO for MySQL), or none.
 - **Public HTTPS entrypoint, per env:** static IP, managed cert, Gateway. If any env has it, it also asks for a base domain.
 - **Shared VPC:** one host project, `<prefix>-net`, owns every env's network and the env projects attach to it. Needs a GCP organization. Off by default.
-- **HA per env:** regional cluster across 3 zones, plus regional DB or 3 CNPG instances.
-- **Typical pod size and peak pods per env.** These decide node count and machine type, and the form shows the result as you type.
+- **HA per env:** regional cluster across 3 zones, plus a regional Cloud SQL instance or 3 CloudNativePG/MOCO instances, one per zone.
+- **Typical pod size, machine family and peak pods per env.** These decide node count and machine type, and the form shows the result as you type.
 - **Ranges not to use:** common clashes (GCP auto-mode, kubeadm/k3s defaults) plus your own on-prem/VPN ranges. There's a live preview of which `/16` each env gets.
 
 Every answer is checked as you type, and each question says why you'd want it and what we'd pick. Ctrl+C quits without writing anything.
@@ -32,7 +32,7 @@ Each env gets a `/16` from `10.0.0.0/8`: `10.10`, `10.20`, `10.30`, and so on. T
 ## Output (GCP)
 
 ```
-STEPS.md                 address plan, sizing, then bootstrap → apply → DNS → cluster → Postgres → verify
+STEPS.md                 address plan, sizing, then bootstrap → apply → DNS → cluster → database → verify
 modules/gke-network/     one module shared by all envs
 envs/<env>/main.tf       backend, provider, sizes, CIDR for that env
 k8s/<env>/               Gateway + app wiring (HTTPS), postgres.yaml (CloudNativePG) or mysql.yaml (MOCO)

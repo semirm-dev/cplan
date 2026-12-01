@@ -1,7 +1,7 @@
 # Backlog
 
 What a new project usually needs next, beyond what cplan generates today (network, GKE,
-Postgres, HTTPS entrypoint). Most important first.
+Postgres or MySQL, HTTPS entrypoint). Most important first.
 
 ## 1. CI/CD access
 
@@ -58,7 +58,7 @@ module, Cluster.dev). No order.
   instead of our own `gke-network`, so Google keeps the GKE details up to date.
 - **Autopilot.** Asked as a choice. It skips node sizing entirely.
 - **Multi-region.** The `/16` after each env is already kept free for a second region.
-- **Memorystore** (Redis), next to the Postgres choice.
+- **Memorystore** (Redis), next to the database choice.
 - **Cloud Armor rules** on the public entrypoint (rate limiting, basic WAF).
 
 ## Done
