@@ -9,6 +9,7 @@ make                       # list targets
 make run                   # writes to ./infra
 make run OUT=../my-infra   # or anywhere else (must be empty or missing)
 make run web               # same questions in the browser (http://localhost:8080), plan downloads as a zip
+make dev                   # web with live reload on http://localhost:8090 (air rebuilds on .go/.html changes)
 ```
 
 ## What it asks
