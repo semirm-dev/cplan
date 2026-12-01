@@ -1,13 +1,14 @@
 .DEFAULT_GOAL := help
 
 ADDR ?= localhost:8080
+REGION ?= europe-west1
 
-.PHONY: help run dev build test test-short vet fmt clean
+.PHONY: help run dev build test test-short vet fmt clean deploy
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 	@echo
-	@echo "  Variables: ADDR=$(ADDR) (for 'run')"
+	@echo "  Variables: ADDR=$(ADDR) (for 'run'), REGION=$(REGION) (for 'deploy')"
 
 run: ## Ask the questions in the browser on ADDR; the plan downloads as a zip
 	go run ./cmd/cplan -addr $(ADDR)
@@ -37,3 +38,6 @@ fmt: ## Format Go code
 
 clean: ## Remove the built binary
 	rm -f bin/cplan
+
+deploy: ## Build with Cloud Build and deploy to Cloud Run in REGION (uses the active gcloud project)
+	gcloud run deploy cplan --source . --region $(REGION) --allow-unauthenticated --max-instances 1
