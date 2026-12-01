@@ -161,9 +161,7 @@ function renderStep() {
         { Value: 'cnpg', Label: 'CloudNativePG · in-cluster Postgres, cheaper' },
         { Value: 'moco', Label: 'MOCO · in-cluster MySQL, cheaper' },
         { Value: 'none', Label: 'none' }], S.database)}</select></label>
-      ${why('database')}
-      <label class="check"><input type="checkbox" data-k="sharedVpc" ${S.sharedVpc ? 'checked' : ''}> shared VPC (one host project owns every env's network; needs a GCP organization)</label>
-      ${why('sharedVpc')}`,
+      ${why('database')}`,
     environments: () => `
       <label class="f">environments, comma-separated, least important first (applied in this order)<input type="text" data-k="envs" value="${esc(S.envs)}" autocomplete="off">${err('envs')}</label>
       ${why('envs')}
@@ -180,6 +178,8 @@ function renderStep() {
         ${why('domain')}
       </div>`,
     network: () => `
+      <label class="check"><input type="checkbox" data-k="sharedVpc" ${S.sharedVpc ? 'checked' : ''}> shared VPC (one host project owns every env's network; needs a GCP organization)</label>
+      ${why('sharedVpc')}
       <fieldset class="box" style="padding: 12px 16px; margin: 0">
         <legend class="hint" style="padding: 0 6px">don't use</legend>
         ${V.avoidOptions.map(r => `<label class="check"><input type="checkbox" data-list="avoid" value="${esc(r.CIDR)}" ${on('avoid', r.CIDR)}>${esc(r.CIDR.padEnd(15))} <span class="dim">${esc(r.Why)}</span></label>`).join('')}
@@ -188,7 +188,7 @@ function renderStep() {
       <label class="f">other ranges in use (on-prem, VPN, partners), comma-separated<input type="text" data-k="other" value="${esc(S.other)}" placeholder="e.g. 10.20.0.0/16" autocomplete="off"></label>
       ${why('other')}
       <div class="box"><table>
-        <thead><tr><th scope="col">env</th><th scope="col">/16 block · empty takes the suggestion</th></tr></thead>
+        <thead><tr><th scope="col">env</th><th scope="col">block · empty takes the suggestion</th></tr></thead>
         <tbody>${e.map(n => `<tr><td><strong>${esc(n)}</strong></td>
           <td><input type="text" aria-label="block for ${esc(n)}" data-k="blocks" data-env="${esc(n)}" data-block="${esc(n)}" value="${esc(S.blocks[n])}" autocomplete="off"></td></tr>`).join('')}</tbody>
       </table></div>

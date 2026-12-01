@@ -77,8 +77,6 @@ func (w *wizard) project() *huh.Form {
 			huh.NewOption("MOCO                in-cluster MySQL, cheaper", plan.DatabaseMOCO),
 			huh.NewOption("None", plan.DatabaseNone),
 		).Value(&w.Base.Database)
-	shared := huh.NewConfirm().Title("Shared VPC").Inline(true).Affirmative("on").Negative("off").Value(&w.Base.SharedVPC)
-
 	whys := map[huh.Field]why{
 		prefix: w.whyOf("prefix"),
 		envs:   w.whyOf("envs"),
@@ -86,10 +84,9 @@ func (w *wizard) project() *huh.Form {
 			x := w.Whys()["region"]
 			return x.Title, x.Text + "\n\n" + region()
 		},
-		db:     w.whyOf("database"),
-		shared: w.whyOf("sharedVpc"),
+		db: w.whyOf("database"),
 	}
-	return stepForm(w.header(0), whys, newPanel("Project", prefix, envs, reg, db, shared))
+	return stepForm(w.header(0), whys, newPanel("Project", prefix, envs, reg, db))
 }
 
 func (w *wizard) environments() *huh.Form {
@@ -204,10 +201,12 @@ func (w *wizard) network() *huh.Form {
 			w.Other = s
 			return w.CheckBlocks()
 		})
-	fields := []huh.Field{keep, other}
+	shared := huh.NewConfirm().Title("Shared VPC").Inline(true).Affirmative("on").Negative("off").Value(&w.Base.SharedVPC)
+	fields := []huh.Field{shared, keep, other}
 	whys := map[huh.Field]why{
-		keep:  w.whyOf("avoid"),
-		other: w.whyOf("other"),
+		shared: w.whyOf("sharedVpc"),
+		keep:   w.whyOf("avoid"),
+		other:  w.whyOf("other"),
 	}
 
 	// Suggestions move as ranges are reserved or other blocks pinned.
@@ -245,7 +244,7 @@ func (w *wizard) network() *huh.Form {
 
 	return stepForm(w.header(2), whys,
 		newInfoPanel("Address plan · 10.0.0.0/8", w.addressPlan).full(),
-		newPanel("Blocks", fields...),
+		newPanel("Network", fields...),
 	)
 }
 
