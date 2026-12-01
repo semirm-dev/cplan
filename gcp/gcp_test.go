@@ -713,3 +713,30 @@ func TestStepsCloudSQLMySQL(t *testing.T) {
 		t.Errorf("Cloud SQL MySQL steps:\n%s", steps)
 	}
 }
+
+// With Shared VPC the network and GKE's control-plane firewall rule live in the host
+// project, so the webhook rule must be looked up and created there.
+func TestWebhookFirewallSharedVPC(t *testing.T) {
+	for _, db := range []plan.Database{plan.DatabaseCNPG, plan.DatabaseMOCO} {
+		a := answers()
+		a.Database, a.SharedVPC = db, true
+		steps := string(render(t, a)["STEPS.md"])
+		for _, s := range []string{"NET=acme-net", "firewall-rules list --project=$NET", "firewall-rules create $ENV-allow-cp-webhooks --project=$NET", "clusters describe $ENV-gke --location=<location> --project=$P"} {
+			if !strings.Contains(steps, s) {
+				t.Errorf("%s: STEPS.md missing %q", db, s)
+			}
+		}
+
+		a.SharedVPC = false
+		steps = string(render(t, a)["STEPS.md"])
+		if strings.Contains(steps, "$NET") || !strings.Contains(steps, "firewall-rules create $ENV-allow-cp-webhooks --project=$P") {
+			t.Errorf("%s: without Shared VPC the rule belongs in the env project", db)
+		}
+	}
+
+	a := answers()
+	a.SharedVPC = true
+	if steps := string(render(t, a)["STEPS.md"]); !strings.Contains(steps, `gcloud compute firewall-rules list --project=acme-net --filter="name~gke-<env>-gke.*master"`) {
+		t.Error("the go-live note must point at the host project with Shared VPC")
+	}
+}

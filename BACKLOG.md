@@ -103,3 +103,5 @@ module, Cluster.dev). No order.
 - **v0.10.0: MySQL.** The database choice adds Cloud SQL MySQL (8.4) and MOCO, a MySQL
   operator in the cluster, next to Cloud SQL Postgres and CloudNativePG. MOCO backs up to GCS
   with Workload Identity; the bucket expires old backups and the backup identity can't delete.
+- **v0.10.1: webhook firewall with Shared VPC.** STEPS.md looks up and creates the webhook
+  firewall rule in the host project, where the network and GKE's rules live.
