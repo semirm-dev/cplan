@@ -165,17 +165,18 @@ function renderStep() {
     environments: () => `
       <label class="f">environments, comma-separated, least important first (applied in this order)<input type="text" data-k="envs" value="${esc(S.envs)}" autocomplete="off">${err('envs')}</label>
       ${why('envs')}
+      <div class="grid2">
+        <label class="f">typical pod<select data-k="podSize">${opts([
+          { Value: 'small', Label: 'small · 250m, 512Mi' }, { Value: 'medium', Label: 'medium · 500m, 1Gi' }, { Value: 'large', Label: 'large · 1 CPU, 2Gi' }], S.podSize)}</select></label>
+        <label class="f">machines<select data-k="machines">${opts(V.families, S.machines)}</select></label>
+      </div>
+      <div class="whys">${why('podSize')}${why('machines')}</div>
       <div class="box" id="envtable">${envTable()}</div>
       <div class="whys">${why('ha', true)}${why('spot', true)}${why('https', true)}${why('pods', true)}</div>
       <div id="domain" class="stack" ${(S.https || []).length ? '' : 'hidden'}>
         <label class="f">domain, e.g. example.com<input type="text" data-k="domain" value="${esc(S.domain)}" autocomplete="off">${err('domain')}</label>
         ${why('domain')}
-      </div>
-      <label class="f">typical pod<select data-k="podSize">${opts([
-        { Value: 'small', Label: 'small · 250m, 512Mi' }, { Value: 'medium', Label: 'medium · 500m, 1Gi' }, { Value: 'large', Label: 'large · 1 CPU, 2Gi' }], S.podSize)}</select></label>
-      ${why('podSize')}
-      <label class="f">machines<select data-k="machines">${opts(V.families, S.machines)}</select></label>
-      ${why('machines')}`,
+      </div>`,
     network: () => `
       <fieldset class="box" style="padding: 12px 16px; margin: 0">
         <legend class="hint" style="padding: 0 6px">don't use</legend>

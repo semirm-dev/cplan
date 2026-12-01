@@ -126,7 +126,7 @@ func (w *wizard) environments() *huh.Form {
 	}
 	capacity, capWhys := w.capacity()
 	maps.Copy(whys, capWhys)
-	return stepForm(w.header(1), whys, newPanel("Environments", g, domain, pod, machines), capacity)
+	return stepForm(w.header(1), whys, newPanel("Environments", pod, machines, g, domain), capacity)
 }
 
 // capacityRow is what peak pods s turn into for an env, as a row of the capacity table.

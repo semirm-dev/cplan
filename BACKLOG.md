@@ -95,3 +95,8 @@ module, Cluster.dev). No order.
   pod size and machines that decide the nodes, in the web page and the TUI. The web Overview
   shows the address plan inside the plan tab.
 - **v0.9.4: tidier env table.** Even columns, short headers and a CSS bar for the nodes.
+- **v0.9.6: clearer review checks.** The machine warning says what it means ("stg has HA but
+  runs e2-standard-8 while prod runs e2-standard-16: it won't catch problems specific to
+  prod's machines"), and the ranges check says "don't use" like the page.
+- **v0.9.7: pod size and machines first.** They sit above the env table (web) and the grid
+  (TUI), so the nodes column shows the result of what was just picked.

@@ -148,7 +148,7 @@ func TestStepsFitHeight(t *testing.T) {
 		focused string
 	}{
 		{w.project, "Name prefix"},
-		{w.environments, "HA"},
+		{w.environments, "Typical pod"},
 		{func() *huh.Form { f := w.environments(); f.Init(); f.NextGroup(); return f }, "dev"},
 		{w.network, "GCP default VPCs"},
 		{func() *huh.Form { return reviewForm(w, "infra", a, res, nil, new(int)) }, "files to infra"},
@@ -176,12 +176,16 @@ func TestWhyPanel(t *testing.T) {
 		t.Errorf("project step should explain the focused field beside it:\n%s", view)
 	}
 
-	view = ansiSeq.ReplaceAllString(renderAt(w.environments(), 120), "")
+	f := w.environments()
+	f.Init()
+	f.NextField() // past Typical pod and Machines to the grid
+	f.NextField()
+	view = ansiSeq.ReplaceAllString(renderAt(f, 120), "")
 	if !strings.Contains(view, "Why · HA for dev") || !strings.Contains(view, "→ dev: off") {
 		t.Errorf("grid should explain HA for the cell under the cursor:\n%s", view)
 	}
 
-	f := w.environments()
+	f = w.environments()
 	f.Init()
 	f.NextGroup()
 	view = ansiSeq.ReplaceAllString(renderAt(f, 120), "")
