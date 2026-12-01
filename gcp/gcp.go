@@ -331,14 +331,27 @@ func SizeNodes(peakPods int, size plan.PodSize, ha bool, family string) (plan.No
 // the block, a /25 per node. 256 for a /16, 32 for a /19.
 func MaxNodes(block int) int { return 1 << (24 - block) }
 
+// PeakNodes is the most nodes an env runs: its app pool at peak and the in-cluster
+// database pool. Both take pod IPs.
+func PeakNodes(a plan.Answers, e plan.EnvAnswer) (app, db int, err error) {
+	pool, err := SizeNodes(e.PeakPods, a.PodSize, e.HA, a.Machines)
+	if err != nil {
+		return 0, 0, err
+	}
+	if a.Database == plan.DatabaseCNPG || a.Database == plan.DatabaseMOCO {
+		db = dbSize(e.Name, e.HA).Instances
+	}
+	return pool.Max, db, nil
+}
+
 // Blocks gives each env its pinned block, or the smallest one whose pod range holds
 // Headroom times the nodes it needs at peak.
 func Blocks(a plan.Answers) ([]netip.Prefix, error) {
 	envs := slices.Clone(a.Envs)
 	for i, e := range envs {
 		nodes := 1 // the pods answer shows its own error
-		if pool, err := SizeNodes(e.PeakPods, a.PodSize, e.HA, a.Machines); err == nil {
-			nodes = pool.Max
+		if app, db, err := PeakNodes(a, e); err == nil {
+			nodes = app + db
 		}
 		if b := e.Block; b.IsValid() {
 			if b.Bits() < LargestBlock || b.Bits() > SmallestBlock {

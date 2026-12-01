@@ -193,6 +193,7 @@ function renderStep() {
         <tbody>${e.map(n => `<tr><td><strong>${esc(n)}</strong></td>
           <td><input type="text" aria-label="block for ${esc(n)}" data-k="blocks" data-env="${esc(n)}" data-block="${esc(n)}" value="${esc(S.blocks[n])}" autocomplete="off"></td></tr>`).join('')}</tbody>
       </table></div></div>
+      <p class="why" id="reasons"></p>
       ${err('network')}
       ${why('blocks')}`,
     review: () => `
@@ -226,6 +227,8 @@ function update() {
     el.innerHTML = `<span class="bar"><span style="width:${fill}%"></span></span><span>${p.Min}–${p.Max} × ${esc(p.MachineType)}${(S.spot || []).includes(el.dataset.cap) ? ' spot' : ''}<br><span class="dim">${peak} of ${most} pods at max</span></span>`;
   });
   document.querySelectorAll('[data-block]').forEach(el => el.placeholder = V.suggested[el.dataset.block] || '');
+  const reasons = $('#reasons');
+  if (reasons) reasons.textContent = envs().map(n => V.reasons[n]).filter(Boolean).join('\n');
   const names = $('#names');
   if (names) names.textContent = `→ projects ${envs().map(n => S.prefix + '-' + n).join(' · ')} · state ${S.prefix}-tfstate`;
   const checks = $('#checks');
@@ -276,7 +279,7 @@ function addressText() {
   const row = (cidr, what) => esc(cidr.padEnd(17)) + what;
   return a.Rows.map(r =>
     r.Kind === 'hub' ? row(r.CIDR, 'hub: ' + esc(r.Why)) :
-    r.Kind === 'env' ? row(r.CIDR, `${esc(r.Env.padEnd(6))}<span class="dim">(${r.Pinned ? '</span><span class="acc">pinned</span><span class="dim">, ' : ''}${esc(r.Spare)} kept for a 2nd region)</span>`) :
+    r.Kind === 'env' ? row(r.CIDR, `${esc(r.Env.padEnd(6))}${esc(r.Size.padEnd(22))}<span class="dim">(${r.Pinned ? '</span><span class="acc">pinned</span><span class="dim">, ' : ''}${esc(r.Spare)} kept for a 2nd region)</span>`) :
     row(r.CIDR, `<span class="acc">not used:</span> ${esc(r.Why)}`)
   ).concat(row('free', `${a.Free} of 256 /16 blocks, first ${esc(a.FirstFree)}`)).join('\n');
 }

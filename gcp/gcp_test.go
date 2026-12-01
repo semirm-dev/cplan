@@ -294,7 +294,7 @@ func TestProductionPatterns(t *testing.T) {
 					{Name: "uat", HA: true, PeakPods: 50}, {Name: "prod", HA: true, PeakPods: 300}, {Name: "dr", HA: true, PeakPods: 300},
 				}
 			},
-			wantBlocks: []string{"10.10.0.0/18", "10.20.0.0/18", "10.30.0.0/18", "10.40.0.0/18", "10.50.0.0/17", "10.60.0.0/17"},
+			wantBlocks: []string{"10.10.0.0/18", "10.20.0.0/18", "10.30.0.0/17", "10.40.0.0/17", "10.50.0.0/16", "10.60.0.0/16"},
 		},
 		{
 			name:    "too much load for one cluster",

@@ -200,8 +200,8 @@ func TestAddressPlan(t *testing.T) {
 	got := ansiSeq.ReplaceAllString(w.addressPlan(), "")
 	for _, want := range []string{
 		"10.0.0.0/16      hub",
-		"10.10.0.0/19     dev   (10.10.32.0/19 kept for a 2nd region)",
-		"10.50.0.0/16     prod  (pinned, 10.51.0.0/16 kept for a 2nd region)",
+		"10.10.0.0/19     dev   8,192 IPs, 32 nodes   (10.10.32.0/19 kept for a 2nd region)",
+		"10.50.0.0/16     prod  65,536 IPs, 256 nodes (pinned, 10.51.0.0/16 kept for a 2nd region)",
 		"10.128.0.0/9     not used: GCP default VPCs",
 		"free             123 of 256 /16 blocks, first 10.1.0.0/16",
 	} {

@@ -168,6 +168,32 @@ func (s *State) Suggested() map[string]string {
 	return out
 }
 
+// BlockReason says why env name gets its block, as the answers stand, e.g.
+// "dev: up to 4 nodes at peak + 1 database, ×8 room = 40 → /18 (fits 64)". Empty while
+// an answer is invalid.
+func (s *State) BlockReason(name string) string {
+	a, err := s.Answers()
+	if err != nil {
+		return ""
+	}
+	i := slices.IndexFunc(a.Envs, func(e plan.EnvAnswer) bool { return e.Name == name })
+	app, db, err := s.Prov.PeakNodes(a, a.Envs[i])
+	b, perr := netip.ParsePrefix(s.Suggested()[name])
+	if err != nil || perr != nil {
+		return ""
+	}
+
+	nodes := fmt.Sprintf("%s: up to %d nodes at peak", name, app)
+	if db > 0 {
+		nodes += fmt.Sprintf(" + %d database", db)
+	}
+	fits := s.Prov.MaxNodes(b.Bits())
+	if a.Envs[i].Block.IsValid() {
+		return fmt.Sprintf("%s, pinned /%d (fits %d)", nodes, b.Bits(), fits)
+	}
+	return fmt.Sprintf("%s, ×%d room = %d → /%d (fits %d)", nodes, s.Prov.Headroom, (app+db)*s.Prov.Headroom, b.Bits(), fits)
+}
+
 // CheckBlocks checks that every env gets a block that overlaps nothing.
 func (s *State) CheckBlocks() error {
 	a, err := s.Answers()
@@ -188,7 +214,8 @@ func (s *State) AddressPlan() (AddressPlan, error) {
 	out := AddressPlan{Rows: []AddressRow{{Kind: "hub", CIDR: plan.Hub.String(), Why: "VPN and shared services"}}}
 	taken := []netip.Prefix{plan.Hub}
 	for i, b := range blocks {
-		out.Rows = append(out.Rows, AddressRow{Kind: "env", CIDR: b.String(), Env: a.Envs[i].Name, Spare: plan.NextRegion(b).String(), Pinned: a.Envs[i].Block.IsValid()})
+		out.Rows = append(out.Rows, AddressRow{Kind: "env", CIDR: b.String(), Env: a.Envs[i].Name, Spare: plan.NextRegion(b).String(), Pinned: a.Envs[i].Block.IsValid(),
+			Size: fmt.Sprintf("%s IPs, %d nodes", plan.IPs(b), s.Prov.MaxNodes(b.Bits()))})
 		taken = append(taken, b, plan.NextRegion(b))
 	}
 
@@ -286,6 +313,7 @@ type AddressRow struct {
 	Env    string // env rows: the env's name
 	Spare  string // env rows: the /16 kept free for a 2nd region
 	Pinned bool   // env rows: the user typed the block
+	Size   string // env rows: e.g. "8,192 IPs, 32 nodes"
 	Why    string // hub and kept-clear rows
 }
 

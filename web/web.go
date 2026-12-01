@@ -68,6 +68,7 @@ type view struct {
 	Families   []flow.Option            `json:"families"`
 	AvoidOpts  []flow.Range             `json:"avoidOptions"`
 	Suggested  map[string]string        `json:"suggested"`
+	Reasons    map[string]string        `json:"reasons"` // per env, why it gets its block
 	Address    *flow.AddressPlan        `json:"address"`
 	Pools      map[string]plan.NodePool `json:"pools"`
 	Headers    []string                 `json:"headers"`
@@ -88,7 +89,11 @@ func newView(s *flow.State) view {
 		Families:  s.Prov.Families,
 		AvoidOpts: s.AvoidRanges(),
 		Suggested: s.Suggested(),
+		Reasons:   map[string]string{},
 		Pools:     map[string]plan.NodePool{},
+	}
+	for _, n := range s.EnvNames() {
+		v.Reasons[n] = s.BlockReason(n)
 	}
 	v.State, v.EnvNames = toState(s), s.EnvNames()
 	for _, p := range flow.Providers {

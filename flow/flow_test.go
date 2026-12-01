@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"cplan/flow"
+	"cplan/plan"
 )
 
 func TestStateDefaults(t *testing.T) {
@@ -68,6 +69,22 @@ func TestStateBlocks(t *testing.T) {
 	if got := s.Suggested(); got["dev"] != "10.10.0.0/19" || got["prod"] != "10.30.0.0/18" {
 		t.Errorf("suggested = %v", got)
 	}
+
+	*s.Pods["dev"] = "100"
+	if got := s.BlockReason("dev"); got != "dev: up to 5 nodes at peak, ×8 room = 40 → /18 (fits 64)" {
+		t.Errorf("reason = %q", got)
+	}
+	*s.Blocks["dev"] = "10.60.0.0/16"
+	if got := s.BlockReason("dev"); got != "dev: up to 5 nodes at peak, pinned /16 (fits 256)" {
+		t.Errorf("pinned reason = %q", got)
+	}
+	*s.Pods["dev"], *s.Blocks["dev"] = "20", ""
+
+	s.Base.Database = plan.DatabaseCNPG // database nodes take pod IPs too
+	if got := s.BlockReason("dev"); got != "dev: up to 4 nodes at peak + 1 database, ×8 room = 40 → /18 (fits 64)" {
+		t.Errorf("reason with CNPG = %q", got)
+	}
+	s.Base.Database = plan.DatabaseNone
 
 	*s.Pods["prod"] = "3000" // the suggestion grows with the load
 	if got := s.Suggested(); got["prod"] != "10.40.0.0/14" {

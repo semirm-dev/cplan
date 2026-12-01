@@ -12,6 +12,8 @@ import (
 	"net/netip"
 	"regexp"
 	"slices"
+	"strconv"
+	"strings"
 )
 
 // Database is which database runs where, if any.
@@ -286,6 +288,24 @@ func SizeNodes(peakPods int, size PodSize, ha bool, machines []Machine, maxPodsP
 
 	pool.Min = roundUp(max(step, (pool.Max+2)/3), step)
 	return pool, nil
+}
+
+// IPs is how many addresses a range holds, e.g. "1,024" for a /22.
+func IPs(p netip.Prefix) string {
+	s := strconv.Itoa(1 << (32 - p.Bits()))
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}
+
+// Legend lists how many IPs each size from /from to /to holds, e.g. "/19 8,192 · /20 4,096".
+func Legend(from, to int) string {
+	var parts []string
+	for bits := from; bits <= to; bits++ {
+		parts = append(parts, fmt.Sprintf("/%d %s", bits, IPs(netip.PrefixFrom(netip.IPv4Unspecified(), bits))))
+	}
+	return strings.Join(parts, " · ")
 }
 
 // Subnet is Terraform's cidrsubnet() for IPv4.

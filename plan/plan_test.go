@@ -212,3 +212,17 @@ func TestAssign(t *testing.T) {
 		})
 	}
 }
+
+func TestIPs(t *testing.T) {
+	for in, want := range map[string]string{"10.0.0.0/26": "64", "10.0.0.0/22": "1,024", "10.0.0.0/16": "65,536", "10.0.0.0/12": "1,048,576"} {
+		if got := plan.IPs(netip.MustParsePrefix(in)); got != want {
+			t.Errorf("IPs(%s) = %s, want %s", in, got, want)
+		}
+	}
+}
+
+func TestLegend(t *testing.T) {
+	if got := plan.Legend(15, 17); got != "/15 131,072 · /16 65,536 · /17 32,768" {
+		t.Errorf("Legend = %q", got)
+	}
+}

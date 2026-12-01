@@ -45,6 +45,9 @@ type Provider struct {
 	Avoid         []Range             // provider-specific ranges worth keeping clear
 	SizeNodes     func(peakPods int, size plan.PodSize, ha bool, family string) (plan.NodePool, error)
 	Blocks        func(plan.Answers) ([]netip.Prefix, error) // each env's block, pinned or suggested
+	MaxNodes      func(block int) int                        // nodes an env block of that size holds
+	PeakNodes     func(plan.Answers, plan.EnvAnswer) (app, db int, err error)
+	Headroom      int // a suggested block holds this many times an env's peak nodes
 	Build         func(plan.Answers) (Result, error)
 }
 
@@ -86,12 +89,11 @@ func gcpProvider() Provider {
 		CheckRegion:   gcp.CheckRegion,
 		RegionInfo:    gcp.RegionInfo,
 		ManagedDB:     "Cloud SQL",
-		SplitHelp: fmt.Sprintf("The suggestion is the smallest block, /%d up to /%d, whose pod range holds %d times "+
-			"the nodes the env needs at peak, so it can grow. Every block is cut up the same way: pods get half (a /25 "+
-			"per node: GKE reserves 2 IPs per pod so a new pod never gets an IP that was just freed), nodes 1/64, "+
-			"Services 1/16, proxy-only 1/128, private services 1/16, about a third left free. In a /16: pods /17 "+
-			"(256 nodes), nodes /22, Services /20 (4,096), proxy-only /23, private services /20. Each step smaller halves them all.",
-			gcp.SmallestBlock, gcp.LargestBlock, gcp.Headroom),
+		SplitHelp: fmt.Sprintf("Suggested: the smallest block with room for %d times the nodes this env needs at peak.\n\n"+
+			"IP ranges:\n%s\n\n"+
+			"Bigger block, bigger cluster: a /19 fits 32 nodes, a /18 64, a /17 128, a /16 256, each running up to "+
+			"64 pods (cplan's setting; GKE's default is 110). Changing a block later means rebuilding the env's network, so round up if you expect to grow.",
+			gcp.Headroom, plan.Legend(gcp.LargestBlock, 26)),
 		SizingHelp: fmt.Sprintf("From that, cplan picks the smallest machine in your family that fits peak on %d nodes or fewer "+
 			"with 25%% spare, and the node range the autoscaler moves between. HA nodes come in threes, one per zone.", plan.MaxPoolNodes),
 		Families: []Option{
@@ -105,6 +107,9 @@ func gcpProvider() Provider {
 		},
 		SizeNodes: gcp.SizeNodes,
 		Blocks:    gcp.Blocks,
+		MaxNodes:  gcp.MaxNodes,
+		PeakNodes: gcp.PeakNodes,
+		Headroom:  gcp.Headroom,
 		Build: func(a plan.Answers) (Result, error) {
 			p, err := gcp.New(a)
 			if err != nil {

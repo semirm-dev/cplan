@@ -236,7 +236,7 @@ func (w *wizard) network() *huh.Form {
 		whys[in] = func() (string, string) {
 			text := w.Whys()["blocks"].Text
 			if b, err := netip.ParsePrefix(w.Suggested()[name]); err == nil {
-				text += "\n\n→ " + b.String() + ", with " + plan.NextRegion(b).String() + " kept free for a 2nd region."
+				text += "\n\n" + w.BlockReason(name) + "\n→ " + b.String() + ", with " + plan.NextRegion(b).String() + " kept free for a 2nd region."
 			}
 			return "block for " + name, text
 		}
@@ -266,7 +266,7 @@ func (w *wizard) addressPlan() string {
 			if r.Pinned {
 				pinned = pinSty.Render("pinned") + ", "
 			}
-			lines = append(lines, row(r.CIDR, fmt.Sprintf("%-5s %s", r.Env,
+			lines = append(lines, row(r.CIDR, fmt.Sprintf("%-5s %-21s %s", r.Env, r.Size,
 				dimSty.Render("(")+pinned+dimSty.Render(r.Spare+" kept for a 2nd region)"))))
 		default:
 			lines = append(lines, row(r.CIDR, errSty.Render("not used: ")+r.Why))
