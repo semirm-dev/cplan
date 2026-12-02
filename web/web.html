@@ -60,8 +60,17 @@ td.nodes { white-space: nowrap; }
 .actions { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .btn { padding: 6px 16px; min-height: 34px; background: transparent; border: 2px solid var(--ink); border-radius: 0; cursor: pointer; }
 .btn.go { background: var(--accent); color: var(--card); font-weight: 700; box-shadow: 3px 3px 0 var(--ink); }
-.btn.go:active { box-shadow: none; transform: translate(3px, 3px); }
+.btn:not(:disabled):hover { background: var(--ink); color: var(--card); }
+.btn.go:not(:disabled):hover { background: var(--accent); transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--ink); }
+.btn.go:not(:disabled):active { box-shadow: none; transform: translate(3px, 3px); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+button, input[type=text], select { transition: background-color .15s, color .15s, box-shadow .15s, transform .1s; }
+nav button:not([aria-current]):hover, .tabs button:not([aria-selected="true"]):hover { background: var(--rule); color: var(--ink); }
+input[type=text]:hover, select:hover { box-shadow: 2px 2px 0 var(--ink); }
+.tip:hover { background: var(--ink); color: var(--card); }
+@keyframes rise { from { opacity: 0; transform: translateY(4px); } }
+#step > *, .err { animation: rise .2s ease-out; } /* #step is rebuilt on step change, .err shows when it gets text */
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 #live { flex: 1; min-width: 0; background: var(--card); display: flex; flex-direction: column; }
 .live-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 10px 12px 8px; background: var(--paper); }
 .live-head h2 { margin: 0; font-size: 16px; }
