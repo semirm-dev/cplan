@@ -36,6 +36,8 @@ type view struct {
 	Address    any                                     `json:"address"`
 	Pools      map[string]struct{ MachineType string } `json:"pools"`
 	Steps      string                                  `json:"steps"`
+	Sizes      []struct{ Bits, Nodes, Pods int }       `json:"sizes"`
+	Peaks      map[string]int                          `json:"peaks"`
 	BuildError string                                  `json:"buildError"`
 }
 
@@ -53,6 +55,9 @@ func TestWebPlan(t *testing.T) {
 	// The page reads these exact keys; env order is the apply order.
 	if strings.Join(v.EnvNames, ",") != "dev,stg,prod" || v.Providers[0].Value != "gcp" || v.Providers[0].Label == "" {
 		t.Errorf("env names %v, providers %+v", v.EnvNames, v.Providers)
+	}
+	if len(v.Sizes) == 0 || v.Sizes[0].Nodes <= v.Sizes[len(v.Sizes)-1].Nodes || v.Sizes[0].Pods == 0 || v.Peaks["prod"] == 0 {
+		t.Errorf("slider data: sizes %v, peaks %v", v.Sizes, v.Peaks)
 	}
 
 	rec = postJSON(h, "/api/plan", `{"prefix":"A","envs":"dev,qa"}`, "application/json")

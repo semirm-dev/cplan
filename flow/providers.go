@@ -47,6 +47,9 @@ type Provider struct {
 	MaxNodes      func(block int) int                        // nodes an env block of that size holds
 	PeakNodes     func(plan.Answers, plan.EnvAnswer) (app, db int, err error)
 	Headroom      int // a suggested block holds this many times an env's peak nodes
+	LargestBlock  int // env blocks go from /LargestBlock to /SmallestBlock
+	SmallestBlock int
+	PodsPerNode   int // the most pods one node runs
 	Build         func(plan.Answers) (Result, error)
 }
 
@@ -107,11 +110,14 @@ func gcpProvider() Provider {
 		Avoid: []Range{
 			{gcp.AutoModeRange.String(), "GCP default VPCs", true},
 		},
-		SizeNodes: gcp.SizeNodes,
-		Blocks:    gcp.Blocks,
-		MaxNodes:  gcp.MaxNodes,
-		PeakNodes: gcp.PeakNodes,
-		Headroom:  gcp.Headroom,
+		SizeNodes:     gcp.SizeNodes,
+		Blocks:        gcp.Blocks,
+		MaxNodes:      gcp.MaxNodes,
+		PeakNodes:     gcp.PeakNodes,
+		Headroom:      gcp.Headroom,
+		LargestBlock:  gcp.LargestBlock,
+		SmallestBlock: gcp.SmallestBlock,
+		PodsPerNode:   gcp.MaxPodsPerNode,
 		Build: func(a plan.Answers) (Result, error) {
 			p, err := gcp.New(a)
 			if err != nil {

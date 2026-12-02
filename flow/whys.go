@@ -71,6 +71,6 @@ func (s *State) Whys() map[string]Why {
 			"other clouds, VPNs, partners. Your network team knows. Comma-separated, empty if none. They're left unused " +
 			"like the ticked ones."},
 		"blocks": {"Block", "Empty takes the suggestion, which moves as you change pods, machines or HA, exclude ranges or pin other " +
-			"blocks. Type a CIDR from 10.0.0.0/8 to pin it, e.g. one your network team assigned.\n\n" + s.Prov.SplitHelp},
+			"blocks. Type a size like /18 to let cplan place it, or a CIDR from 10.0.0.0/8 to pin it, e.g. one your network team assigned.\n\n" + s.Prov.SplitHelp},
 	}
 }

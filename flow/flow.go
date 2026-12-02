@@ -203,7 +203,7 @@ func (s *State) BlockReason(name string) string {
 	}
 
 	fits := s.Prov.MaxNodes(b.Bits())
-	if a.Envs[i].Block.IsValid() {
+	if a.Envs[i].Block.IsValid() || a.Envs[i].Bits != 0 {
 		return fmt.Sprintf("%s · your /%d fits %d%s", nodes, b.Bits(), fits, shape)
 	}
 	return fmt.Sprintf("%s · sized for %d nodes (%d× peak) · /%d fits %d%s", nodes, (app+db)*s.Prov.Headroom, s.Prov.Headroom, b.Bits(), fits, shape)
@@ -268,7 +268,11 @@ func (s *State) answersWith(other string) (plan.Answers, error) {
 		}
 		e := plan.EnvAnswer{Name: name, HA: slices.Contains(s.HA, name), Prod: slices.Contains(s.Prod, name), Machines: s.Machines[name], Spot: slices.Contains(s.Spot, name),
 			HTTPS: slices.Contains(s.HTTPS, name), PeakPods: n}
-		if b := strings.TrimSpace(*s.Blocks[name]); b != "" {
+		if b := strings.TrimSpace(*s.Blocks[name]); strings.HasPrefix(b, "/") {
+			if e.Bits, err = strconv.Atoi(b[1:]); err != nil || e.Bits == 0 {
+				return a, fmt.Errorf("%s: %q is not a size, e.g. /18", name, b)
+			}
+		} else if b != "" {
 			if e.Block, err = netip.ParsePrefix(b); err != nil {
 				return a, fmt.Errorf("%s: %q is not a CIDR, e.g. 10.50.0.0/16", name, b)
 			}

@@ -59,6 +59,23 @@ td.nodes { white-space: nowrap; }
 [data-cap] { display: flex; align-items: center; gap: 24px; }
 .bar { flex: none; width: 64px; height: 10px; border: 1px solid var(--ink); background: var(--paper); }
 .bar span { display: block; height: 100%; background: var(--accent); }
+#viz { width: min(796px, 94vw); /* 760px graph + padding and border; narrower on small screens */ padding: 0; color: var(--ink); }
+#viz::backdrop { background: rgb(43 36 24 / .45); }
+#viz .vhead { display: flex; justify-content: space-between; align-items: center; padding: 10px 16px; background: var(--paper); }
+#viz .vhead h2 { margin: 0; font-size: 16px; }
+#viz .pad { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+#size { width: 100%; margin: 0; height: 30px; accent-color: var(--accent); cursor: ew-resize; }
+#ticks { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: -8px; }
+#ticks .on { color: var(--ink); font-weight: 700; }
+#ticks .sug { text-decoration: underline wavy var(--accent); }
+#carve { display: flex; height: 30px; border: 2px solid var(--ink); }
+#carve div { min-width: 3px; border-right: 1px solid var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; padding: 6px 4px; color: var(--card); transition: flex-grow .25s; }
+#carve div:last-child { border-right: 0; }
+#stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 2px solid var(--ink); }
+#stats div { padding: 6px 10px; border-left: 1px dashed var(--rule); font-size: 12px; color: var(--muted); }
+#stats div:first-child { border-left: 0; }
+#stats b { display: block; font-size: 17px; color: var(--ink); }
+#stats b.bad { color: var(--accent); }
 .why strong { color: var(--ink); }
 .actions { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .btn { padding: 6px 16px; min-height: 34px; background: transparent; border: 2px solid var(--ink); border-radius: 0; cursor: pointer; }
@@ -120,6 +137,18 @@ ul.checks { margin: 0; padding: 0; list-style: none; display: flex; flex-directi
   </section>
 </main>
 <footer><span id="status">loading…</span><span id="foot"></span><span id="files"></span></footer>
+<dialog id="viz" class="box" aria-labelledby="viz-title">
+  <div class="vhead"><h2 id="viz-title">what each block size holds</h2><button type="button" class="btn" id="vizclose">close</button></div>
+  <div class="tabs" role="tablist" id="benvs"></div>
+  <div class="pad">
+    <input type="range" id="size" step="1" aria-label="block size, bigger to the left">
+    <div id="ticks"></div>
+    <span class="hint" id="carvetitle"></span>
+    <div id="carve"></div>
+    <div id="stats"></div>
+    <div class="actions"><span class="hint">wavy: the suggested size</span><button type="button" class="btn go" id="use"></button></div>
+  </div>
+</dialog>
 
 <script>
 const STEPS = ['project', 'environments', 'network', 'review'];
@@ -145,7 +174,7 @@ const FILE_ABOUT = {
   'k8s/<env>/mysql.yaml': 'MOCO MySQL cluster, backups to GCS, NetworkPolicy',
 };
 const STEP_OF = f => f.startsWith('pods.') ? 1 : f === 'network' ? 2 : f === 'envs' ? 1 : 0;
-let S = {}, V = null, step = 0, tab = 'plan', seq = 0, timer = 0;
+let S = {}, V = null, step = 0, tab = 'plan', seq = 0, timer = 0, benv = '', vbits = 0, lastSlices = {};
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -233,7 +262,8 @@ function renderStep() {
       <label class="f">other ranges in use (on-prem, VPN, partners), comma-separated<input type="text" data-k="other" value="${esc(S.other)}" placeholder="e.g. 10.20.0.0/16" autocomplete="off"></label>
       ${why('other')}
       <div class="f"><span><span id="blocks-title">address block per env, sized from its peak load</span>
-        <button type="button" class="tip" popovertarget="starts" aria-label="which starts are valid">?</button></span>
+        <button type="button" class="tip" popovertarget="starts" aria-label="which starts are valid">?</button>
+        <button type="button" class="btn" id="vizopen" style="margin-left:8px">visualize</button></span>
       ${startsHTML()}
       <div class="box"><table aria-labelledby="blocks-title">
         <thead><tr><th scope="col">env</th><th scope="col">block · empty takes the suggestion</th></tr></thead>
@@ -273,6 +303,7 @@ function update() {
     el.innerHTML = `<span class="bar"><span style="width:${fill}%"></span></span><span>${p.Min}–${p.Max} × ${esc(p.MachineType)}${(S.spot || []).includes(el.dataset.cap) ? ' spot' : ''}<br><span class="dim">${peak} of ${most} pods at max</span></span>`;
   });
   document.querySelectorAll('[data-block]').forEach(el => el.placeholder = V.suggested[el.dataset.block] || '');
+  if ($('#viz').open) picker();
   const names = $('#names');
   if (names) names.textContent = `→ projects ${envs().map(n => S.prefix + '-' + n).join(' · ')} · state ${S.prefix}-tfstate`;
   const checks = $('#checks');
@@ -328,6 +359,41 @@ function addressText() {
   ).concat(row('free', `${a.Free} of 256 /16 blocks, first ${esc(a.FirstFree)}`)).join('\n');
 }
 
+// bitsOf is the size of env n's block as it stands: typed, or suggested.
+const bitsOf = n => +(S.blocks[n] || V.suggested[n] || '').split('/')[1] || V.sizes[0].bits;
+
+// picker fills the visualize dialog for env benv at size vbits: the block's slices to scale
+// and the nodes and pods it holds. Slices are fixed fractions of a block, so the env's last
+// built slices scale to any size, even while the plan has an error.
+function picker() {
+  const n = benv, z = V.sizes.find(x => x.bits === vbits), peak = V.peaks[n] || 0;
+  const best = V.sizes.findLast(x => x.nodes >= V.headroom * peak) || V.sizes[0], ips = 2 ** (32 - vbits);
+  $('#benvs').innerHTML = envs().map(e => `<button type="button" role="tab" data-benv="${esc(e)}" aria-selected="${e === n}">${esc(e)} · ${esc(V.suggested[e] || S.blocks[e] || '?')}</button>`).join('');
+  $('#size').value = vbits;
+  $('#ticks').innerHTML = V.sizes.map(x => `<span class="${x.bits === vbits ? 'on' : ''} ${x === best ? 'sug' : ''}">/${x.bits}</span>`).join('');
+
+  $('#carvetitle').textContent = `IPs per part of a /${vbits}`;
+  if (V.slices) lastSlices = V.slices;
+  const parts = (lastSlices[n] || []).filter(r => r.Name !== '2nd region'), c = $('#carve');
+  const num = r => +r.IPs.replace(/,/g, ''), total = parts.reduce((t, r) => t + num(r), 0);
+  if (c.children.length !== parts.length) c.innerHTML = parts.map(() => '<div></div>').join('');
+  parts.forEach((r, i) => {
+    const d = c.children[i], share = num(r) / total;
+    d.style.flexGrow = share;
+    d.style.background = SLICE_COLOR[r.Name] || 'var(--rule)';
+    d.style.color = r.Name === 'free' ? 'var(--muted)' : '';
+    d.textContent = d.title = `${r.Name} ${(share * ips).toLocaleString('en-US')}`;
+  });
+
+  const fit = z.nodes < peak ? ['bad', 'too small'] : z.nodes < V.headroom * peak ? ['', 'fits, little spare'] : ['', 'fits, roomy'];
+  $('#stats').innerHTML = `<div><b>${ips.toLocaleString('en-US')}</b>IPs in a /${vbits}</div>
+    <div><b>${peak} nodes</b>the most you'll run · block limit ${z.nodes.toLocaleString('en-US')}</div>
+    <div><b>${esc(S.pods[n])} pods</b>your peak · block limit ${z.pods.toLocaleString('en-US')}</div>
+    <div><b class="${fit[0]}">${fit[1]}</b>suggested /${best.bits}</div>`;
+  $('#use').textContent = `use /${vbits} for ${n}`;
+}
+const SLICE_COLOR = { nodes: 'var(--ink)', 'proxy-only': 'var(--muted)', 'private services': 'var(--rule)', Services: '#5d7a6a', pods: 'var(--accent)', free: 'var(--paper)' };
+
 // startsHTML is the popup of where a block of each size may start: the part of the address
 // its size ends in is a multiple of the step, and every part after it is 0.
 function startsHTML() {
@@ -378,6 +444,22 @@ document.addEventListener('click', async e => {
   if (!t) return;
   if (t.dataset.go) go(+t.dataset.go);
   if (t.dataset.tab) { tab = t.dataset.tab; update(); }
+  if (t.id === 'vizopen') {
+    benv = envs()[0]; vbits = bitsOf(benv);
+    $('#size').min = V.sizes[0].bits; $('#size').max = V.sizes.at(-1).bits;
+    picker(); $('#viz').showModal();
+  }
+  if (t.id === 'vizclose') $('#viz').close();
+  if (t.dataset.benv) { benv = t.dataset.benv; vbits = bitsOf(benv); picker(); }
+  if (t.id === 'use') {
+    // ask where this size lands, then pin that address so the row shows a full CIDR
+    const n = benv, want = S.blocks[n] = '/' + vbits, input = $(`[data-block="${CSS.escape(n)}"]`);
+    input.value = want;
+    $('#viz').close();
+    clearTimeout(timer);
+    await refresh();
+    if (S.blocks[n] === want && V.suggested[n]) { input.value = S.blocks[n] = V.suggested[n]; schedule(); }
+  }
   if (t.id === 'download') {
     const msg = $('#msg');
     t.disabled = true;
@@ -408,6 +490,8 @@ $('#step').addEventListener('input', e => {
   if (list === 'https') $('#domain').hidden = !S.https.length;
   schedule();
 });
+
+$('#size').addEventListener('input', e => { vbits = +e.target.value; picker(); });
 
 post('/api/plan', {}).then(v => { V = v; S = v.state; renderStep(); update(); })
   .catch(e => { $('#status').textContent = 'error: ' + e.message; });

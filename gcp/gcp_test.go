@@ -526,6 +526,23 @@ func TestNewPinnedBlock(t *testing.T) {
 	}
 }
 
+func TestBlocksPinnedSize(t *testing.T) {
+	a := answers()
+	a.Envs[0].Bits = 14
+	blocks, err := gcp.Blocks(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if blocks[0].Bits() != 14 {
+		t.Errorf("dev block = %v, want a /14", blocks[0])
+	}
+
+	a.Envs[0].Bits = 20
+	if _, err := gcp.Blocks(a); err == nil {
+		t.Error("a /20 is below the smallest block and should be rejected")
+	}
+}
+
 func TestRegionInfo(t *testing.T) {
 	for r := range gcp.Regions {
 		if gcp.RegionCities[r] == "" {

@@ -360,12 +360,16 @@ func Blocks(a plan.Answers) ([]netip.Prefix, error) {
 		if app, db, err := PeakNodes(a, e); err == nil {
 			nodes = app + db
 		}
+		bits, what := e.Bits, fmt.Sprintf("/%d", e.Bits) // the user picked a size, or a whole block
 		if b := e.Block; b.IsValid() {
-			if b.Bits() < LargestBlock || b.Bits() > SmallestBlock {
-				return nil, fmt.Errorf("%s: block %s must be a /%d to /%d", e.Name, b, LargestBlock, SmallestBlock)
+			bits, what = b.Bits(), b.String()
+		}
+		if bits != 0 {
+			if bits < LargestBlock || bits > SmallestBlock {
+				return nil, fmt.Errorf("%s: block %s must be a /%d to /%d", e.Name, what, LargestBlock, SmallestBlock)
 			}
-			if nodes > MaxNodes(b.Bits()) {
-				return nil, fmt.Errorf("%s: block %s holds %d nodes, %s needs up to %d", e.Name, b, MaxNodes(b.Bits()), e.Name, nodes)
+			if nodes > MaxNodes(bits) {
+				return nil, fmt.Errorf("%s: block %s holds %d nodes, %s needs up to %d", e.Name, what, MaxNodes(bits), e.Name, nodes)
 			}
 			continue
 		}

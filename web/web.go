@@ -70,6 +70,9 @@ type view struct {
 	AvoidOpts  []flow.Range             `json:"avoidOptions"`
 	Suggested  map[string]string        `json:"suggested"`
 	Reasons    map[string]string        `json:"reasons"` // per env, why it gets its block
+	Sizes      []size                   `json:"sizes"`   // block sizes the slider offers, largest first
+	Peaks      map[string]int           `json:"peaks"`   // per env, nodes it needs at peak (app + database)
+	Headroom   int                      `json:"headroom"`
 	Address    *flow.AddressPlan        `json:"address"`
 	Pools      map[string]plan.NodePool `json:"pools"`
 	Headers    []string                 `json:"headers"`
@@ -83,6 +86,13 @@ type view struct {
 	Whys       map[string]flow.Why      `json:"whys"` // per field, shown for the focused one
 }
 
+// size is one block size and the nodes and pods it holds.
+type size struct {
+	Bits  int `json:"bits"`
+	Nodes int `json:"nodes"`
+	Pods  int `json:"pods"`
+}
+
 func newView(s *flow.State) view {
 	v := view{
 		Errors:    s.Errors(),
@@ -92,10 +102,22 @@ func newView(s *flow.State) view {
 		AvoidOpts: s.AvoidRanges(),
 		Suggested: s.Suggested(),
 		Reasons:   map[string]string{},
+		Peaks:     map[string]int{},
+		Headroom:  s.Prov.Headroom,
 		Pools:     map[string]plan.NodePool{},
 	}
 	for _, n := range s.EnvNames() {
 		v.Reasons[n] = s.BlockReason(n)
+	}
+	for b := s.Prov.LargestBlock; b <= s.Prov.SmallestBlock; b++ {
+		v.Sizes = append(v.Sizes, size{b, s.Prov.MaxNodes(b), s.Prov.MaxNodes(b) * s.Prov.PodsPerNode})
+	}
+	if a, err := s.Answers(); err == nil {
+		for _, e := range a.Envs {
+			if app, db, err := s.Prov.PeakNodes(a, e); err == nil {
+				v.Peaks[e.Name] = app + db
+			}
+		}
 	}
 	v.State, v.EnvNames = toState(s), s.EnvNames()
 	for _, p := range flow.Providers {

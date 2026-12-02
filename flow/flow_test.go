@@ -105,6 +105,15 @@ func TestStateBlocks(t *testing.T) {
 		t.Errorf("blocks = %v, %v", a.Envs[0].Block, a.Envs[2].Block)
 	}
 
+	*s.Blocks["dev"] = "/17"
+	if got := s.Suggested(); !strings.HasSuffix(got["dev"], "/17") {
+		t.Errorf("dev sized /17 got %v", got["dev"])
+	}
+	*s.Blocks["dev"] = "/x"
+	if _, err := s.Answers(); err == nil {
+		t.Error("/x should be rejected")
+	}
+
 	*s.Blocks["dev"] = "10.50.0.0/16"
 	if err := s.CheckBlocks(); err == nil {
 		t.Error("two envs on one block should be rejected")
@@ -180,7 +189,7 @@ func TestProvidersComplete(t *testing.T) {
 		if p.Build == nil {
 			continue // coming soon
 		}
-		if p.DefaultRegion == "" || p.CheckRegion == nil || p.SizeNodes == nil || p.ManagedDB == "" || p.SplitHelp == "" || p.SizingHelp == "" || len(p.Families) == 0 {
+		if p.DefaultRegion == "" || p.CheckRegion == nil || p.SizeNodes == nil || p.ManagedDB == "" || p.SplitHelp == "" || p.SizingHelp == "" || len(p.Families) == 0 || p.SmallestBlock == 0 || p.PodsPerNode == 0 {
 			t.Errorf("provider %s is enabled but missing fields", p.Key)
 		}
 		if err := p.CheckRegion(p.DefaultRegion); err != nil {
