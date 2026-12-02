@@ -18,6 +18,7 @@ make deploy                # build with Cloud Build and deploy to Cloud Run (REG
 - **Database:** Postgres or MySQL, managed (Cloud SQL) or in the cluster (CloudNativePG for Postgres, MOCO for MySQL), or none.
 - **Public HTTPS entrypoint, per env:** static IP, managed cert, Gateway. If any env has it, it also asks for a base domain.
 - **Shared VPC:** one host project, `<prefix>-net`, owns every env's network and the env projects attach to it. Needs a GCP organization. Off by default.
+- **Prod per env:** STABLE upgrades, at least 2 NAT IPs, 30-day DB backups, bigger in-cluster DB, `app.<domain>`. Ticked for an env named `prod`, but any name works.
 - **HA per env:** regional cluster across 3 zones, plus a regional Cloud SQL instance or 3 CloudNativePG/MOCO instances, one per zone.
 - **Typical pod size, machine family and peak pods per env.** These decide node count and machine type, and the form shows the result as you type.
 - **Ranges not to use:** common clashes (GCP auto-mode, kubeadm/k3s defaults) plus your own on-prem/VPN ranges.

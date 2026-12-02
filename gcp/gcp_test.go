@@ -24,7 +24,7 @@ func answers() plan.Answers {
 		Envs: []plan.EnvAnswer{
 			{Name: "dev", PeakPods: 20, HTTPS: true},
 			{Name: "stg", HA: true, PeakPods: 50, HTTPS: true},
-			{Name: "prod", HA: true, PeakPods: 100, HTTPS: true},
+			{Name: "prod", HA: true, Prod: true, PeakPods: 100, HTTPS: true},
 		},
 		Database: plan.DatabaseManaged,
 		PodSize:  plan.PodMedium,
@@ -239,7 +239,7 @@ func TestProductionPatterns(t *testing.T) {
 		{
 			name: "startup: one prod env, zonal, in-cluster Postgres",
 			mutate: func(a *plan.Answers) {
-				a.Envs = []plan.EnvAnswer{{Name: "prod", PeakPods: 30}}
+				a.Envs = []plan.EnvAnswer{{Name: "prod", Prod: true, PeakPods: 30}}
 				a.Database = plan.DatabaseCNPG
 			},
 			wantBlocks: []string{"10.10.0.0/18"},
@@ -291,7 +291,7 @@ func TestProductionPatterns(t *testing.T) {
 				a.Reserved = []netip.Prefix{gcp.AutoModeRange}
 				a.Envs = []plan.EnvAnswer{
 					{Name: "dev", PeakPods: 10}, {Name: "qa", PeakPods: 10}, {Name: "stg", HA: true, PeakPods: 50},
-					{Name: "uat", HA: true, PeakPods: 50}, {Name: "prod", HA: true, PeakPods: 300}, {Name: "dr", HA: true, PeakPods: 300},
+					{Name: "uat", HA: true, PeakPods: 50}, {Name: "prod", HA: true, Prod: true, PeakPods: 300}, {Name: "dr", HA: true, PeakPods: 300},
 				}
 			},
 			wantBlocks: []string{"10.10.0.0/18", "10.20.0.0/18", "10.30.0.0/17", "10.40.0.0/17", "10.50.0.0/16", "10.60.0.0/16"},
@@ -739,5 +739,49 @@ func TestWebhookFirewallSharedVPC(t *testing.T) {
 	a.SharedVPC = true
 	if steps := string(render(t, a)["STEPS.md"]); !strings.Contains(steps, `gcloud compute firewall-rules list --project=acme-net --filter="name~gke-<env>-gke.*master"`) {
 		t.Error("the go-live note must point at the host project with Shared VPC")
+	}
+}
+
+func TestProdFlagNotName(t *testing.T) {
+	a := answers()
+	a.Envs[2].Name = "prd"
+	a.Envs[1].Name, a.Envs[1].Prod = "prod", false // named prod, but not marked
+	files := render(t, a)
+
+	main := string(files["modules/gke-network/main.tf"])
+	if !strings.Contains(main, `channel = var.prod ? "STABLE" : "REGULAR"`) || strings.Contains(main, `"prod"`) {
+		t.Error("module should key prod behavior on var.prod, not the env name")
+	}
+	if !strings.Contains(string(files["envs/prd/main.tf"]), "prod              = true") ||
+		!strings.Contains(string(files["envs/prod/main.tf"]), "prod              = false") {
+		t.Error("envs/<env>/main.tf should pass the prod flag")
+	}
+	p, err := gcp.New(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Envs[2].Hostname != "app.example.com" || p.Envs[2].NATIPs != 2 || p.Envs[1].Hostname != "app.prod.example.com" {
+		t.Errorf("hostnames %s, %s; prd NAT IPs %d", p.Envs[2].Hostname, p.Envs[1].Hostname, p.Envs[2].NATIPs)
+	}
+
+	a.Envs[1].Prod = true
+	if _, err := gcp.New(a); err == nil || !strings.Contains(err.Error(), "only one prod env can have HTTPS") {
+		t.Errorf("two prod envs with HTTPS: err = %v", err)
+	}
+}
+
+func TestHardening(t *testing.T) {
+	files := render(t, answers())
+	main, gw, steps := string(files["modules/gke-network/main.tf"]), string(files["k8s/prod/gateway.yaml"]), string(files["STEPS.md"])
+	if strings.Count(main, "prevent_destroy = true") != 3 { // KMS key, NAT IPs, ingress IP
+		t.Error("KMS key, NAT IPs and ingress IP should all have prevent_destroy")
+	}
+	if !strings.Contains(main, `min_tls_version = "TLS_1_2"`) || !strings.Contains(gw, "sslPolicy: prod-tls12") {
+		t.Error("Gateway should use a TLS 1.2+ SSL policy")
+	}
+	for _, s := range []string{"gcloud auth application-default login", "--public-access-prevention", ".terraform.lock.hcl", "?ref=v1.2.0"} {
+		if !strings.Contains(steps, s) {
+			t.Errorf("STEPS.md missing %q", s)
+		}
 	}
 }

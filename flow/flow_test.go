@@ -18,9 +18,9 @@ func TestStateDefaults(t *testing.T) {
 	}
 	got := ""
 	for _, e := range a.Envs {
-		got += fmt.Sprintf("%s ha=%v spot=%v pods=%d; ", e.Name, e.HA, e.Spot, e.PeakPods)
+		got += fmt.Sprintf("%s ha=%v prod=%v spot=%v pods=%d; ", e.Name, e.HA, e.Prod, e.Spot, e.PeakPods)
 	}
-	want := "dev ha=false spot=true pods=20; stg ha=true spot=false pods=50; prod ha=true spot=false pods=100; "
+	want := "dev ha=false prod=false spot=true pods=20; stg ha=true prod=false spot=false pods=50; prod ha=true prod=true spot=false pods=100; "
 	if got != want {
 		t.Errorf("envs = %s\nwant   %s", got, want)
 	}
@@ -196,7 +196,7 @@ func TestProvidersComplete(t *testing.T) {
 
 func TestWhys(t *testing.T) {
 	whys := flow.New(flow.Providers[0]).Whys()
-	for _, k := range []string{"prefix", "envs", "region", "database", "https", "domain", "sharedVpc", "ha", "spot", "podSize", "machines", "pods", "avoid", "other", "blocks"} {
+	for _, k := range []string{"prefix", "envs", "region", "database", "https", "domain", "sharedVpc", "prod", "ha", "spot", "podSize", "machines", "pods", "avoid", "other", "blocks"} {
 		if w := whys[k]; w.Title == "" || w.Text == "" {
 			t.Errorf("why for %s = %+v", k, w)
 		}

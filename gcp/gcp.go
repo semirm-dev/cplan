@@ -197,6 +197,7 @@ type Env struct {
 	Name        string
 	Project     string
 	HA          bool
+	Prod        bool
 	Location    string // the region for HA, a single zone otherwise
 	Hostname    string // empty without HTTPS
 	PeakPods    int
@@ -278,18 +279,24 @@ func New(a plan.Answers) (Plan, error) {
 			Name:     e.Name,
 			Project:  a.Prefix + "-" + e.Name,
 			HA:       e.HA,
+			Prod:     e.Prod,
 			PeakPods: e.PeakPods,
 			Spot:     e.Spot,
 			DiskType: Families[a.Machines],
 			Location: a.Region,
 			CIDR:     split(blocks[i]),
-			DB:       dbSize(e.Name, e.HA),
+			DB:       dbSize(e.Name, e.Prod, e.HA),
 		}
 		if !e.HA {
 			env.Location = a.Region + "-" + Regions[a.Region][:1] // the region's first zone
 		}
 		if e.HTTPS {
-			env.Hostname = hostname(e.Name, a.Domain)
+			env.Hostname = hostname(e.Name, e.Prod, a.Domain)
+			for _, o := range p.Envs {
+				if o.Hostname == env.Hostname {
+					return Plan{}, fmt.Errorf("%s and %s would both serve %s: only one prod env can have HTTPS", o.Name, e.Name, env.Hostname)
+				}
+			}
 		}
 
 		pool, err := SizeNodes(e.PeakPods, a.PodSize, e.HA, a.Machines)
@@ -297,7 +304,7 @@ func New(a plan.Answers) (Plan, error) {
 			return Plan{}, fmt.Errorf("%s: %w", e.Name, err)
 		}
 		env.MachineType, env.NodeMin, env.NodeMax, env.PodsPerNode = pool.MachineType, pool.Min, pool.Max, pool.PodsPerNode
-		env.NATIPs = natIPs(e.Name, pool.Max)
+		env.NATIPs = natIPs(e.Prod, pool.Max)
 
 		p.Envs = append(p.Envs, env)
 	}
@@ -339,7 +346,7 @@ func PeakNodes(a plan.Answers, e plan.EnvAnswer) (app, db int, err error) {
 		return 0, 0, err
 	}
 	if a.Database == plan.DatabaseCNPG || a.Database == plan.DatabaseMOCO {
-		db = dbSize(e.Name, e.HA).Instances
+		db = dbSize(e.Name, e.Prod, e.HA).Instances
 	}
 	return pool.Max, db, nil
 }
@@ -404,17 +411,17 @@ func split(b netip.Prefix) Ranges {
 	}
 }
 
-func hostname(env, domain string) string {
-	if env == "prod" {
+func hostname(env string, prod bool, domain string) string {
+	if prod {
 		return "app." + domain
 	}
 	return "app." + env + "." + domain
 }
 
 // natIPs gives each IP ~15 nodes at full burst (64,512 ports / 4,096 max per VM).
-func natIPs(env string, nodes int) int {
+func natIPs(prod bool, nodes int) int {
 	n := (nodes + 14) / 15
-	if env == "prod" {
+	if prod {
 		return max(n, 2)
 	}
 	return n
@@ -422,13 +429,13 @@ func natIPs(env string, nodes int) int {
 
 // dbSize picks starting in-cluster database sizes; they end up in k8s/<env>/<workload>.yaml.
 // WALStorage is CloudNativePG only.
-func dbSize(env string, ha bool) DBSize {
+func dbSize(env string, prod, ha bool) DBSize {
 	var db DBSize
-	switch env {
-	case "dev":
-		db = DBSize{MachineType: "e2-standard-2", CPU: "500m", Memory: "2Gi", Storage: "20Gi", WALStorage: "5Gi"}
-	case "prod":
+	switch {
+	case prod:
 		db = DBSize{MachineType: "n2-highmem-4", CPU: "2", Memory: "16Gi", Storage: "100Gi", WALStorage: "20Gi"}
+	case env == "dev":
+		db = DBSize{MachineType: "e2-standard-2", CPU: "500m", Memory: "2Gi", Storage: "20Gi", WALStorage: "5Gi"}
 	default:
 		db = DBSize{MachineType: "e2-highmem-2", CPU: "1", Memory: "8Gi", Storage: "50Gi", WALStorage: "10Gi"}
 	}

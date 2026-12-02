@@ -51,7 +51,7 @@ td.nodes { white-space: nowrap; }
 #starts { position-anchor: --tip; position-area: bottom span-right; margin: 6px 0 0; padding: 8px 0 0; font-weight: 400; color: var(--ink); }
 #starts pre { margin: 0 12px 8px; }
 #starts p { margin: 8px 12px; width: 0; min-width: calc(100% - 24px); white-space: normal; } /* wrap to the table's width, never widen it */
-#envtable th { width: 13%; }
+#envtable th { width: 10%; }
 #envtable th:last-child { width: 35%; }
 [data-cap] { display: flex; align-items: center; gap: 24px; }
 .bar { flex: none; width: 64px; height: 10px; border: 1px solid var(--ink); background: var(--paper); }
@@ -136,7 +136,7 @@ const FILE_ABOUT = {
   'envs/<env>/': 'one Terraform root per env, applied on its own',
   'envs/<env>/main.tf': 'state backend, provider, sizes and address ranges',
   'k8s/<env>/': 'Kubernetes manifests, applied with kubectl after Terraform',
-  'k8s/<env>/gateway.yaml': 'public HTTPS Gateway, redirects HTTP to HTTPS',
+  'k8s/<env>/gateway.yaml': 'public HTTPS Gateway (TLS 1.2+), redirects HTTP to HTTPS',
   'k8s/<env>/app.yaml': 'placeholder route and health check for your app; edit it',
   'k8s/<env>/postgres.yaml': 'CloudNativePG cluster, backups to GCS, NetworkPolicy',
   'k8s/<env>/mysql.yaml': 'MOCO MySQL cluster, backups to GCS, NetworkPolicy',
@@ -177,8 +177,9 @@ function go(i) { step = i; renderStep(); update(); $('#step h1').focus(); }
 
 function envTable() {
   return `<table>
-    <thead><tr><th scope="col">env</th><th scope="col">HA</th><th scope="col">Spot</th><th scope="col">HTTPS</th><th scope="col">peak pods</th><th scope="col">nodes</th></tr></thead>
+    <thead><tr><th scope="col">env</th><th scope="col">prod</th><th scope="col">HA</th><th scope="col">Spot</th><th scope="col">HTTPS</th><th scope="col">peak pods</th><th scope="col">nodes</th></tr></thead>
     <tbody>${envs().map(n => `<tr><td><strong>${esc(n)}</strong></td>
+      <td><input type="checkbox" aria-label="prod for ${esc(n)}" data-list="prod" value="${esc(n)}" ${on('prod', n)}></td>
       <td><input type="checkbox" aria-label="HA for ${esc(n)}" data-list="ha" value="${esc(n)}" ${on('ha', n)}></td>
       <td><input type="checkbox" aria-label="Spot for ${esc(n)}" data-list="spot" value="${esc(n)}" ${on('spot', n)}></td>
       <td><input type="checkbox" aria-label="HTTPS for ${esc(n)}" data-list="https" value="${esc(n)}" ${on('https', n)}></td>
@@ -215,7 +216,7 @@ function renderStep() {
       </div>
       <div class="whys">${why('podSize')}${why('machines')}</div>
       <div class="box" id="envtable">${envTable()}</div>
-      <div class="whys">${why('ha', true)}${why('spot', true)}${why('https', true)}${why('pods', true)}</div>
+      <div class="whys">${why('prod', true)}${why('ha', true)}${why('spot', true)}${why('https', true)}${why('pods', true)}</div>
       <div id="domain" class="stack" ${(S.https || []).length ? '' : 'hidden'}>
         <label class="f">domain, e.g. example.com<input type="text" data-k="domain" value="${esc(S.domain)}" autocomplete="off">${err('domain')}</label>
         ${why('domain')}

@@ -31,6 +31,11 @@ variable "env_cidr" {
 variable "ha" {
   type = bool
 }
+
+# true: production. Picks the STABLE release channel, longer backups and denser flow logs.
+variable "prod" {
+  type = bool
+}
 {{- if .Ingress}}
 
 # Public hostname served by the load balancer; null for an env without HTTPS.

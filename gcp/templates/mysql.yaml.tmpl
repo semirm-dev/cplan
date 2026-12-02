@@ -32,7 +32,7 @@ metadata:
   annotations:
     iam.gke.io/gcp-service-account: {{.Env.Name}}-mysql-backup@{{.Env.Project}}.iam.gserviceaccount.com
 ---
-# A full dump plus binlogs every night. The bucket deletes backups after {{if eq .Env.Name "prod"}}30{{else}}7{{end}} days.
+# A full dump plus binlogs every night. The bucket deletes backups after {{if .Env.Prod}}30{{else}}7{{end}} days.
 apiVersion: moco.cybozu.com/v1beta2
 kind: BackupPolicy
 metadata:

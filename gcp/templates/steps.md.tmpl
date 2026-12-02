@@ -66,6 +66,13 @@ Not used by this plan: `10.0.0.0/16` (hub / VPN transit){{range .Reserved}}, `{{
 
 ## {{step}}. One-time bootstrap
 
+Log in twice: once for gcloud, once for the credentials Terraform uses (Application Default Credentials).
+
+```bash
+gcloud auth login
+gcloud auth application-default login
+```
+
 Project IDs and bucket names are global, so someone else may already have one. If so, pick another name and change it in `envs/<env>/main.tf` too.
 
 {{- if .SharedVPC}}
@@ -99,7 +106,7 @@ gcloud billing projects link {{.HostProject}} --billing-account=<BILLING_ACCOUNT
 {{- end}}
 
 # Terraform state, versioned so you can recover from a bad apply
-gcloud storage buckets create gs://{{.StateBucket}} --project={{.Prefix}}-ops --location={{.Region}} --uniform-bucket-level-access
+gcloud storage buckets create gs://{{.StateBucket}} --project={{.Prefix}}-ops --location={{.Region}} --uniform-bucket-level-access --public-access-prevention
 gcloud storage buckets update gs://{{.StateBucket}} --versioning
 ```
 
@@ -126,6 +133,8 @@ terraform -chdir=envs/{{.Name}} plan -out=tfplan
 terraform -chdir=envs/{{.Name}} apply tfplan
 ```
 {{end}}
+Commit the `.terraform.lock.hcl` that `init` writes in each root, so everyone runs the same provider versions.
+
 Enabling the Compute API creates a `default` VPC with wide-open firewall rules unless the org policy above is set. Delete it in each project{{if .SharedVPC}}, `{{.HostProject}}` included{{end}}:
 
 ```bash
@@ -295,6 +304,7 @@ curl -s https://{{.Hostname}}/healthz
 ## Before you go live
 
 - Kubernetes Secrets are encrypted with the KMS key `gke-secrets` (rotated every 90 days). Don't disable or destroy it: every Secret in the cluster becomes unreadable.
+- Every env uses the same local `modules/gke-network`, so a module change hits all envs at their next apply. Once you're live, pin each env to a tagged version (`source = "git::https://...//modules/gke-network?ref=v1.2.0"`) and promote changes dev → prod.
 - All resources carry the labels `env`, `platform` and `managed-by` (`default_labels` in `envs/<env>/main.tf`). Add `team` or `cost-center` there for billing reports.
 - Check the maintenance windows (GKE: weekends 02:00-08:00 UTC{{if .CloudSQL}}, Cloud SQL: Sunday 03:00{{end}}) in `modules/gke-network/main.tf`.
 - Other admission webhooks (Istio, Kyverno) on ports other than 443/10250 need the same kind of firewall rule from the control plane.{{if not .InCluster}} Copy the source range from `gcloud compute firewall-rules list{{if .SharedVPC}} --project={{.HostProject}}{{end}} --filter="name~gke-<env>-gke.*master"`.{{end}}
@@ -320,7 +330,7 @@ curl -s https://{{.Hostname}}/healthz
 - The StorageClass uses `reclaimPolicy: Retain`, so deleting the MySQLCluster leaves its disks behind. Clean them up on purpose with `kubectl get pv` and `gcloud compute disks list`.
 - MySQL major upgrades are your job now: test them in a non-prod env first.
 {{- end}}
-- The cluster{{if .CloudSQL}} and Cloud SQL have{{else}} has{{end}} `deletion_protection = true`{{if .CloudSQL}} (Cloud SQL also `deletion_protection_enabled`){{end}}. To tear an env down, set {{if .CloudSQL}}them{{else}}it{{end}} to `false`, apply, then `terraform destroy`. The KMS key has `prevent_destroy`, and GCP never deletes key rings: `terraform state rm` the key ring and key first, and use a new key ring name if you rebuild the env.{{if .InCluster}} The backup bucket refuses to delete while it holds backups; empty it first if you really mean it.{{end}}
+- The cluster{{if .CloudSQL}} and Cloud SQL have{{else}} has{{end}} `deletion_protection = true`{{if .CloudSQL}} (Cloud SQL also `deletion_protection_enabled`){{end}}. To tear an env down, set {{if .CloudSQL}}them{{else}}it{{end}} to `false`, apply, then `terraform destroy`. The KMS key has `prevent_destroy`, and GCP never deletes key rings: `terraform state rm` the key ring and key first, and use a new key ring name if you rebuild the env. The NAT IPs{{if .Ingress}} and the ingress IP{{end}} have `prevent_destroy` too: `terraform state rm` them to keep the addresses, or remove the lifecycle block to let them go.{{if .InCluster}} The backup bucket refuses to delete while it holds backups; empty it first if you really mean it.{{end}}
 
 {{- define "webhook-firewall"}}**Let the control plane reach the {{if .MOCO}}MOCO{{else}}CNPG{{end}} webhook.** The operator's admission webhook listens on 9443. Private GKE clusters only let the control plane reach nodes on 443 and 10250, so without this rule `kubectl apply` of a `{{if .MOCO}}MySQLCluster{{else}}Cluster{{end}}` fails with `failed calling webhook ... context deadline exceeded`. The rule copies its source range from GKE's own control-plane rule:
 

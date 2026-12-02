@@ -37,6 +37,7 @@ module "gke_network" {
   location          = "{{.Env.Location}}"
   env_cidr          = "{{.Env.CIDR.Env}}"
   ha                = {{.Env.HA}}
+  prod              = {{.Env.Prod}}
 {{- if not .Plan.SharedVPC}}
   nat_ip_count      = {{.Env.NATIPs}}
 {{- end}}

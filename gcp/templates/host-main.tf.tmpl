@@ -47,6 +47,7 @@ module "{{.Name}}" {
 
   service_project = "{{.Project}}"
   env             = "{{.Name}}"
+  prod            = {{.Prod}}
   region          = "{{$.Region}}"
   env_cidr        = "{{.CIDR.Env}}"
   nat_ip_count    = {{.NATIPs}}

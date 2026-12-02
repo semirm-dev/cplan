@@ -33,6 +33,7 @@ type State struct {
 	Base   plan.Answers
 	Envs   string             // comma-separated env names
 	HA     []string           // env names
+	Prod   []string           // env names
 	Spot   []string           // env names
 	HTTPS  []string           // env names
 	Pods   map[string]*string // peak pods per env name; pointers so fields can bind to them
@@ -70,7 +71,7 @@ func (s *State) EnvNames() []string { return SplitList(s.Envs) }
 // AvoidRanges are the ranges offered to keep clear.
 func (s *State) AvoidRanges() []Range { return append(slices.Clone(s.Prov.Avoid), K8sRanges...) }
 
-// Sync gives new env names their defaults (dev on Spot, the rest HA) and forgets
+// Sync gives new env names their defaults (dev on Spot, the rest HA, prod marked prod) and forgets
 // removed ones, keeping what was chosen for the envs that stayed.
 func (s *State) Sync() {
 	names := s.EnvNames()
@@ -86,6 +87,9 @@ func (s *State) Sync() {
 		} else {
 			s.HA = append(s.HA, n)
 		}
+		if n == "prod" {
+			s.Prod = append(s.Prod, n)
+		}
 	}
 	for n := range s.Pods {
 		if !slices.Contains(names, n) {
@@ -94,7 +98,7 @@ func (s *State) Sync() {
 		}
 	}
 	gone := func(e string) bool { return !slices.Contains(names, e) }
-	s.HA, s.Spot, s.HTTPS = slices.DeleteFunc(s.HA, gone), slices.DeleteFunc(s.Spot, gone), slices.DeleteFunc(s.HTTPS, gone)
+	s.HA, s.Prod, s.Spot, s.HTTPS = slices.DeleteFunc(s.HA, gone), slices.DeleteFunc(s.Prod, gone), slices.DeleteFunc(s.Spot, gone), slices.DeleteFunc(s.HTTPS, gone)
 }
 
 func (s *State) Answers() (plan.Answers, error) {
@@ -257,7 +261,7 @@ func (s *State) answersWith(other string) (plan.Answers, error) {
 		if err != nil {
 			return a, fmt.Errorf("%s: peak pods %q is not a number", name, *s.Pods[name])
 		}
-		e := plan.EnvAnswer{Name: name, HA: slices.Contains(s.HA, name), Spot: slices.Contains(s.Spot, name),
+		e := plan.EnvAnswer{Name: name, HA: slices.Contains(s.HA, name), Prod: slices.Contains(s.Prod, name), Spot: slices.Contains(s.Spot, name),
 			HTTPS: slices.Contains(s.HTTPS, name), PeakPods: n}
 		if b := strings.TrimSpace(*s.Blocks[name]); b != "" {
 			if e.Block, err = netip.ParsePrefix(b); err != nil {

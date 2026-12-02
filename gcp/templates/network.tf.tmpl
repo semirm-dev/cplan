@@ -41,7 +41,7 @@ resource "google_compute_subnetwork" "gke" {
 
   log_config {
     aggregation_interval = "INTERVAL_5_SEC"
-    flow_sampling        = var.env == "prod" ? 0.2 : 0.1 # cost grows with traffic; raise while investigating
+    flow_sampling        = var.prod ? 0.2 : 0.1 # cost grows with traffic; raise while investigating
     metadata             = "INCLUDE_ALL_METADATA"
   }
 }
@@ -68,6 +68,10 @@ resource "google_compute_address" "nat" {
   count  = var.nat_ip_count
   name   = "${var.env}-nat-${var.region}-${count.index}"
   region = var.region
+
+  lifecycle {
+    prevent_destroy = true # partners allowlist these; a new IP breaks their firewall rules
+  }
 {{- if not .SharedVPC}}
 
   depends_on = [google_project_service.apis]

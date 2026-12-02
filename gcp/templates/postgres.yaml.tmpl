@@ -35,7 +35,7 @@ spec:
       compression: gzip
     data:
       compression: gzip
-  retentionPolicy: "{{if eq .Env.Name "prod"}}30d{{else}}7d{{end}}"
+  retentionPolicy: "{{if .Env.Prod}}30d{{else}}7d{{end}}"
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster

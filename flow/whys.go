@@ -31,13 +31,17 @@ func (s *State) Whys() map[string]Why {
 			"HTTP to HTTPS. The Gateway is a cloud load balancer, billed per env.\n\n" +
 			"On for anything people reach from the internet. Off for internal-only envs, or when another edge " +
 			"(a CDN, an existing load balancer) already takes the traffic. Many teams keep dev internal."},
-		"domain": {"Domain", "prod serves app.<domain>, every other env app.<env>.<domain>.\n\n" +
+		"domain": {"Domain", "A prod env serves app.<domain>, every other env app.<env>.<domain>.\n\n" +
 			"After applying, you add an A record per env pointing at its IP, and a CNAME that proves you own the " +
 			"domain so the certificate can be issued. STEPS.md lists both. Only envs with HTTPS on get a hostname."},
 		"sharedVpc": {"Shared VPC", "One host project, <prefix>-net, owns every env's network; the env projects " +
 			"attach to it and only run the clusters and databases. A central team can then own routing, firewall " +
 			"and NAT for all envs.\n\nNeeds a GCP organization. Common in bigger orgs. Off: each env project owns " +
 			"its own network, the simpler default."},
+		"prod": {"Prod", "Marks a production env. It gets the STABLE GKE release channel (dev and test envs on " +
+			"REGULAR get each upgrade first), at least 2 NAT IPs, 30-day database backups instead of 7, bigger " +
+			"database machines and denser flow log sampling. With HTTPS it serves app.<domain>.\n\n" +
+			"Tick it for every env that serves real users, whatever its name."},
 		"ha": {"HA", "A regional cluster: control plane and nodes spread over 3 zones. It survives " +
 			"a zone outage and the Kubernetes API stays up during upgrades. A managed database gets a standby " +
 			"in another zone; CloudNativePG or MOCO run 3 instances, one per zone.\n\nCosts roughly 2-3x the nodes " +

@@ -78,6 +78,7 @@ type Answers struct {
 type EnvAnswer struct {
 	Name     string
 	HA       bool
+	Prod     bool         // production: stable upgrades, longer backup retention, bigger databases
 	PeakPods int          // app pods at peak, all replicas, HPA max included
 	Spot     bool         // app nodes on Spot VMs: much cheaper, can be reclaimed any time
 	HTTPS    bool         // public HTTPS entrypoint: static IP, managed cert, Gateway
