@@ -174,7 +174,8 @@ func (s *State) BlockReason(name string) string {
 	}
 	i := slices.IndexFunc(a.Envs, func(e plan.EnvAnswer) bool { return e.Name == name })
 	app, db, err := s.Prov.PeakNodes(a, a.Envs[i])
-	b, perr := netip.ParsePrefix(s.Suggested()[name])
+	sug := s.Suggested()
+	b, perr := netip.ParsePrefix(sug[name])
 	if err != nil || perr != nil {
 		return ""
 	}
@@ -183,11 +184,20 @@ func (s *State) BlockReason(name string) string {
 	if db > 0 {
 		nodes = fmt.Sprintf("needs %d app + %d database nodes at peak", app, db)
 	}
+	// Slices are fixed fractions of the block, so only a smaller block puts them at other offsets.
+	shape := ""
+	for _, e := range a.Envs {
+		if o, err := netip.ParsePrefix(sug[e.Name]); err == nil && o.Bits() < b.Bits() {
+			shape = fmt.Sprintf(" · smaller than %s's /%d, so its slices sit at other offsets", e.Name, o.Bits())
+			break
+		}
+	}
+
 	fits := s.Prov.MaxNodes(b.Bits())
 	if a.Envs[i].Block.IsValid() {
-		return fmt.Sprintf("%s · your /%d fits %d", nodes, b.Bits(), fits)
+		return fmt.Sprintf("%s · your /%d fits %d%s", nodes, b.Bits(), fits, shape)
 	}
-	return fmt.Sprintf("%s · sized for %d nodes (%d× peak) · /%d fits %d", nodes, (app+db)*s.Prov.Headroom, s.Prov.Headroom, b.Bits(), fits)
+	return fmt.Sprintf("%s · sized for %d nodes (%d× peak) · /%d fits %d%s", nodes, (app+db)*s.Prov.Headroom, s.Prov.Headroom, b.Bits(), fits, shape)
 }
 
 // CheckBlocks checks that every env gets a block that overlaps nothing.
@@ -253,7 +263,9 @@ func (s *State) answersWith(other string) (plan.Answers, error) {
 			if e.Block, err = netip.ParsePrefix(b); err != nil {
 				return a, fmt.Errorf("%s: %q is not a CIDR, e.g. 10.50.0.0/16", name, b)
 			}
-			e.Block = e.Block.Masked()
+			if m := e.Block.Masked(); m != e.Block {
+				return a, fmt.Errorf("%s: %s must start on a multiple of its size: use %s or %s", name, b, m, plan.NextRegion(m))
+			}
 		}
 		a.Envs = append(a.Envs, e)
 	}

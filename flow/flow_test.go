@@ -67,6 +67,9 @@ func TestStateBlocks(t *testing.T) {
 	if got := s.Suggested(); got["dev"] != "10.10.0.0/19" || got["prod"] != "10.30.0.0/18" {
 		t.Errorf("suggested = %v", got)
 	}
+	if got := s.BlockReason("dev"); !strings.HasSuffix(got, " · smaller than stg's /18, so its slices sit at other offsets") {
+		t.Errorf("shape hint = %q", got)
+	}
 
 	*s.Pods["dev"] = "100"
 	if got := s.BlockReason("dev"); got != "needs 5 nodes at peak · sized for 40 nodes (8× peak) · /18 fits 64" {
@@ -79,7 +82,7 @@ func TestStateBlocks(t *testing.T) {
 	*s.Pods["dev"], *s.Blocks["dev"] = "20", ""
 
 	s.Base.Database = plan.DatabaseCNPG // database nodes take pod IPs too
-	if got := s.BlockReason("dev"); got != "needs 4 app + 1 database nodes at peak · sized for 40 nodes (8× peak) · /18 fits 64" {
+	if got := s.BlockReason("dev"); got != "needs 4 app + 1 database nodes at peak · sized for 40 nodes (8× peak) · /18 fits 64 · smaller than stg's /17, so its slices sit at other offsets" {
 		t.Errorf("reason with CNPG = %q", got)
 	}
 	s.Base.Database = plan.DatabaseNone
@@ -109,6 +112,10 @@ func TestStateBlocks(t *testing.T) {
 	*s.Blocks["dev"] = "10.60.0.0/20"
 	if err := s.CheckBlocks(); err == nil || err.Error() != "dev: block 10.60.0.0/20 must be a /12 to /19" {
 		t.Errorf("a /20 should be rejected, got %v", err)
+	}
+	*s.Blocks["dev"] = "10.60.16.0/19"
+	if err := s.CheckBlocks(); err == nil || err.Error() != "dev: 10.60.16.0/19 must start on a multiple of its size: use 10.60.0.0/19 or 10.60.32.0/19" {
+		t.Errorf("a misaligned block should be rejected, got %v", err)
 	}
 	*s.Blocks["dev"] = ""
 	*s.Blocks["prod"] = "10.50.0.0/19"
