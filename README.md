@@ -8,6 +8,7 @@ Right now it does Google Cloud (GKE). AWS and Azure show up in the picker as "co
 make                       # list targets
 make run                   # questions in the browser on http://localhost:8080, plan downloads as a zip
 make dev                   # same with live reload on http://localhost:8090 (air rebuilds on .go/.html changes)
+make deploy                # build with Cloud Build and deploy to Cloud Run (REGION=europe-west1, active gcloud project)
 ```
 
 ## What it asks
@@ -20,7 +21,7 @@ make dev                   # same with live reload on http://localhost:8090 (air
 - **HA per env:** regional cluster across 3 zones, plus a regional Cloud SQL instance or 3 CloudNativePG/MOCO instances, one per zone.
 - **Typical pod size, machine family and peak pods per env.** These decide node count and machine type, and the form shows the result as you type.
 - **Ranges not to use:** common clashes (GCP auto-mode, kubeadm/k3s defaults) plus your own on-prem/VPN ranges.
-- **Block per env:** empty takes the suggested block, or type your own (`/12` to `/19`), e.g. one your network team gave you. It's checked for overlaps and for room for the env's nodes.
+- **Block per env:** empty takes the suggested block, or type your own (`/12` to `/19`), e.g. one your network team gave you. It has to start on a multiple of its size (`10.10.32.0/19` works, `10.10.16.0/19` doesn't), and the `?` next to the field lists the valid starts per size. It's checked for overlaps and for room for the env's nodes.
 
 Every answer is checked as you type, and each question says why you'd want it and what we'd pick.
 

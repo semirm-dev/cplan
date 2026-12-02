@@ -115,3 +115,10 @@ module, Cluster.dev). No order.
   the `-web` and `-out` flags were removed. The plan tab shows how each env block is cut up.
 - **v0.12.1: clearer plan tab.** Each number shows up once: the top table lost BLOCK and POD
   RANGE, the address plan is the 10.0.0.0/8 map, and the IP legend sits on the Network step.
+- **v0.13.0: misaligned blocks rejected.** A typed block that doesn't start on a multiple of
+  its size used to be rounded down quietly; now it's an error that names the two nearest valid
+  blocks. An env smaller than another gets a note that its slices sit at other offsets. Also a
+  Dockerfile and `make deploy` for Cloud Run.
+- **v0.14.0: valid starts popup.** A `?` next to the block field shows, per size, which part
+  of the address must be a multiple of what, its IPs and the nodes it fits. It replaces the
+  separate IP legend tables.
