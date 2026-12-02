@@ -13,6 +13,10 @@ modules/shared-vpc/    one env's network in the host, attached to its env projec
 k8s/<env>/             {{if .Ingress}}Gateway + app wiring (HTTPS envs){{end}}{{if and .Ingress .InCluster}}, {{end}}{{if .InCluster}}{{.Engine}} cluster + backups{{end}}
 {{- end}}
 ```
+{{- if or .Ingress .InCluster}}
+
+The files in `k8s/` are a starting point. Adjust them to fit your setup and tools: put them in your Helm charts, sync them with Argo CD or Flux, or apply them with kubectl as shown below.
+{{- end}}
 
 ## Environments
 

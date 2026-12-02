@@ -44,6 +44,8 @@ network/main.tf          Shared VPC only: the host project, applied before the e
 modules/shared-vpc/      Shared VPC only: one env's network in the host, attached to its project
 ```
 
+The `k8s/` manifests are examples. Change them to fit your tools: Helm charts, Argo CD, Flux or plain kubectl.
+
 ## Layout
 
 ```
