@@ -52,9 +52,17 @@ func TestAllocate(t *testing.T) {
 	}
 }
 
+func TestAllocateOffTens(t *testing.T) {
+	// A /12 pair starts on a multiple of 32: 10.160 is the only round ten, and it's reserved.
+	blocks, err := plan.Allocate([]int{12}, []netip.Prefix{netip.MustParsePrefix("10.128.0.0/9")})
+	if err != nil || blocks[0].String() != "10.32.0.0/12" {
+		t.Errorf("blocks = %v, %v; want 10.32.0.0/12", blocks, err)
+	}
+}
+
 func TestAllocateNoSpace(t *testing.T) {
-	// 10.0.0.0/9 leaves 10.130-10.250: 13 slots.
-	_, err := plan.Allocate(slices.Repeat([]int{16}, 14), []netip.Prefix{netip.MustParsePrefix("10.0.0.0/9")})
+	// 10.0.0.0/9 leaves 10.128-10.255: 64 slots of a /16 and its 2nd-region twin.
+	_, err := plan.Allocate(slices.Repeat([]int{16}, 65), []netip.Prefix{netip.MustParsePrefix("10.0.0.0/9")})
 	if !errors.Is(err, plan.ErrNoSpace) {
 		t.Errorf("err = %v, want ErrNoSpace", err)
 	}

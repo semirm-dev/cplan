@@ -180,11 +180,14 @@ func Allocate(sizes []int, reserved []netip.Prefix) ([]netip.Prefix, error) {
 
 	var blocks []netip.Prefix
 	for i, bits := range sizes {
-		for octet := 10; octet < 256 && len(blocks) == i; octet += 10 {
-			pair := netip.PrefixFrom(netip.AddrFrom4([4]byte{10, byte(octet), 0, 0}), bits-1)
-			if pair.Masked() == pair && !slices.ContainsFunc(taken, pair.Overlaps) {
-				blocks = append(blocks, netip.PrefixFrom(pair.Addr(), bits))
-				taken = append(taken, pair)
+		// Round tens read best (10.10, 10.20); then any start the pair aligns to, which large blocks need.
+		for _, step := range []int{10, 1 << max(0, 17-bits)} {
+			for octet := step; octet < 256 && len(blocks) == i; octet += step {
+				pair := netip.PrefixFrom(netip.AddrFrom4([4]byte{10, byte(octet), 0, 0}), bits-1)
+				if pair.Masked() == pair && !slices.ContainsFunc(taken, pair.Overlaps) {
+					blocks = append(blocks, netip.PrefixFrom(pair.Addr(), bits))
+					taken = append(taken, pair)
+				}
 			}
 		}
 		if len(blocks) == i {
