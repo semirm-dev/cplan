@@ -112,6 +112,26 @@ ul.checks { margin: 0; padding: 0; list-style: none; display: flex; flex-directi
 <script>
 const STEPS = ['project', 'environments', 'network', 'review'];
 const TABS = [['plan', 'plan'], ['steps', 'STEPS.md'], ['files', 'files']];
+// FILE_ABOUT says what each generated folder and file is; per-env paths are keyed with <env>.
+const FILE_ABOUT = {
+  'STEPS.md': 'the plan and what to run, in order',
+  '.gitignore': 'keeps Terraform state and plan files out of git',
+  'modules/gke-network/': 'shared Terraform module, same code for every env',
+  'modules/gke-network/main.tf': 'GKE cluster, node pools, KMS key; VPC, NAT, firewall, database, backups, HTTPS cert as chosen',
+  'modules/gke-network/variables.tf': 'inputs each env sets',
+  'modules/gke-network/outputs.tf': 'cluster name, NAT IPs and other values STEPS.md reads',
+  'network/': 'Shared VPC host project, applied before the envs',
+  'network/main.tf': "every env's network, attached to its env project",
+  'modules/shared-vpc/': "one env's network in the host project",
+  'modules/shared-vpc/main.tf': 'VPC, subnets, NAT, firewall, and the env project attachment',
+  'envs/<env>/': 'one Terraform root per env, applied on its own',
+  'envs/<env>/main.tf': 'state backend, provider, sizes and address ranges',
+  'k8s/<env>/': 'Kubernetes manifests, applied with kubectl after Terraform',
+  'k8s/<env>/gateway.yaml': 'public HTTPS Gateway, redirects HTTP to HTTPS',
+  'k8s/<env>/app.yaml': 'placeholder route and health check for your app; edit it',
+  'k8s/<env>/postgres.yaml': 'CloudNativePG cluster, backups to GCS, NetworkPolicy',
+  'k8s/<env>/mysql.yaml': 'MOCO MySQL cluster, backups to GCS, NetworkPolicy',
+};
 const STEP_OF = f => f.startsWith('pods.') ? 1 : f === 'network' ? 2 : f === 'envs' ? 1 : 0;
 let S = {}, V = null, step = 0, tab = 'plan', seq = 0, timer = 0;
 
@@ -255,7 +275,7 @@ function update() {
   }
 
   $('#tabs').innerHTML = TABS.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === tab}">${l}${k === 'files' && V.files ? ` (${V.files.length})` : ''}</button>`).join('');
-  $('#out').innerHTML = { plan: () => [planText(), V.address && `<span class="dim">address plan · 10.0.0.0/8</span>\n` + addressText(), slicesHTML()].filter(Boolean).join('\n\n'), steps: () => V.steps ? md(V.steps) : `<span class="acc">${esc(V.buildError)}</span>`, files: () => esc((V.files || []).join('\n') || V.buildError) }[tab]();
+  $('#out').innerHTML = { plan: () => [planText(), V.address && `<span class="dim">address plan · 10.0.0.0/8</span>\n` + addressText(), slicesHTML()].filter(Boolean).join('\n\n'), steps: () => V.steps ? md(V.steps) : `<span class="acc">${esc(V.buildError)}</span>`, files: () => V.files ? filesText() : esc(V.buildError) }[tab]();
   $('#out').className = tab === 'steps' && V.steps ? 'md' : '';
   $('#status').innerHTML = V.buildError ? `status: <strong class="acc">fix ${bad.size} step${bad.size === 1 ? '' : 's'}</strong>` : 'status: <strong>ok</strong>';
   $('#files').textContent = V.files ? `${V.files.length} files` : '';
@@ -312,6 +332,16 @@ function startsHTML() {
     <table><thead><tr><th scope="col">size</th><th scope="col">IPs</th><th scope="col">part to check</th><th scope="col">step</th><th scope="col">can start at</th><th scope="col">fits nodes</th></tr></thead>
     <tbody>${rows}</tbody></table>
     <p class="hint">fits nodes: half the block is for pods and each node takes 128 pod IPs. A /19 has 4,096 pod IPs, so 32 nodes. The 128 is 64 max pods per node, doubled by GKE so a restarting pod always has a free IP. 64 balances nodes against pods: more pods per node means fewer nodes per block.</p></div>`;
+}
+
+// filesText lists the generated files under their folders, each with what it is.
+function filesText() {
+  const seen = new Set(), w = Math.max(...V.files.map(f => f.length)) + 4;
+  return V.files.map(f => {
+    const key = f.replace(/^(envs|k8s)\/[^/]+\//, '$1/<env>/'), dir = key.slice(0, key.lastIndexOf('/') + 1);
+    const head = dir && !seen.has(dir) ? (seen.add(dir), `\n<strong>${esc(dir)}</strong>  <span class="dim">${esc(FILE_ABOUT[dir])}</span>\n`) : '';
+    return `${head}  ${esc(f.padEnd(w))}<span class="dim">${esc(FILE_ABOUT[key])}</span>`;
+  }).join('\n');
 }
 
 // slicesHTML is how each env's block is cut up: one table per env.

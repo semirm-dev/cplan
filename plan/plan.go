@@ -13,7 +13,6 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 )
 
 // Database is which database runs where, if any.
@@ -300,15 +299,6 @@ func Count(n int) string {
 		s = s[:i] + "," + s[i:]
 	}
 	return s
-}
-
-// Legend is a Markdown table of how many IPs each size from /from to /to holds.
-func Legend(from, to int) string {
-	lines := []string{"| Size | IPs |", "|---|---:|"}
-	for bits := from; bits <= to; bits++ {
-		lines = append(lines, fmt.Sprintf("| `/%d` | %s |", bits, IPs(netip.PrefixFrom(netip.IPv4Unspecified(), bits))))
-	}
-	return strings.Join(lines, "\n")
 }
 
 // Subnet is Terraform's cidrsubnet() for IPv4.

@@ -34,10 +34,6 @@ HA means a regional cluster (control plane and nodes in 3 zones){{if .CloudSQL}}
 
 Each env gets its own block from `10.0.0.0/8`, sized for its load: the smallest from `/19` up whose pod range holds 8 times the nodes it needs at peak. Every block is cut up the same way. Nothing overlaps, so you can peer the VPCs or add a VPN later without renumbering.
 
-IPs per range size:
-
-{{legend 12 26}}
-
 Half of each block goes to pods. Each node takes 128 pod IPs (a `/25`) for its up to 64 pods, double so a new pod never gets an IP a deleted one just had. So max nodes is the pod range's IPs divided by 128. The other ranges are small, and about a third of the block stays free for a second pod range or new subnets.
 
 | Env | Env block | Max nodes | Nodes | Services | Proxy-only |{{if .CloudSQL}} Private services (Cloud SQL) |{{end}} Pods | Kept free for a 2nd region |
