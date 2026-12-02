@@ -166,6 +166,12 @@ func TestTerraformValidate(t *testing.T) {
 		"cloudsql-mysql":  func(a *plan.Answers) { a.Database = plan.DatabaseManagedMySQL },
 		"moco":            func(a *plan.Answers) { a.Database = plan.DatabaseMOCO; setHTTPS(a, false) },
 		"shared-minimal":  func(a *plan.Answers) { a.Database, a.SharedVPC = plan.DatabaseNone, true; setHTTPS(a, false) },
+		"node-overrides": func(a *plan.Answers) {
+			a.Database = plan.DatabaseCNPG
+			a.Envs[0].NodeMin, a.Envs[0].NodeMax, a.Envs[0].MaxPods = 1, 10, 32
+			a.Envs[2].NodeMax, a.Envs[2].MaxPods = 9, 110
+		},
+		"shared-max-pods": func(a *plan.Answers) { a.SharedVPC = true; a.Envs[2].MaxPods = 110 },
 	}
 
 	for name, mutate := range variants {
@@ -538,6 +544,42 @@ func TestNewNodeLimits(t *testing.T) {
 	}
 	if app, _, _ := gcp.PeakNodes(a, a.Envs[0]); app != 10 {
 		t.Errorf("peak nodes = %d, want the override 10", app)
+	}
+}
+
+func TestMaxNodes(t *testing.T) {
+	// GKE gives each node twice its max pods in pod IPs, rounded up to a power of 2.
+	for _, tt := range []struct{ block, maxPods, want int }{{19, 64, 32}, {19, 32, 64}, {19, 110, 16}, {16, 64, 256}} {
+		if got := gcp.MaxNodes(tt.block, tt.maxPods); got != tt.want {
+			t.Errorf("MaxNodes(/%d, %d pods) = %d, want %d", tt.block, tt.maxPods, got, tt.want)
+		}
+	}
+}
+
+func TestNewMaxPods(t *testing.T) {
+	a := answers()
+	a.Envs[2].MaxPods = 110
+	files := render(t, a)
+	if env := string(files["envs/prod/main.tf"]); !strings.Contains(env, "max_pods_per_node = 110") {
+		t.Errorf("prod main.tf doesn't set max pods:\n%s", env)
+	}
+	if env := string(files["envs/dev/main.tf"]); !strings.Contains(env, "max_pods_per_node = 64") {
+		t.Errorf("dev main.tf should keep the default 64")
+	}
+
+	for _, m := range []int{16, 300} {
+		a.Envs[2].MaxPods = m
+		if _, err := gcp.New(a); err == nil {
+			t.Errorf("%d pods per node should be rejected", m)
+		}
+	}
+}
+
+func TestBlocksNodeMaxOverLargest(t *testing.T) {
+	a := answers()
+	a.Envs[0].NodeMax = 5000 // a /12 holds 4096 nodes at 64 pods each
+	if _, err := gcp.Blocks(a); err == nil {
+		t.Error("a node max no block can hold should be rejected")
 	}
 }
 

@@ -86,6 +86,7 @@ type EnvAnswer struct {
 	Bits     int          // size of the suggested block when Block is zero, e.g. 18 for a /18; zero means /16
 	NodeMin  int          // app node pool floor the user set; zero means calculated
 	NodeMax  int          // app node pool ceiling the user set; zero means calculated
+	MaxPods  int          // max pods per node the user set; zero means the provider's default
 }
 
 // Validate checks everything except the region, which only the provider knows.

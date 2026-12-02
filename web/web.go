@@ -5,6 +5,7 @@ package web
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -42,6 +43,7 @@ type state struct {
 	Blocks   map[string]string `json:"blocks"`
 	NodeMin  map[string]string `json:"nodeMin"`
 	NodeMax  map[string]string `json:"nodeMax"`
+	MaxPods  map[string]string `json:"maxPods"`
 	Machines map[string]string `json:"machines"`
 	Avoid    []string          `json:"avoid"`
 	Other    string            `json:"other"`
@@ -51,7 +53,7 @@ func toState(s *flow.State) state {
 	ws := state{
 		Provider: s.Prov.Key, Prefix: s.Base.Prefix, Envs: s.Envs, Region: s.Base.Region,
 		Database: s.Base.Database, Domain: s.Base.Domain, Shared: s.Base.SharedVPC,
-		PodSize: s.Base.PodSize, Machines: s.Machines, NodeMin: s.NodeMin, NodeMax: s.NodeMax,
+		PodSize: s.Base.PodSize, Machines: s.Machines, NodeMin: s.NodeMin, NodeMax: s.NodeMax, MaxPods: s.MaxPods,
 		HA: s.HA, Prod: s.Prod, Spot: s.Spot, HTTPS: s.HTTPS, Avoid: s.Avoid, Other: s.Other,
 		Pods: map[string]string{}, Blocks: map[string]string{},
 	}
@@ -72,7 +74,8 @@ type view struct {
 	AvoidOpts  []flow.Range             `json:"avoidOptions"`
 	Suggested  map[string]string        `json:"suggested"`
 	Reasons    map[string]string        `json:"reasons"` // per env, why it gets its block
-	Sizes      []size                   `json:"sizes"`   // block sizes the slider offers, largest first
+	Sizes      map[string][]size        `json:"sizes"`   // per env, block sizes the slider offers, largest first
+	MaxPods    []int                    `json:"maxPods"` // max pods per node choices, the default first
 	Peaks      map[string]int           `json:"peaks"`   // per env, nodes it needs at peak (app + database)
 	Headroom   int                      `json:"headroom"`
 	Address    *flow.AddressPlan        `json:"address"`
@@ -111,16 +114,24 @@ func newView(s *flow.State) view {
 	for _, n := range s.EnvNames() {
 		v.Reasons[n] = s.BlockReason(n)
 	}
-	for b := s.Prov.LargestBlock; b <= s.Prov.SmallestBlock; b++ {
-		v.Sizes = append(v.Sizes, size{b, s.Prov.MaxNodes(b), s.Prov.MaxNodes(b) * s.Prov.PodsPerNode})
-	}
+	maxPods := map[string]int{}
 	if a, err := s.Answers(); err == nil {
 		for _, e := range a.Envs {
+			maxPods[e.Name] = e.MaxPods
 			if app, db, err := s.Prov.PeakNodes(a, e); err == nil {
 				v.Peaks[e.Name] = app + db
 			}
 		}
 	}
+	v.Sizes = map[string][]size{}
+	for _, n := range s.EnvNames() {
+		mp := cmp.Or(maxPods[n], s.Prov.MaxPods)
+		for b := s.Prov.LargestBlock; b <= s.Prov.SmallestBlock; b++ {
+			nodes := s.Prov.MaxNodes(b, mp)
+			v.Sizes[n] = append(v.Sizes[n], size{b, nodes, nodes * mp})
+		}
+	}
+	v.MaxPods = append([]int{s.Prov.MaxPods}, slices.DeleteFunc(slices.Clone(s.Prov.MaxPodsChoice), func(m int) bool { return m == s.Prov.MaxPods })...)
 	v.State, v.EnvNames = toState(s), s.EnvNames()
 	for _, p := range flow.Providers {
 		key := p.Key
@@ -251,6 +262,7 @@ func readState(w http.ResponseWriter, r *http.Request) (*flow.State, error) {
 	maps.Copy(s.Machines, ws.Machines)
 	maps.Copy(s.NodeMin, ws.NodeMin)
 	maps.Copy(s.NodeMax, ws.NodeMax)
+	maps.Copy(s.MaxPods, ws.MaxPods)
 	s.Envs, s.HA, s.Prod, s.Spot, s.HTTPS, s.Avoid, s.Other = ws.Envs, ws.HA, ws.Prod, ws.Spot, ws.HTTPS, ws.Avoid, ws.Other
 	for name, pods := range ws.Pods {
 		block := ws.Blocks[name]

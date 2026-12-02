@@ -4,9 +4,11 @@
 package gcp
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
+	"math/bits"
 	"net/netip"
 	"slices"
 	"strings"
@@ -17,7 +19,7 @@ import (
 const (
 	DefaultRegion = "europe-west1"
 
-	// MaxPodsPerNode matches default_max_pods_per_node in the module: a /25 per node.
+	// MaxPodsPerNode is the default max_pods_per_node: a /25 of pod IPs per node.
 	MaxPodsPerNode = 64
 
 	// Env blocks go from /12 to /19. Below /19 the proxy-only subnet (1/128 of the
@@ -193,23 +195,24 @@ func (p Plan) Table() (headers []string, rows [][]string) {
 }
 
 type Env struct {
-	Name        string
-	Project     string
-	HA          bool
-	Prod        bool
-	Location    string // the region for HA, a single zone otherwise
-	Hostname    string // empty without HTTPS
-	PeakPods    int
-	Family      string // node machine family, e.g. e2-standard
-	MachineType string
-	DiskType    string // node boot disk, set by the machine family
-	Spot        bool
-	NodeMin     int
-	NodeMax     int
-	PodsPerNode int // how many pods of the chosen size fit on one node
-	NATIPs      int
-	CIDR        Ranges
-	DB          DBSize // only used with an in-cluster database
+	Name           string
+	Project        string
+	HA             bool
+	Prod           bool
+	Location       string // the region for HA, a single zone otherwise
+	Hostname       string // empty without HTTPS
+	PeakPods       int
+	Family         string // node machine family, e.g. e2-standard
+	MachineType    string
+	DiskType       string // node boot disk, set by the machine family
+	Spot           bool
+	NodeMin        int
+	NodeMax        int
+	PodsPerNode    int // how many pods of the chosen size fit on one node
+	MaxPodsPerNode int // GKE's cap per node, whatever the size: sets each node's share of pod IPs
+	NATIPs         int
+	CIDR           Ranges
+	DB             DBSize // only used with an in-cluster database
 }
 
 // Machine is the node machine type, marked when it runs on Spot VMs.
@@ -219,6 +222,9 @@ func (e Env) Machine() string {
 	}
 	return e.MachineType
 }
+
+// BlockNodes is how many nodes the env's block holds at its max pods per node.
+func (e Env) BlockNodes() int { return MaxNodes(e.CIDR.Env.Bits(), e.MaxPodsPerNode) }
 
 // MaxPods is how many app pods fit when the autoscaler reaches NodeMax.
 func (e Env) MaxPods() int { return e.NodeMax * e.PodsPerNode }
@@ -275,17 +281,18 @@ func New(a plan.Answers) (Plan, error) {
 			return Plan{}, errors.New(`env "net" clashes with the Shared VPC host project, rename it`)
 		}
 		env := Env{
-			Name:     e.Name,
-			Project:  a.Prefix + "-" + e.Name,
-			HA:       e.HA,
-			Prod:     e.Prod,
-			PeakPods: e.PeakPods,
-			Spot:     e.Spot,
-			Family:   e.Machines,
-			DiskType: Families[e.Machines],
-			Location: a.Region,
-			CIDR:     split(blocks[i]),
-			DB:       dbSize(e.Name, e.Prod, e.HA),
+			Name:           e.Name,
+			Project:        a.Prefix + "-" + e.Name,
+			HA:             e.HA,
+			Prod:           e.Prod,
+			PeakPods:       e.PeakPods,
+			Spot:           e.Spot,
+			Family:         e.Machines,
+			DiskType:       Families[e.Machines],
+			Location:       a.Region,
+			CIDR:           split(blocks[i]),
+			DB:             dbSize(e.Name, e.Prod, e.HA),
+			MaxPodsPerNode: maxPods(e),
 		}
 		if !e.HA {
 			env.Location = a.Region + "-" + Regions[a.Region][:1] // the region's first zone
@@ -319,10 +326,16 @@ func CheckRegion(s string) error {
 	return nil
 }
 
-// SizeNodes sizes the app node pool with a GCP machine family and pod range limits.
-func SizeNodes(peakPods int, size plan.PodSize, ha bool, family string) (plan.NodePool, error) {
+// SizeNodes sizes the app node pool with a GCP machine family and pod range limits, each
+// node running up to maxPods pods.
+func SizeNodes(peakPods int, size plan.PodSize, ha bool, family string, maxPods int) (plan.NodePool, error) {
 	if _, ok := Families[family]; !ok {
 		return plan.NodePool{}, fmt.Errorf("machine family %q: use e2-standard, n2d-standard, t2d-standard or n4-standard", family)
+	}
+	// GKE allows 8 to 256. Below 32 the nodes subnet (1/64 of the block, minus GCP's 4
+	// reserved IPs) runs out before the pod range, so MaxNodes would overstate.
+	if maxPods < 32 || maxPods > 256 {
+		return plan.NodePool{}, fmt.Errorf("max pods per node %d: use 32 to 256", maxPods)
 	}
 
 	var machines []plan.Machine
@@ -331,21 +344,28 @@ func SizeNodes(peakPods int, size plan.PodSize, ha bool, family string) (plan.No
 		m.CPU, m.Mem = Allocatable(float64(cpu), float64(4*cpu))
 		machines = append(machines, m)
 	}
-	return plan.SizeNodes(peakPods, size, ha, machines, MaxPodsPerNode, MaxNodes(LargestBlock))
+	return plan.SizeNodes(peakPods, size, ha, machines, maxPods, MaxNodes(LargestBlock, maxPods))
 }
 
 // appPool is env e's app node pool: sized from its peak, then the user's node min and max.
 func appPool(a plan.Answers, e plan.EnvAnswer) (plan.NodePool, error) {
-	pool, err := SizeNodes(e.PeakPods, a.PodSize, e.HA, e.Machines)
+	pool, err := SizeNodes(e.PeakPods, a.PodSize, e.HA, e.Machines, maxPods(e))
 	if err != nil {
 		return pool, err
 	}
 	return pool.Limit(e.NodeMin, e.NodeMax, e.HA, e.PeakPods)
 }
 
-// MaxNodes is how many nodes an env block of that size holds: its pod range is half
-// the block, a /25 per node. 256 for a /16, 32 for a /19.
-func MaxNodes(block int) int { return 1 << (24 - block) }
+// maxPods is env e's max pods per node: the user's, or the default.
+func maxPods(e plan.EnvAnswer) int { return cmp.Or(e.MaxPods, MaxPodsPerNode) }
+
+// MaxNodes is how many nodes an env block of that size holds when each runs up to maxPods:
+// the pod range is half the block, and each node takes NodePodIPs of it. 32 for a /19 at 64.
+func MaxNodes(block, maxPods int) int { return 1 << (31 - block) / NodePodIPs(maxPods) }
+
+// NodePodIPs is how many pod IPs GKE gives a node running up to maxPods: twice that,
+// rounded up to a power of 2, so a new pod never gets an IP a deleted one just had.
+func NodePodIPs(maxPods int) int { return 1 << bits.Len(uint(2*maxPods-1)) }
 
 // PeakNodes is the most nodes an env runs: its app pool at peak and the in-cluster
 // database pool. Both take pod IPs.
@@ -377,14 +397,17 @@ func Blocks(a plan.Answers) ([]netip.Prefix, error) {
 			if bits < LargestBlock || bits > SmallestBlock {
 				return nil, fmt.Errorf("%s: block %s must be a /%d to /%d", e.Name, what, LargestBlock, SmallestBlock)
 			}
-			if nodes > MaxNodes(bits) {
-				return nil, fmt.Errorf("%s: block %s holds %d nodes, %s needs up to %d", e.Name, what, MaxNodes(bits), e.Name, nodes)
+			if fits := MaxNodes(bits, maxPods(e)); nodes > fits {
+				return nil, fmt.Errorf("%s: block %s holds %d nodes, %s needs up to %d", e.Name, what, fits, e.Name, nodes)
 			}
 			continue
 		}
 		envs[i].Bits = SmallestBlock
-		for envs[i].Bits > LargestBlock && MaxNodes(envs[i].Bits) < Headroom*nodes {
+		for envs[i].Bits > LargestBlock && MaxNodes(envs[i].Bits, maxPods(e)) < Headroom*nodes {
 			envs[i].Bits--
+		}
+		if fits := MaxNodes(LargestBlock, maxPods(e)); nodes > fits {
+			return nil, fmt.Errorf("%s: needs up to %d nodes, more than the largest block (/%d) holds: %d", e.Name, nodes, LargestBlock, fits)
 		}
 	}
 	return plan.Assign(envs, a.Reserved)

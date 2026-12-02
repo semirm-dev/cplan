@@ -38,10 +38,10 @@ type view struct {
 		MachineType string
 		Max         int
 	} `json:"pools"`
-	Steps      string                            `json:"steps"`
-	Sizes      []struct{ Bits, Nodes, Pods int } `json:"sizes"`
-	Peaks      map[string]int                    `json:"peaks"`
-	BuildError string                            `json:"buildError"`
+	Steps      string                                       `json:"steps"`
+	Sizes      map[string][]struct{ Bits, Nodes, Pods int } `json:"sizes"`
+	Peaks      map[string]int                               `json:"peaks"`
+	BuildError string                                       `json:"buildError"`
 }
 
 func TestWebPlan(t *testing.T) {
@@ -59,7 +59,7 @@ func TestWebPlan(t *testing.T) {
 	if strings.Join(v.EnvNames, ",") != "dev,stg,prod" || v.Providers[0].Value != "gcp" || v.Providers[0].Label == "" {
 		t.Errorf("env names %v, providers %+v", v.EnvNames, v.Providers)
 	}
-	if len(v.Sizes) == 0 || v.Sizes[0].Nodes <= v.Sizes[len(v.Sizes)-1].Nodes || v.Sizes[0].Pods == 0 || v.Peaks["prod"] == 0 {
+	if d := v.Sizes["dev"]; len(d) == 0 || d[0].Nodes <= d[len(d)-1].Nodes || d[0].Pods == 0 || v.Peaks["prod"] == 0 {
 		t.Errorf("slider data: sizes %v, peaks %v", v.Sizes, v.Peaks)
 	}
 
@@ -75,6 +75,13 @@ func TestWebPlan(t *testing.T) {
 	json.Unmarshal(rec.Body.Bytes(), &v)
 	if v.Pools["dev"].Max != 10 || v.BuildError != "" {
 		t.Errorf("node max override: pool %+v, %s", v.Pools["dev"], v.BuildError)
+	}
+
+	rec = postJSON(h, "/api/plan", `{"maxPods":{"dev":"110"}}`, "application/json")
+	v = view{}
+	json.Unmarshal(rec.Body.Bytes(), &v)
+	if last := v.Sizes["dev"][len(v.Sizes["dev"])-1]; last.Nodes != 16 || last.Pods != 1760 {
+		t.Errorf("dev /19 at 110 pods per node = %+v, want 16 nodes, 1760 pods", last)
 	}
 
 	rec = postJSON(h, "/api/plan", `{"sharedVpc":true}`, "application/json")

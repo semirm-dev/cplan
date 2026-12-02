@@ -62,10 +62,16 @@ func (s *State) Whys() map[string]Why {
 		"pods": {"Peak pods", "Every replica of every service at the busiest moment; with an HPA, use its max. Leave out " +
 			"Kubernetes' own system pods. A rough guess is fine: the autoscaler moves between min and max.\n\n" +
 			s.Prov.SizingHelp},
-		"nodeMax": {"Nodes", // nodeMin shares it "The autoscaler's range for the env's app nodes. Empty takes what cplan calculated from " +
-			"peak pods; type a number to override it. Min is what you always pay for: 1 keeps dev cheap overnight, more " +
-				"means prod's baseline traffic never waits for a new node. Max is the ceiling: it must fit your peak pods and " +
-				"stay within the env block's node limit. HA counts come in threes, one per zone."},
+		// nodeMin shares this one.
+		"nodeMax": {"Nodes", "The autoscaler's range for the env's app nodes. Grey is what cplan calculated from " +
+			"peak pods; type a number to override it, clear it to go back. Min is what you always pay for: 1 keeps dev " +
+			"cheap overnight, more means prod's baseline traffic never waits for a new node. Max is the ceiling: it must " +
+			"fit your peak pods and stay within the env block's node limit. HA counts come in threes, one per zone."},
+		"maxPods": {"Max pods per node", "The most pods one node may run, whatever their size. Most teams keep " +
+			"the default. GKE gives each node twice this in pod IPs, rounded up to a power of 2, so a higher cap means " +
+			"fewer nodes fit the env's block: 64 gives each node a /25, 110 a /24 and half the nodes. Raise it only for " +
+			"big machines running many small pods; about 10 go to system pods. It can't change once the cluster exists " +
+			"without a new node pool."},
 		"avoid": {"Don't use", "10.x ranges other tools use by default. Once networks get connected (VPN, " +
 			"peering, interconnect), overlapping ranges can't reach each other, and fixing that means renumbering. " +
 			"Ticked ranges are never handed out.\n\nGCP default VPCs: every project's auto-mode network, ticked by " +

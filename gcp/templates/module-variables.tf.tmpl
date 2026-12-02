@@ -70,6 +70,12 @@ variable "node_min" {
 variable "node_max" {
   type = number
 }
+
+# Pods one node may run. GKE gives each node twice this in pod IPs, rounded up to a power
+# of 2, so a higher cap means fewer nodes fit the pod range. Fixed once the cluster exists.
+variable "max_pods_per_node" {
+  type = number
+}
 {{- if .InCluster}}
 
 # Machine type for the dedicated {{.Engine}} node pool. Prefer highmem: {{if .MySQL}}the InnoDB buffer pool loves memory{{else}}Postgres loves page cache{{end}}.

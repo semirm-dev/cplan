@@ -42,14 +42,15 @@ type Provider struct {
 	Families      []Option            // node machine families, the first is the default
 	HAFamily      string              // default family for HA envs, so stg and prod match
 	Avoid         []Range             // provider-specific ranges worth keeping clear
-	SizeNodes     func(peakPods int, size plan.PodSize, ha bool, family string) (plan.NodePool, error)
+	SizeNodes     func(peakPods int, size plan.PodSize, ha bool, family string, maxPods int) (plan.NodePool, error)
 	Blocks        func(plan.Answers) ([]netip.Prefix, error) // each env's block, pinned or suggested
-	MaxNodes      func(block int) int                        // nodes an env block of that size holds
+	MaxNodes      func(block, maxPods int) int               // nodes an env block of that size holds at that max pods per node
 	PeakNodes     func(plan.Answers, plan.EnvAnswer) (app, db int, err error)
 	Headroom      int // a suggested block holds this many times an env's peak nodes
 	LargestBlock  int // env blocks go from /LargestBlock to /SmallestBlock
 	SmallestBlock int
-	PodsPerNode   int // the most pods one node runs
+	MaxPods       int   // default max pods per node
+	MaxPodsChoice []int // max pods per node a user can pick, smallest first
 	Build         func(plan.Answers) (Result, error)
 }
 
@@ -117,7 +118,8 @@ func gcpProvider() Provider {
 		Headroom:      gcp.Headroom,
 		LargestBlock:  gcp.LargestBlock,
 		SmallestBlock: gcp.SmallestBlock,
-		PodsPerNode:   gcp.MaxPodsPerNode,
+		MaxPods:       gcp.MaxPodsPerNode,
+		MaxPodsChoice: []int{32, 64, 110},
 		Build: func(a plan.Answers) (Result, error) {
 			p, err := gcp.New(a)
 			if err != nil {
@@ -131,7 +133,10 @@ func gcpProvider() Provider {
 
 			headers, rows := p.Table()
 			res := Result{Files: files, Headers: headers, Rows: rows, Slices: map[string][]Slice{},
-				Note: fmt.Sprintf("state in gs://%s · at most %d pods per node", p.StateBucket, gcp.MaxPodsPerNode)}
+				Note: "state in gs://" + p.StateBucket + " · max pods per node:"}
+			for _, e := range p.Envs {
+				res.Note += fmt.Sprintf(" %s %d", e.Name, e.MaxPodsPerNode)
+			}
 			psa := "Cloud SQL's private IP"
 			if !p.CloudSQL() {
 				psa = "reserved, unused without Cloud SQL"
@@ -149,7 +154,7 @@ func gcpProvider() Provider {
 					{"proxy-only", c.ProxyOnly, "regional and internal load balancers"},
 					{"private services", c.PSA, psa},
 					{"Services", c.Services, "one per Kubernetes Service"},
-					{"pods", c.Pods, fmt.Sprintf("128 per node, so %d nodes", gcp.MaxNodes(c.Env.Bits()))},
+					{"pods", c.Pods, fmt.Sprintf("%d per node, so %d nodes", gcp.NodePodIPs(e.MaxPodsPerNode), e.BlockNodes())},
 				} {
 					out = append(out, Slice{s.name, s.r.String(), plan.IPs(s.r), s.use})
 					free -= 1 << (32 - s.r.Bits())

@@ -46,6 +46,7 @@ module "gke_network" {
   node_spot         = {{.Env.Spot}}
   node_min          = {{.Env.NodeMin}}
   node_max          = {{.Env.NodeMax}}
+  max_pods_per_node = {{.Env.MaxPodsPerNode}}
 {{- if .Env.Hostname}}
   domain            = "{{.Env.Hostname}}"
 {{- end}}

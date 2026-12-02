@@ -38,15 +38,15 @@ HA means a regional cluster (control plane and nodes in 3 zones){{if .CloudSQL}}
 
 Each env gets its own block from `10.0.0.0/8`, sized for its load: the smallest from `/19` up whose pod range holds 8 times the nodes it needs at peak. Every block is cut up the same way. Nothing overlaps, so you can peer the VPCs or add a VPN later without renumbering.
 
-Half of each block goes to pods. Each node takes 128 pod IPs (a `/25`) for its up to 64 pods, double so a new pod never gets an IP a deleted one just had. So max nodes is the pod range's IPs divided by 128. The other ranges are small, and about a third of the block stays free for a second pod range or new subnets.
+Half of each block goes to pods. Each node takes twice its max pods in pod IPs, rounded up to a power of 2, so a new pod never gets an IP a deleted one just had: 128 (a `/25`) for 64 pods, 256 (a `/24`) for 110. So max nodes is the pod range's IPs divided by that. The other ranges are small, and about a third of the block stays free for a second pod range or new subnets.
 
-| Env | Env block | Max nodes | Nodes | Services | Proxy-only |{{if .CloudSQL}} Private services (Cloud SQL) |{{end}} Pods | Kept free for a 2nd region |
-|---|---|---|---|---|---|{{if .CloudSQL}}---|{{end}}---|---|
+| Env | Env block | Max pods/node | Max nodes | Nodes | Services | Proxy-only |{{if .CloudSQL}} Private services (Cloud SQL) |{{end}} Pods | Kept free for a 2nd region |
+|---|---|---|---|---|---|---|{{if .CloudSQL}}---|{{end}}---|---|
 {{- range .Envs}}
-| {{.Name}} | `{{.CIDR.Env}}` {{ips .CIDR.Env}} | {{maxNodes .CIDR.Env}} | `{{.CIDR.Nodes}}` {{ips .CIDR.Nodes}} | `{{.CIDR.Services}}` {{ips .CIDR.Services}} | `{{.CIDR.ProxyOnly}}` {{ips .CIDR.ProxyOnly}} |{{if $.CloudSQL}} `{{.CIDR.PSA}}` {{ips .CIDR.PSA}} |{{end}} `{{.CIDR.Pods}}` {{ips .CIDR.Pods}} | `{{.CIDR.NextRegion}}` |
+| {{.Name}} | `{{.CIDR.Env}}` {{ips .CIDR.Env}} | {{.MaxPodsPerNode}} | {{.BlockNodes}} | `{{.CIDR.Nodes}}` {{ips .CIDR.Nodes}} | `{{.CIDR.Services}}` {{ips .CIDR.Services}} | `{{.CIDR.ProxyOnly}}` {{ips .CIDR.ProxyOnly}} |{{if $.CloudSQL}} `{{.CIDR.PSA}}` {{ips .CIDR.PSA}} |{{end}} `{{.CIDR.Pods}}` {{ips .CIDR.Pods}} | `{{.CIDR.NextRegion}}` |
 {{- end}}
 
-What gets an IP from each: **Nodes** each VM in the cluster · **Services** each Kubernetes Service (its ClusterIP) · **Proxy-only** Google's proxies for regional and internal load balancers, if you add one (the public Gateway is global and doesn't use it){{if .CloudSQL}} · **Private services** Cloud SQL's private IP{{end}} · **Pods** each pod, 128 per node as above.
+What gets an IP from each: **Nodes** each VM in the cluster · **Services** each Kubernetes Service (its ClusterIP) · **Proxy-only** Google's proxies for regional and internal load balancers, if you add one (the public Gateway is global and doesn't use it){{if .CloudSQL}} · **Private services** Cloud SQL's private IP{{end}} · **Pods** each pod, from its node's share as above.
 
 Not used by this plan: `10.0.0.0/16` (hub / VPN transit){{range .Reserved}}, `{{.}}`{{end}}.
 {{- if .InCluster}}
@@ -60,8 +60,8 @@ Not used by this plan: `10.0.0.0/16` (hub / VPN transit){{range .Reserved}}, `{{
 |---|---|---|---|
 | App nodes per env | the max above | `node_max` in `envs/<env>/main.tf` (autoscaler ceiling) | raise `node_max`, up to the cluster limit |
 | App pods per node | the pods/node above | CPU and memory of the machine type vs. {{.PodSize}} pod requests | bigger machine type |
-| Pods per node, any size | 64 (54 for apps, ~10 go to system pods) | `default_max_pods_per_node`: each node gets a `/25` of pod IPs | not without shrinking the node limit: 110 pods means a `/24` per node and half the nodes |
-| Nodes per cluster | 32 in a `/19` block, doubling per size up: 256 in a `/16` | the pod range, a `/25` per node | add a second pod range from the free space in the env block, no rebuild |
+| Pods per node, any size | the max pods/node above (about 10 go to system pods) | `max_pods_per_node` in `envs/<env>/main.tf`: sets each node's share of pod IPs | only with a new node pool, and a higher cap means fewer nodes per block |
+| Nodes per cluster | the max nodes above, doubling per block size up | the pod range divided by each node's share | add a second pod range from the free space in the env block, no rebuild |
 | Services | 512 in a `/19` block, 4,096 in a `/16` | the Services range | fixed: plan a second cluster |
 
 ## {{step}}. One-time bootstrap

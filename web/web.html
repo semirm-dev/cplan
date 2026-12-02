@@ -59,10 +59,12 @@ td.nodes { white-space: nowrap; }
 #envtable tr.sub td { padding-top: 0; padding-bottom: 6px; }
 #envtable summary { cursor: pointer; font-size: 13px; color: var(--muted); width: max-content; }
 #envtable .adv { display: flex; align-items: center; gap: 14px; padding: 6px 0 2px; }
+#envtable .adv select { min-width: 0; font-weight: 400; margin-left: 6px; }
 #envtable select { min-width: 16ch; }
 [data-cap] { display: flex; align-items: center; gap: 16px; }
 .mm { white-space: nowrap; }
 td input[type=number] { width: 60px; min-height: 30px; padding: 3px 4px 3px 6px; font-size: 14px; color: var(--ink); background: var(--paper); border: 2px solid var(--ink); border-radius: 0; }
+td input.calc { color: #9a8d72; }
 td input[type=number]:focus { outline: 3px solid var(--accent); outline-offset: 1px; }
 .bar { flex: none; width: 64px; height: 10px; border: 1px solid var(--ink); background: var(--paper); }
 .bar span { display: block; height: 100%; background: var(--accent); }
@@ -226,8 +228,9 @@ function envTable() {
       <td><select aria-label="machines for ${esc(n)}" data-k="machines" data-env="${esc(n)}">${opts(V.families, S.machines[n])}</select></td>
       <td><input type="number" min="1" style="width:80px" aria-label="peak pods for ${esc(n)}" data-k="pods" data-env="${esc(n)}" value="${esc(S.pods[n])}"></td>
       <td class="nodes"><span data-cap="${esc(n)}"></span>${err('pods.' + n)}</td></tr>
-      <tr class="sub"><td></td><td colspan="7"><details data-adv="${esc(n)}" ${advOpen.has(n) || S.nodeMin[n] || S.nodeMax[n] ? 'open' : ''}><summary>advanced · ${esc(n)}</summary>
-        <div class="adv"><span class="hint">nodes</span><span class="mm"><input type="number" aria-label="node min for ${esc(n)}" data-k="nodeMin" data-env="${esc(n)}" data-min="${esc(n)}" value="${esc(S.nodeMin[n])}"> – <input type="number" aria-label="node max for ${esc(n)}" data-k="nodeMax" data-env="${esc(n)}" data-max="${esc(n)}" value="${esc(S.nodeMax[n])}"></span><span class="hint">min – max · empty = calculated</span></div></details></td></tr>`).join('')}</tbody>
+      <tr class="sub"><td></td><td colspan="7"><details data-adv="${esc(n)}" ${advOpen.has(n) || S.nodeMin[n] || S.nodeMax[n] || S.maxPods[n] ? 'open' : ''}><summary>advanced · ${esc(n)}</summary>
+        <div class="adv"><span class="hint">nodes</span><span class="mm"><input type="number" aria-label="node min for ${esc(n)}" data-k="nodeMin" data-env="${esc(n)}" data-min="${esc(n)}" value="${esc(S.nodeMin[n])}"> – <input type="number" aria-label="node max for ${esc(n)}" data-k="nodeMax" data-env="${esc(n)}" data-max="${esc(n)}" value="${esc(S.nodeMax[n])}"></span><span class="hint">min – max · grey = calculated</span>
+          <label class="hint">max pods per node <select aria-label="max pods per node for ${esc(n)}" data-k="maxPods" data-env="${esc(n)}">${V.maxPods.map((m, i) => `<option value="${i ? m : ''}" ${(i ? String(m) : '') === (S.maxPods[n] || '') ? 'selected' : ''}>${m}${i ? '' : ' · default'}</option>`).join('')}</select></label></div></details></td></tr>`).join('')}</tbody>
   </table>`;
 }
 
@@ -256,7 +259,7 @@ function renderStep() {
         { Value: 'small', Label: 'small · 250m, 512Mi' }, { Value: 'medium', Label: 'medium · 500m, 1Gi' }, { Value: 'large', Label: 'large · 1 CPU, 2Gi' }], S.podSize)}</select></label>
       ${why('podSize')}
       <div class="box" id="envtable">${envTable()}</div>
-      <div class="whys">${why('prod', true)}${why('ha', true)}${why('spot', true)}${why('https', true)}${why('machines', true)}${why('pods', true)}${why('nodeMax', true)}</div>
+      <div class="whys">${why('prod', true)}${why('ha', true)}${why('spot', true)}${why('https', true)}${why('machines', true)}${why('pods', true)}${why('nodeMax', true)}${why('maxPods', true)}</div>
       <div id="domain" class="stack" ${(S.https || []).length ? '' : 'hidden'}>
         <label class="f">domain, e.g. example.com<input type="text" data-k="domain" value="${esc(S.domain)}" autocomplete="off">${err('domain')}</label>
         ${why('domain')}
@@ -312,7 +315,13 @@ function update() {
     const most = p.Max * p.PodsPerNode, fill = Math.min(100, 100 * peak / Math.max(most, 1));
     el.innerHTML = `<span class="bar"><span style="width:${fill}%"></span></span><span>${p.Min}–${p.Max} × ${esc(p.MachineType)}${(S.spot || []).includes(el.dataset.cap) ? ' spot' : ''}<br><span class="dim">${peak} of ${most} pods on ${p.Max} nodes at max</span></span>`;
     const step = (S.ha || []).includes(el.dataset.cap) ? 3 : 1;
-    for (const [k, v] of [['min', p.Min], ['max', p.Max]]) Object.assign($(`[data-${k}="${CSS.escape(el.dataset.cap)}"]`), { placeholder: v, step, min: step });
+    // An untyped field holds the calculated count, grey, so the spinner steps from it.
+    for (const [k, v] of [['min', p.Min], ['max', p.Max]]) {
+      const f = $(`[data-${k}="${CSS.escape(el.dataset.cap)}"]`), typed = S[k === 'min' ? 'nodeMin' : 'nodeMax'][el.dataset.cap];
+      Object.assign(f, { step, min: step });
+      f.classList.toggle('calc', !typed);
+      if (!typed && document.activeElement !== f) f.value = v;
+    }
   });
   document.querySelectorAll('[data-block]').forEach(el => el.placeholder = V.suggested[el.dataset.block] || '');
   if ($('#viz').open) picker();
@@ -372,17 +381,17 @@ function addressText() {
 }
 
 // bitsOf is the size of env n's block as it stands: typed, or suggested.
-const bitsOf = n => +(S.blocks[n] || V.suggested[n] || '').split('/')[1] || V.sizes[0].bits;
+const bitsOf = n => +(S.blocks[n] || V.suggested[n] || '').split('/')[1] || V.sizes[n][0].bits;
 
 // picker fills the visualize dialog for env benv at size vbits: the block's slices to scale
 // and the nodes and pods it holds. Slices are fixed fractions of a block, so the env's last
 // built slices scale to any size, even while the plan has an error.
 function picker() {
-  const n = benv, z = V.sizes.find(x => x.bits === vbits), peak = V.peaks[n] || 0;
-  const best = V.sizes.findLast(x => x.nodes >= V.headroom * peak) || V.sizes[0], ips = 2 ** (32 - vbits);
+  const n = benv, sizes = V.sizes[n], z = sizes.find(x => x.bits === vbits), peak = V.peaks[n] || 0;
+  const best = sizes.findLast(x => x.nodes >= V.headroom * peak) || sizes[0], ips = 2 ** (32 - vbits);
   $('#benvs').innerHTML = envs().map(e => `<button type="button" role="tab" data-benv="${esc(e)}" aria-selected="${e === n}">${esc(e)} · ${esc(V.suggested[e] || S.blocks[e] || '?')}</button>`).join('');
   $('#size').value = vbits;
-  $('#ticks').innerHTML = V.sizes.map(x => `<span class="${x.bits === vbits ? 'on' : ''} ${x === best ? 'sug' : ''}">/${x.bits}</span>`).join('');
+  $('#ticks').innerHTML = sizes.map(x => `<span class="${x.bits === vbits ? 'on' : ''} ${x === best ? 'sug' : ''}">/${x.bits}</span>`).join('');
 
   $('#carvetitle').textContent = `IPs per part of a /${vbits}`;
   if (V.slices) lastSlices = V.slices;
@@ -420,7 +429,7 @@ function startsHTML() {
     <pre class="hint">/19  10.10.0.0 ✓  10.10.32.0 ✓  10.10.64.0 ✓  10.10.16.0 ✗</pre>
     <table><thead><tr><th scope="col">size</th><th scope="col">IPs</th><th scope="col">part to check</th><th scope="col">step</th><th scope="col">can start at</th><th scope="col">fits nodes</th></tr></thead>
     <tbody>${rows}</tbody></table>
-    <p class="hint">fits nodes: half the block is for pods and each node takes 128 pod IPs. A /19 has 4,096 pod IPs, so 32 nodes. The 128 is 64 max pods per node, doubled by GKE so a restarting pod always has a free IP. 64 balances nodes against pods: more pods per node means fewer nodes per block.</p></div>`;
+    <p class="hint">fits nodes, at the default 64 max pods per node (110 halves it): half the block is for pods and each node takes 128 pod IPs. A /19 has 4,096 pod IPs, so 32 nodes. The 128 is 64 max pods per node, doubled by GKE so a restarting pod always has a free IP. 64 balances nodes against pods: more pods per node means fewer nodes per block.</p></div>`;
 }
 
 // filesText lists the generated files under their folders, each with what it is.
@@ -458,7 +467,7 @@ document.addEventListener('click', async e => {
   if (t.dataset.tab) { tab = t.dataset.tab; update(); }
   if (t.id === 'vizopen') {
     benv = envs()[0]; vbits = bitsOf(benv);
-    $('#size').min = V.sizes[0].bits; $('#size').max = V.sizes.at(-1).bits;
+    $('#size').min = V.sizes[benv][0].bits; $('#size').max = V.sizes[benv].at(-1).bits;
     picker(); $('#viz').showModal();
   }
   if (t.id === 'vizclose') $('#viz').close();
@@ -491,15 +500,8 @@ document.addEventListener('click', async e => {
 
 });
 
-// An empty node field shows the calculated count; the first spinner click or arrow key
-// steps from that, not from the input's min. Clicks count only on the spinner, at the right edge.
-const fromPlaceholder = e => {
-  const el = e.target;
-  if (el.type === 'number' && el.value === '' && el.placeholder && (e.type === 'pointerdown' ? e.offsetX > el.clientWidth - 20 : /^Arrow(Up|Down)$/.test(e.key))) el.value = el.placeholder;
-};
-$('#step').addEventListener('pointerdown', fromPlaceholder);
+$('#step').addEventListener('focusout', e => { if (e.target.matches('[data-min], [data-max]') && !e.target.value) update(); }); // refill a cleared node field
 $('#step').addEventListener('toggle', e => { const n = e.target.dataset.adv; if (n) e.target.open ? advOpen.add(n) : advOpen.delete(n); }, true); // toggle doesn't bubble
-$('#step').addEventListener('keydown', fromPlaceholder);
 
 $('#step').addEventListener('input', e => {
   const el = e.target, k = el.dataset.k, list = el.dataset.list;

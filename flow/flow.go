@@ -41,6 +41,7 @@ type State struct {
 	Blocks   map[string]*string // per env name, a pinned block or empty for the suggestion
 	NodeMin  map[string]string  // per env name, the app node pool floor or empty for the calculated one
 	NodeMax  map[string]string  // per env name, the app node pool ceiling or empty for the calculated one
+	MaxPods  map[string]string  // per env name, max pods per node or empty for the provider's default
 	Avoid    []string           // ticked CIDRs from AvoidRanges
 	Other    string             // more ranges to keep clear, comma-separated
 }
@@ -60,6 +61,7 @@ func New(prov Provider) *State {
 		Machines: map[string]string{},
 		NodeMin:  map[string]string{},
 		NodeMax:  map[string]string{},
+		MaxPods:  map[string]string{},
 	}
 	for _, r := range s.AvoidRanges() {
 		if r.On {
@@ -106,6 +108,7 @@ func (s *State) Sync() {
 			delete(s.Machines, n)
 			delete(s.NodeMin, n)
 			delete(s.NodeMax, n)
+			delete(s.MaxPods, n)
 		}
 	}
 	gone := func(e string) bool { return !slices.Contains(names, e) }
@@ -171,9 +174,13 @@ func (s *State) Size(name string) (plan.NodePool, error) {
 	if err != nil {
 		return plan.NodePool{}, err
 	}
+	mp, err := count("max pods per node", s.MaxPods[name])
+	if err != nil {
+		return plan.NodePool{}, err
+	}
 
 	ha := slices.Contains(s.HA, name)
-	pool, err := s.Prov.SizeNodes(n, s.Base.PodSize, ha, s.Machines[name])
+	pool, err := s.Prov.SizeNodes(n, s.Base.PodSize, ha, s.Machines[name], cmp.Or(mp, s.Prov.MaxPods))
 	if err != nil {
 		return pool, err
 	}
@@ -222,7 +229,7 @@ func (s *State) BlockReason(name string) string {
 		}
 	}
 
-	fits := s.Prov.MaxNodes(b.Bits())
+	fits := s.Prov.MaxNodes(b.Bits(), cmp.Or(a.Envs[i].MaxPods, s.Prov.MaxPods))
 	if a.Envs[i].Block.IsValid() || a.Envs[i].Bits != 0 {
 		return fmt.Sprintf("%s · your /%d fits %d%s", nodes, b.Bits(), fits, shape)
 	}
@@ -292,6 +299,9 @@ func (s *State) answersWith(other string) (plan.Answers, error) {
 			return a, fmt.Errorf("%s: %w", name, err)
 		}
 		if e.NodeMax, err = count("node max", s.NodeMax[name]); err != nil {
+			return a, fmt.Errorf("%s: %w", name, err)
+		}
+		if e.MaxPods, err = count("max pods per node", s.MaxPods[name]); err != nil {
 			return a, fmt.Errorf("%s: %w", name, err)
 		}
 		if b := strings.TrimSpace(*s.Blocks[name]); strings.HasPrefix(b, "/") {

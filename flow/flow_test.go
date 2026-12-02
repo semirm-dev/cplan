@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
 
 	"cplan/flow"
 	"cplan/plan"
@@ -82,6 +83,23 @@ func TestNodeLimits(t *testing.T) {
 	s.Sync()
 	if _, ok := s.NodeMax["prod"]; ok {
 		t.Error("removed env should drop its node limits")
+	}
+}
+
+func TestMaxPods(t *testing.T) {
+	s := flow.New(flow.Providers[0])
+	s.MaxPods["dev"] = "110"
+	// dev needs 32 nodes of room; at 110 pods a node takes a /24, so a /19 fits 16 and it grows to a /18.
+	if got := s.Suggested()["dev"]; !strings.HasSuffix(got, "/18") {
+		t.Errorf("dev at 110 pods per node = %s, want a /18", got)
+	}
+	if got := s.BlockReason("dev"); !strings.HasSuffix(got, "/18 fits 32") {
+		t.Errorf("reason = %q", got)
+	}
+
+	s.MaxPods["dev"] = "500"
+	if s.Errors()["pods.dev"] == "" {
+		t.Error("500 pods per node is over GKE's limit and should be an error")
 	}
 }
 
@@ -212,7 +230,7 @@ func TestProvidersComplete(t *testing.T) {
 		if p.Build == nil {
 			continue // coming soon
 		}
-		if p.DefaultRegion == "" || p.CheckRegion == nil || p.SizeNodes == nil || p.ManagedDB == "" || p.SplitHelp == "" || p.SizingHelp == "" || len(p.Families) == 0 || p.SmallestBlock == 0 || p.PodsPerNode == 0 {
+		if p.DefaultRegion == "" || p.CheckRegion == nil || p.SizeNodes == nil || p.ManagedDB == "" || p.SplitHelp == "" || p.SizingHelp == "" || len(p.Families) == 0 || p.SmallestBlock == 0 || p.MaxPods == 0 || len(p.MaxPodsChoice) == 0 {
 			t.Errorf("provider %s is enabled but missing fields", p.Key)
 		}
 		if err := p.CheckRegion(p.DefaultRegion); err != nil {
@@ -228,9 +246,9 @@ func TestProvidersComplete(t *testing.T) {
 
 func TestWhys(t *testing.T) {
 	whys := flow.New(flow.Providers[0]).Whys()
-	for _, k := range []string{"prefix", "envs", "region", "database", "https", "domain", "sharedVpc", "prod", "ha", "spot", "podSize", "machines", "pods", "nodeMax", "avoid", "other", "blocks"} {
-		if w := whys[k]; w.Title == "" || w.Text == "" {
-			t.Errorf("why for %s = %+v", k, w)
+	for _, k := range []string{"prefix", "envs", "region", "database", "https", "domain", "sharedVpc", "prod", "ha", "spot", "podSize", "machines", "pods", "nodeMax", "maxPods", "avoid", "other", "blocks"} {
+		if w := whys[k]; w.Title == "" || w.Text == "" || unicode.IsLower(rune(w.Text[0])) {
+			t.Errorf("why for %s is missing or doesn't start a sentence: %+v", k, w)
 		}
 	}
 	if !strings.Contains(whys["database"].Text, "Cloud SQL") {

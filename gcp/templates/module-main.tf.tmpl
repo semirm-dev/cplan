@@ -160,7 +160,7 @@ resource "google_container_cluster" "gke" {
     cluster_secondary_range_name  = "pods"
     services_secondary_range_name = "services"
   }
-  default_max_pods_per_node = 64
+  default_max_pods_per_node = var.max_pods_per_node
 
   private_cluster_config {
     enable_private_nodes    = true
