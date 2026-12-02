@@ -34,13 +34,13 @@ type state struct {
 	Domain   string            `json:"domain"`
 	Shared   bool              `json:"sharedVpc"`
 	PodSize  plan.PodSize      `json:"podSize"`
-	Machines string            `json:"machines"`
 	HA       []string          `json:"ha"`
 	Prod     []string          `json:"prod"`
 	Spot     []string          `json:"spot"`
 	HTTPS    []string          `json:"https"`
 	Pods     map[string]string `json:"pods"`
 	Blocks   map[string]string `json:"blocks"`
+	Machines map[string]string `json:"machines"`
 	Avoid    []string          `json:"avoid"`
 	Other    string            `json:"other"`
 }
@@ -49,7 +49,7 @@ func toState(s *flow.State) state {
 	ws := state{
 		Provider: s.Prov.Key, Prefix: s.Base.Prefix, Envs: s.Envs, Region: s.Base.Region,
 		Database: s.Base.Database, Domain: s.Base.Domain, Shared: s.Base.SharedVPC,
-		PodSize: s.Base.PodSize, Machines: s.Base.Machines,
+		PodSize: s.Base.PodSize, Machines: s.Machines,
 		HA: s.HA, Prod: s.Prod, Spot: s.Spot, HTTPS: s.HTTPS, Avoid: s.Avoid, Other: s.Other,
 		Pods: map[string]string{}, Blocks: map[string]string{},
 	}
@@ -223,7 +223,8 @@ func readState(w http.ResponseWriter, r *http.Request) (*flow.State, error) {
 	}
 	s := flow.New(prov)
 	s.Base.Prefix, s.Base.Region, s.Base.Database, s.Base.Domain = ws.Prefix, ws.Region, ws.Database, ws.Domain
-	s.Base.PodSize, s.Base.Machines, s.Base.SharedVPC = ws.PodSize, ws.Machines, ws.Shared
+	s.Base.PodSize, s.Base.SharedVPC = ws.PodSize, ws.Shared
+	maps.Copy(s.Machines, ws.Machines)
 	s.Envs, s.HA, s.Prod, s.Spot, s.HTTPS, s.Avoid, s.Other = ws.Envs, ws.HA, ws.Prod, ws.Spot, ws.HTTPS, ws.Avoid, ws.Other
 	for name, pods := range ws.Pods {
 		block := ws.Blocks[name]

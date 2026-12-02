@@ -8,14 +8,15 @@ Postgres or MySQL, HTTPS entrypoint). Most important first.
 Let GitHub Actions (or another CI) deploy without long-lived service account keys.
 
 - Workload Identity Federation: a pool and provider that trusts the CI's OIDC tokens, bound
-  to a deploy service account per env.
-- Artifact Registry for container images, one per platform or per env.
+  to a deploy service account per env. STEPS.md only mentions it today.
 - Without it, deploys run from someone's laptop with personal credentials.
+- The shared Artifact Registry repo in `<prefix>-ops` is set up by gcloud commands in STEPS.md;
+  moving it into Terraform (an ops root) would fit here too.
 
-## 2. Budgets and basic alerts
+## 2. Basic alerts
 
-- A billing budget per project with email alerts at, e.g., 50%, 90% and 100%.
 - Uptime checks on the public hostnames, and alerts on error rate and node pool saturation.
+- Budgets per env are in STEPS.md as gcloud commands; the amount is a placeholder.
 - Cheap to add, expensive to forget.
 
 ## 3. Cloud DNS in Terraform
@@ -122,3 +123,18 @@ module, Cluster.dev). No order.
 - **v0.14.0: valid starts popup.** A `?` next to the block field shows, per size, which part
   of the address must be a multiple of what, its IPs and the nodes it fits. It replaces the
   separate IP legend tables.
+- **v0.15.0: file descriptions.** The files tab says what each generated file is for; the IP
+  legend went away.
+- **v0.15.1: k8s manifests are examples.** STEPS.md and the README say to adapt them to your
+  tools (Helm, Argo CD, Flux or kubectl).
+- **v0.16.0: animations.** Hover and press feedback on buttons, nav, tabs and inputs, and step
+  changes fade in. Off with reduced motion.
+- **v0.17.0: prod checkbox and hardening.** Prod behavior (release channel, backups, NAT IPs,
+  DB size, `app.<domain>`) follows a per-env checkbox instead of the name `prod`. TLS 1.2+ SSL
+  policy on the Gateway, `prevent_destroy` on static IPs, ADC login and bucket public access
+  prevention in STEPS.md, notes on lock files and module pinning.
+- **v0.18.0: machine family per env.** A dropdown per env replaces the global one: `e2` for
+  dev, `n2d` for HA envs so stg matches prod; the review check compares families. STEPS.md
+  adds budgets, a shared Artifact Registry repo in `<prefix>-ops`, CI and logging-cost notes,
+  and HTTPS checks for every env with HTTPS. Same-namespace traffic allowed in `app`, a warning
+  when only prod has HTTPS, and non-prod GKE upgrades on weekdays.

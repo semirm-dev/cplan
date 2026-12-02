@@ -98,7 +98,6 @@ type Plan struct {
 	StateBucket string
 	Database    plan.Database
 	PodSize     plan.PodSize
-	Machines    string // node machine family
 	SharedVPC   bool
 	HostProject string // owns every env's network with SharedVPC, empty otherwise
 	Reserved    []netip.Prefix
@@ -201,6 +200,7 @@ type Env struct {
 	Location    string // the region for HA, a single zone otherwise
 	Hostname    string // empty without HTTPS
 	PeakPods    int
+	Family      string // node machine family, e.g. e2-standard
 	MachineType string
 	DiskType    string // node boot disk, set by the machine family
 	Spot        bool
@@ -263,7 +263,6 @@ func New(a plan.Answers) (Plan, error) {
 		StateBucket: a.Prefix + "-tfstate",
 		Database:    a.Database,
 		PodSize:     a.PodSize,
-		Machines:    a.Machines,
 		SharedVPC:   a.SharedVPC,
 		Reserved:    a.Reserved,
 	}
@@ -282,7 +281,8 @@ func New(a plan.Answers) (Plan, error) {
 			Prod:     e.Prod,
 			PeakPods: e.PeakPods,
 			Spot:     e.Spot,
-			DiskType: Families[a.Machines],
+			Family:   e.Machines,
+			DiskType: Families[e.Machines],
 			Location: a.Region,
 			CIDR:     split(blocks[i]),
 			DB:       dbSize(e.Name, e.Prod, e.HA),
@@ -299,7 +299,7 @@ func New(a plan.Answers) (Plan, error) {
 			}
 		}
 
-		pool, err := SizeNodes(e.PeakPods, a.PodSize, e.HA, a.Machines)
+		pool, err := SizeNodes(e.PeakPods, a.PodSize, e.HA, e.Machines)
 		if err != nil {
 			return Plan{}, fmt.Errorf("%s: %w", e.Name, err)
 		}
@@ -341,7 +341,7 @@ func MaxNodes(block int) int { return 1 << (24 - block) }
 // PeakNodes is the most nodes an env runs: its app pool at peak and the in-cluster
 // database pool. Both take pod IPs.
 func PeakNodes(a plan.Answers, e plan.EnvAnswer) (app, db int, err error) {
-	pool, err := SizeNodes(e.PeakPods, a.PodSize, e.HA, a.Machines)
+	pool, err := SizeNodes(e.PeakPods, a.PodSize, e.HA, e.Machines)
 	if err != nil {
 		return 0, 0, err
 	}

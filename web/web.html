@@ -51,8 +51,11 @@ td.nodes { white-space: nowrap; }
 #starts { position-anchor: --tip; position-area: bottom span-right; margin: 6px 0 0; padding: 8px 0 0; font-weight: 400; color: var(--ink); }
 #starts pre { margin: 0 12px 8px; }
 #starts p { margin: 8px 12px; width: 0; min-width: calc(100% - 24px); white-space: normal; } /* wrap to the table's width, never widen it */
-#envtable th { width: 10%; }
-#envtable th:last-child { width: 35%; }
+#envtable th { width: 1%; white-space: nowrap; } /* shrink to content; machines takes what's left */
+#envtable th:nth-child(6) { width: auto; }
+#envtable th:last-child { width: 30%; }
+#envtable :is(th, td):nth-child(n+2):nth-child(-n+5) { padding-inline: 10px; text-align: center; } /* checkbox columns */
+#envtable select { min-width: 16ch; }
 [data-cap] { display: flex; align-items: center; gap: 24px; }
 .bar { flex: none; width: 64px; height: 10px; border: 1px solid var(--ink); background: var(--paper); }
 .bar span { display: block; height: 100%; background: var(--accent); }
@@ -177,12 +180,13 @@ function go(i) { step = i; renderStep(); update(); $('#step h1').focus(); }
 
 function envTable() {
   return `<table>
-    <thead><tr><th scope="col">env</th><th scope="col">prod</th><th scope="col">HA</th><th scope="col">Spot</th><th scope="col">HTTPS</th><th scope="col">peak pods</th><th scope="col">nodes</th></tr></thead>
+    <thead><tr><th scope="col">env</th><th scope="col">prod</th><th scope="col">HA</th><th scope="col">Spot</th><th scope="col">HTTPS</th><th scope="col">machines</th><th scope="col">peak pods</th><th scope="col">nodes</th></tr></thead>
     <tbody>${envs().map(n => `<tr><td><strong>${esc(n)}</strong></td>
       <td><input type="checkbox" aria-label="prod for ${esc(n)}" data-list="prod" value="${esc(n)}" ${on('prod', n)}></td>
       <td><input type="checkbox" aria-label="HA for ${esc(n)}" data-list="ha" value="${esc(n)}" ${on('ha', n)}></td>
       <td><input type="checkbox" aria-label="Spot for ${esc(n)}" data-list="spot" value="${esc(n)}" ${on('spot', n)}></td>
       <td><input type="checkbox" aria-label="HTTPS for ${esc(n)}" data-list="https" value="${esc(n)}" ${on('https', n)}></td>
+      <td><select aria-label="machines for ${esc(n)}" data-k="machines" data-env="${esc(n)}">${opts(V.families, S.machines[n])}</select></td>
       <td><input type="text" inputmode="numeric" style="width:80px" aria-label="peak pods for ${esc(n)}" data-k="pods" data-env="${esc(n)}" value="${esc(S.pods[n])}"></td>
       <td class="nodes"><span data-cap="${esc(n)}"></span>${err('pods.' + n)}</td></tr>`).join('')}</tbody>
   </table>`;
@@ -209,14 +213,11 @@ function renderStep() {
     environments: () => `
       <label class="f">environments, comma-separated, least important first (applied in this order)<input type="text" data-k="envs" value="${esc(S.envs)}" autocomplete="off">${err('envs')}</label>
       ${why('envs')}
-      <div class="grid2">
-        <label class="f">typical pod<select data-k="podSize">${opts([
-          { Value: 'small', Label: 'small · 250m, 512Mi' }, { Value: 'medium', Label: 'medium · 500m, 1Gi' }, { Value: 'large', Label: 'large · 1 CPU, 2Gi' }], S.podSize)}</select></label>
-        <label class="f">machines<select data-k="machines">${opts(V.families, S.machines)}</select></label>
-      </div>
-      <div class="whys">${why('podSize')}${why('machines')}</div>
+      <label class="f">typical pod<select data-k="podSize">${opts([
+        { Value: 'small', Label: 'small · 250m, 512Mi' }, { Value: 'medium', Label: 'medium · 500m, 1Gi' }, { Value: 'large', Label: 'large · 1 CPU, 2Gi' }], S.podSize)}</select></label>
+      ${why('podSize')}
       <div class="box" id="envtable">${envTable()}</div>
-      <div class="whys">${why('prod', true)}${why('ha', true)}${why('spot', true)}${why('https', true)}${why('pods', true)}</div>
+      <div class="whys">${why('prod', true)}${why('ha', true)}${why('spot', true)}${why('https', true)}${why('machines', true)}${why('pods', true)}</div>
       <div id="domain" class="stack" ${(S.https || []).length ? '' : 'hidden'}>
         <label class="f">domain, e.g. example.com<input type="text" data-k="domain" value="${esc(S.domain)}" autocomplete="off">${err('domain')}</label>
         ${why('domain')}

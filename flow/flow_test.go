@@ -24,8 +24,8 @@ func TestStateDefaults(t *testing.T) {
 	if got != want {
 		t.Errorf("envs = %s\nwant   %s", got, want)
 	}
-	if a.Machines != "e2-standard" || a.Prefix != "acme" {
-		t.Errorf("machines %q, prefix %q", a.Machines, a.Prefix)
+	if fam := a.Envs[0].Machines + " " + a.Envs[1].Machines + " " + a.Envs[2].Machines; fam != "e2-standard n2d-standard n2d-standard" || a.Prefix != "acme" {
+		t.Errorf("machines %q, prefix %q", fam, a.Prefix)
 	}
 }
 
@@ -228,10 +228,18 @@ func TestChecks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := flow.Checks(res.Rows)
-	if len(got) != 1 || !strings.HasPrefix(got[0], "stg has HA but runs e2-standard-8 while prod runs e2-standard-16") {
-		t.Errorf("checks = %q", got)
+	if got := flow.Checks(res.Rows); len(got) != 0 {
+		t.Errorf("checks with defaults = %q", got)
 	}
+
+	s.Machines["stg"] = "e2-standard"
+	if res, err = s.Build(); err != nil {
+		t.Fatal(err)
+	}
+	if got := flow.Checks(res.Rows); len(got) != 1 || !strings.HasPrefix(got[0], "stg has HA but runs e2-standard machines while prod runs n2d-standard") {
+		t.Errorf("checks with stg on e2 = %q", got)
+	}
+	s.Machines["stg"] = "n2d-standard"
 
 	s.HA = []string{"stg"}
 	if res, err = s.Build(); err != nil {
@@ -239,5 +247,20 @@ func TestChecks(t *testing.T) {
 	}
 	if got := flow.Checks(res.Rows); !slices.ContainsFunc(got, func(c string) bool { return strings.HasPrefix(c, "prod isn't HA") }) {
 		t.Errorf("checks without HA prod = %q", got)
+	}
+
+	s.HTTPS, s.Base.Domain = []string{"prod"}, "example.com"
+	if res, err = s.Build(); err != nil {
+		t.Fatal(err)
+	}
+	if got := flow.Checks(res.Rows); !slices.Contains(got, "only prod has HTTPS: certificate and Gateway changes get their first try there") {
+		t.Errorf("checks with HTTPS on prod only = %q", got)
+	}
+	s.HTTPS = []string{"stg", "prod"}
+	if res, err = s.Build(); err != nil {
+		t.Fatal(err)
+	}
+	if got := flow.Checks(res.Rows); slices.ContainsFunc(got, func(c string) bool { return strings.HasPrefix(c, "only prod has HTTPS") }) {
+		t.Errorf("checks with HTTPS on stg too = %q", got)
 	}
 }

@@ -26,7 +26,7 @@ The files in `k8s/` are a starting point. Adjust them to fit your setup and tool
 | {{.Name}} | `{{.Project}}` | {{if .HA}}yes{{else}}no{{end}} | `{{.Location}}` ({{if .HA}}regional{{else}}zonal{{end}}) | {{.NodeMin}} / {{.NodeMax}} | `{{.MachineType}}`{{if .Spot}} (spot){{end}} | {{.PodsPerNode}} | {{.MaxPods}} | {{.NATIPs}} |{{if $.InCluster}} {{.DB.Instances}} × `{{.DB.MachineType}}`, {{.DB.Storage}} |{{end}}{{if $.Ingress}} {{with .Hostname}}`{{.}}`{{else}}none{{end}} |{{end}}
 {{- end}}
 
-Nodes are sized for these peak app pods ({{.PodSize}} pods): {{range $i, $e := .Envs}}{{if $i}}, {{end}}{{$e.Name}} {{$e.PeakPods}} ({{$e.PodsPerNode}} per node){{end}}. The smallest `{{.Machines}}` machine that fits peak load on {{maxPoolNodes}} nodes or fewer, plus 25% headroom; the cluster autoscaler moves between min and max.
+Nodes are sized for these peak app pods ({{.PodSize}} pods): {{range $i, $e := .Envs}}{{if $i}}, {{end}}{{$e.Name}} {{$e.PeakPods}} ({{$e.PodsPerNode}} per node){{end}}. The smallest machine in each env's family that fits peak load on {{maxPoolNodes}} nodes or fewer, plus 25% headroom; the cluster autoscaler moves between min and max.
 {{- range .Envs}}{{if .Spot}}
 
 {{.Name}} runs on Spot VMs: much cheaper, but Google can reclaim a node with 30 seconds' notice and its pods restart elsewhere. Run at least 2 replicas of anything that must stay up, with a PodDisruptionBudget, and keep prod on regular nodes.
@@ -105,6 +105,12 @@ gcloud billing projects link {{.Prefix}}-ops --billing-account=<BILLING_ACCOUNT_
 gcloud billing projects link {{.HostProject}} --billing-account=<BILLING_ACCOUNT_ID>
 {{- end}}
 
+# A monthly budget per env that emails the billing admins at 50%, 90% and 100%
+{{- range .Envs}}
+gcloud billing budgets create --billing-account=<BILLING_ACCOUNT_ID> --display-name={{.Project}} --budget-amount=<AMOUNT> \
+  --filter-projects=projects/{{.Project}} --threshold-rule=percent=0.5 --threshold-rule=percent=0.9 --threshold-rule=percent=1.0
+{{- end}}
+
 # Terraform state, versioned so you can recover from a bad apply
 gcloud storage buckets create gs://{{.StateBucket}} --project={{.Prefix}}-ops --location={{.Region}} --uniform-bucket-level-access --public-access-prevention
 gcloud storage buckets update gs://{{.StateBucket}} --versioning
@@ -143,6 +149,19 @@ gcloud compute firewall-rules list --project=$P --filter=network:default --forma
   | xargs -r gcloud compute firewall-rules delete --project=$P --quiet
 gcloud compute networks delete default --project=$P --quiet
 ```
+
+**Container images.** One Docker repository in `{{.Prefix}}-ops` serves every env, so the image you tested in stg is the exact one prod runs. Each env's node service account gets read access:
+
+```bash
+gcloud services enable artifactregistry.googleapis.com --project={{.Prefix}}-ops
+gcloud artifacts repositories create apps --project={{.Prefix}}-ops --location={{.Region}} --repository-format=docker
+{{- range .Envs}}
+gcloud artifacts repositories add-iam-policy-binding apps --project={{$.Prefix}}-ops --location={{$.Region}} \
+  --member=serviceAccount:{{.Name}}-gke-nodes@{{.Project}}.iam.gserviceaccount.com --role=roles/artifactregistry.reader
+{{- end}}
+```
+
+Images are then `{{.Region}}-docker.pkg.dev/{{.Prefix}}-ops/apps/<image>:<tag>`.
 {{- if .Ingress}}
 
 ## {{step}}. DNS
@@ -291,22 +310,31 @@ EOF
 kubectl get backup -n db pg-first   # PHASE completed
 gcloud storage ls gs://{{.Project}}-pg-backups/
 {{- end}}
-{{- if .Hostname}}
-# certificate ACTIVE, Gateway PROGRAMMED, redirect + TLS working (LB takes 5-10 min)
+{{- end}}
+```
+{{- range .Envs}}{{if .Hostname}}
+
+HTTPS on {{.Name}}: certificate ACTIVE, Gateway PROGRAMMED, redirect and TLS working (the load balancer takes 5-10 minutes):
+
+```bash
 gcloud certificate-manager certificates describe {{.Name}}-app-cert --project={{.Project}} --format='value(managed.state)'
 kubectl get gateway -n infra external
 curl -sI http://{{.Hostname}}
 curl -s https://{{.Hostname}}/healthz
-{{- end}}
-{{- end}}
 ```
+{{- end}}{{end}}
 
 ## Before you go live
 
 - Kubernetes Secrets are encrypted with the KMS key `gke-secrets` (rotated every 90 days). Don't disable or destroy it: every Secret in the cluster becomes unreadable.
 - Every env uses the same local `modules/gke-network`, so a module change hits all envs at their next apply. Once you're live, pin each env to a tagged version (`source = "git::https://...//modules/gke-network?ref=v1.2.0"`) and promote changes dev → prod.
+- Terraform runs as you. For CI, create a service account in `{{.Prefix}}-ops` with access to the env projects, and let the pipeline use it through Workload Identity Federation (GitHub Actions, GitLab and others support it), so no key files exist.
+- VPC flow logs (every 5s, all metadata) and the logged deny-all firewall rule are billed per GB. If logging costs surprise you, lower `flow_sampling` or drop `log_config` in `modules/gke-network/main.tf` for non-prod envs.
+{{- range .Envs}}{{if and .Prod (eq .Family "e2-standard")}}
+- {{.Name}} runs `e2` machines: cheapest per hour, but CPU is shared less predictably and there's no sustained-use discount. Consider `n2d` (and stg on the same family), plus a committed-use discount once usage is steady.
+{{- end}}{{end}}
 - All resources carry the labels `env`, `platform` and `managed-by` (`default_labels` in `envs/<env>/main.tf`). Add `team` or `cost-center` there for billing reports.
-- Check the maintenance windows (GKE: weekends 02:00-08:00 UTC{{if .CloudSQL}}, Cloud SQL: Sunday 03:00{{end}}) in `modules/gke-network/main.tf`.
+- Check the maintenance windows (GKE 02:00-08:00 UTC: prod on weekends, other envs Tuesday and Wednesday{{if .CloudSQL}}, Cloud SQL: Sunday 03:00{{end}}) in `modules/gke-network/main.tf`.
 - Other admission webhooks (Istio, Kyverno) on ports other than 443/10250 need the same kind of firewall rule from the control plane.{{if not .InCluster}} Copy the source range from `gcloud compute firewall-rules list{{if .SharedVPC}} --project={{.HostProject}}{{end}} --filter="name~gke-<env>-gke.*master"`.{{end}}
 {{- if .Ingress}}
 - Only namespaces labelled `public-gateway=allowed` can attach routes to the public Gateway. Label a namespace on purpose, as a review step: anything in it can be published to the internet.

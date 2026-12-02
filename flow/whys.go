@@ -54,9 +54,10 @@ func (s *State) Whys() map[string]Why {
 			"pods fit on a node, so the machine size and node count per env.\n\n" +
 			"Small: lean Go or Node APIs, workers. Medium: typical Python or JVM services. Large: heavy JVM, data " +
 			"processing. Not sure? Medium."},
-		"machines": {"Machines", "The machine family for app nodes; cplan picks the size per env. Every env " +
-			"uses the same family, so stg behaves like prod.\n\ne2: cheapest list price, older CPUs; fine for dev " +
-			"and most apps. n2d: AMD, faster than e2 for a bit more; balanced prod. t2d: a full physical core per " +
+		"machines": {"Machines", "The machine family for the env's app nodes; cplan picks the size. Keep stg on " +
+			"prod's family, so it catches what prod would hit.\n\nMost teams: e2 for dev, n2d for stg and prod.\n\n" +
+			"e2: cheapest list price, older CPUs, no sustained-use discount; fine for dev. n2d: AMD, a bit more than e2 at list " +
+			"price but steadier, and an automatic sustained-use discount closes most of the gap; balanced prod. t2d: a full physical core per " +
 			"vCPU; strong for scale-out web and APIs. n4: newest Intel, boots from Hyperdisk (cplan sets that)."},
 		"pods": {"Peak pods", "Every replica of every service at the busiest moment; with an HPA, use its max. Leave out " +
 			"Kubernetes' own system pods. A rough guess is fine: the autoscaler moves between min and max.\n\n" +

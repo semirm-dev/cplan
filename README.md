@@ -20,7 +20,7 @@ make deploy                # build with Cloud Build and deploy to Cloud Run (REG
 - **Shared VPC:** one host project, `<prefix>-net`, owns every env's network and the env projects attach to it. Needs a GCP organization. Off by default.
 - **Prod per env:** STABLE upgrades, at least 2 NAT IPs, 30-day DB backups, bigger in-cluster DB, `app.<domain>`. Ticked for an env named `prod`, but any name works.
 - **HA per env:** regional cluster across 3 zones, plus a regional Cloud SQL instance or 3 CloudNativePG/MOCO instances, one per zone.
-- **Typical pod size, machine family and peak pods per env.** These decide node count and machine type, and the form shows the result as you type.
+- **Typical pod size, then machine family and peak pods per env.** These decide node count and machine type, and the form shows the result as you type. Defaults: `e2` for dev, `n2d` for HA envs, so stg runs what prod runs.
 - **Ranges not to use:** common clashes (GCP auto-mode, kubeadm/k3s defaults) plus your own on-prem/VPN ranges.
 - **Block per env:** empty takes the suggested block, or type your own (`/12` to `/19`), e.g. one your network team gave you. It has to start on a multiple of its size (`10.10.32.0/19` works, `10.10.16.0/19` doesn't), and the `?` next to the field lists the valid starts per size. It's checked for overlaps and for room for the env's nodes.
 
@@ -37,7 +37,7 @@ Every block is cut up the same way: half for pods (each node takes 128 pod IPs),
 ## Output (GCP)
 
 ```
-STEPS.md                 address plan, sizing, then bootstrap → apply → DNS → cluster → database → verify
+STEPS.md                 address plan, sizing, then bootstrap (login, budgets, state) → apply → images → DNS → cluster → database → verify
 modules/gke-network/     one module shared by all envs
 envs/<env>/main.tf       backend, provider, sizes, CIDR for that env
 k8s/<env>/               Gateway + app wiring (HTTPS), postgres.yaml (CloudNativePG) or mysql.yaml (MOCO)

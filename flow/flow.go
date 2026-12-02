@@ -30,16 +30,17 @@ var (
 type State struct {
 	Prov Provider
 	// Base holds the single-valued answers; Envs and Reserved come from the fields below.
-	Base   plan.Answers
-	Envs   string             // comma-separated env names
-	HA     []string           // env names
-	Prod   []string           // env names
-	Spot   []string           // env names
-	HTTPS  []string           // env names
-	Pods   map[string]*string // peak pods per env name; pointers so fields can bind to them
-	Blocks map[string]*string // per env name, a pinned block or empty for the suggestion
-	Avoid  []string           // ticked CIDRs from AvoidRanges
-	Other  string             // more ranges to keep clear, comma-separated
+	Base     plan.Answers
+	Envs     string             // comma-separated env names
+	HA       []string           // env names
+	Prod     []string           // env names
+	Spot     []string           // env names
+	HTTPS    []string           // env names
+	Machines map[string]string  // node machine family per env name
+	Pods     map[string]*string // peak pods per env name; pointers so fields can bind to them
+	Blocks   map[string]*string // per env name, a pinned block or empty for the suggestion
+	Avoid    []string           // ticked CIDRs from AvoidRanges
+	Other    string             // more ranges to keep clear, comma-separated
 }
 
 func New(prov Provider) *State {
@@ -50,11 +51,11 @@ func New(prov Provider) *State {
 			Region:   prov.DefaultRegion,
 			Database: plan.DatabaseNone,
 			PodSize:  plan.PodMedium,
-			Machines: prov.Families[0].Value,
 		},
-		Envs:   "dev,stg,prod",
-		Pods:   map[string]*string{},
-		Blocks: map[string]*string{},
+		Envs:     "dev,stg,prod",
+		Pods:     map[string]*string{},
+		Blocks:   map[string]*string{},
+		Machines: map[string]string{},
 	}
 	for _, r := range s.AvoidRanges() {
 		if r.On {
@@ -71,7 +72,8 @@ func (s *State) EnvNames() []string { return SplitList(s.Envs) }
 // AvoidRanges are the ranges offered to keep clear.
 func (s *State) AvoidRanges() []Range { return append(slices.Clone(s.Prov.Avoid), K8sRanges...) }
 
-// Sync gives new env names their defaults (dev on Spot, the rest HA, prod marked prod) and forgets
+// Sync gives new env names their defaults (dev on Spot with the cheapest family, the rest HA on
+// HAFamily, prod marked prod) and forgets
 // removed ones, keeping what was chosen for the envs that stayed.
 func (s *State) Sync() {
 	names := s.EnvNames()
@@ -84,8 +86,10 @@ func (s *State) Sync() {
 		s.Blocks[n] = new(string)
 		if n == "dev" {
 			s.Spot = append(s.Spot, n)
+			s.Machines[n] = s.Prov.Families[0].Value
 		} else {
 			s.HA = append(s.HA, n)
+			s.Machines[n] = cmp.Or(s.Prov.HAFamily, s.Prov.Families[0].Value)
 		}
 		if n == "prod" {
 			s.Prod = append(s.Prod, n)
@@ -95,6 +99,7 @@ func (s *State) Sync() {
 		if !slices.Contains(names, n) {
 			delete(s.Pods, n)
 			delete(s.Blocks, n)
+			delete(s.Machines, n)
 		}
 	}
 	gone := func(e string) bool { return !slices.Contains(names, e) }
@@ -152,7 +157,7 @@ func (s *State) Size(name, peak string) (plan.NodePool, error) {
 	if err != nil {
 		return plan.NodePool{}, errors.New("enter a number of pods")
 	}
-	return s.Prov.SizeNodes(n, s.Base.PodSize, slices.Contains(s.HA, name), s.Base.Machines)
+	return s.Prov.SizeNodes(n, s.Base.PodSize, slices.Contains(s.HA, name), s.Machines[name])
 }
 
 // Suggested is each env's block with the current answers: pinned or next free.
@@ -261,7 +266,7 @@ func (s *State) answersWith(other string) (plan.Answers, error) {
 		if err != nil {
 			return a, fmt.Errorf("%s: peak pods %q is not a number", name, *s.Pods[name])
 		}
-		e := plan.EnvAnswer{Name: name, HA: slices.Contains(s.HA, name), Prod: slices.Contains(s.Prod, name), Spot: slices.Contains(s.Spot, name),
+		e := plan.EnvAnswer{Name: name, HA: slices.Contains(s.HA, name), Prod: slices.Contains(s.Prod, name), Machines: s.Machines[name], Spot: slices.Contains(s.Spot, name),
 			HTTPS: slices.Contains(s.HTTPS, name), PeakPods: n}
 		if b := strings.TrimSpace(*s.Blocks[name]); b != "" {
 			if e.Block, err = netip.ParsePrefix(b); err != nil {
@@ -341,13 +346,19 @@ func Checks(rows [][]string) []string {
 		out = append(out, fmt.Sprintf("%s runs on Spot: its nodes can vanish with 30s warning", last[ColEnv]))
 	}
 	for _, r := range rows[:len(rows)-1] {
-		if m, _ := strings.CutSuffix(r[ColMachine], " (spot)"); r[ColHA] == "yes" && m != lastMachine {
-			out = append(out, fmt.Sprintf("%s has HA but runs %s while %s runs %s: it won't catch problems specific to %s's machines",
-				r[ColEnv], m, last[ColEnv], lastMachine, last[ColEnv]))
+		if m, _ := strings.CutSuffix(r[ColMachine], " (spot)"); r[ColHA] == "yes" && family(m) != family(lastMachine) {
+			out = append(out, fmt.Sprintf("%s has HA but runs %s machines while %s runs %s: it won't catch problems specific to %s's machines",
+				r[ColEnv], family(m), last[ColEnv], family(lastMachine), last[ColEnv]))
 		}
+	}
+	if len(rows) > 1 && last[ColHostname] != "" && !slices.ContainsFunc(rows[:len(rows)-1], func(r []string) bool { return r[ColHostname] != "" }) {
+		out = append(out, fmt.Sprintf("only %s has HTTPS: certificate and Gateway changes get their first try there", last[ColEnv]))
 	}
 	return out
 }
+
+// family is a machine type without its size: e2-standard for e2-standard-8.
+func family(machine string) string { return machine[:max(strings.LastIndex(machine, "-"), 0)] }
 
 func SplitList(s string) []string {
 	var out []string

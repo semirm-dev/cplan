@@ -22,13 +22,12 @@ func answers() plan.Answers {
 		Prefix: "acme",
 		Region: "europe-west1",
 		Envs: []plan.EnvAnswer{
-			{Name: "dev", PeakPods: 20, HTTPS: true},
-			{Name: "stg", HA: true, PeakPods: 50, HTTPS: true},
-			{Name: "prod", HA: true, Prod: true, PeakPods: 100, HTTPS: true},
+			{Machines: "e2-standard", Name: "dev", PeakPods: 20, HTTPS: true},
+			{Machines: "e2-standard", Name: "stg", HA: true, PeakPods: 50, HTTPS: true},
+			{Machines: "e2-standard", Name: "prod", HA: true, Prod: true, PeakPods: 100, HTTPS: true},
 		},
 		Database: plan.DatabaseManaged,
 		PodSize:  plan.PodMedium,
-		Machines: "e2-standard",
 		Domain:   "example.com",
 	}
 }
@@ -239,7 +238,7 @@ func TestProductionPatterns(t *testing.T) {
 		{
 			name: "startup: one prod env, zonal, in-cluster Postgres",
 			mutate: func(a *plan.Answers) {
-				a.Envs = []plan.EnvAnswer{{Name: "prod", Prod: true, PeakPods: 30}}
+				a.Envs = []plan.EnvAnswer{{Machines: "e2-standard", Name: "prod", Prod: true, PeakPods: 30}}
 				a.Database = plan.DatabaseCNPG
 			},
 			wantBlocks: []string{"10.10.0.0/18"},
@@ -290,8 +289,8 @@ func TestProductionPatterns(t *testing.T) {
 				a.Database = plan.DatabaseCNPG
 				a.Reserved = []netip.Prefix{gcp.AutoModeRange}
 				a.Envs = []plan.EnvAnswer{
-					{Name: "dev", PeakPods: 10}, {Name: "qa", PeakPods: 10}, {Name: "stg", HA: true, PeakPods: 50},
-					{Name: "uat", HA: true, PeakPods: 50}, {Name: "prod", HA: true, Prod: true, PeakPods: 300}, {Name: "dr", HA: true, PeakPods: 300},
+					{Machines: "e2-standard", Name: "dev", PeakPods: 10}, {Machines: "e2-standard", Name: "qa", PeakPods: 10}, {Machines: "e2-standard", Name: "stg", HA: true, PeakPods: 50},
+					{Machines: "e2-standard", Name: "uat", HA: true, PeakPods: 50}, {Machines: "e2-standard", Name: "prod", HA: true, Prod: true, PeakPods: 300}, {Machines: "e2-standard", Name: "dr", HA: true, PeakPods: 300},
 				}
 			},
 			wantBlocks: []string{"10.10.0.0/18", "10.20.0.0/18", "10.30.0.0/17", "10.40.0.0/17", "10.50.0.0/16", "10.60.0.0/16"},
@@ -407,12 +406,12 @@ func checkInvariants(t *testing.T, a plan.Answers, p gcp.Plan) {
 }
 
 // GKE rejects maintenance policies with less than 48h of availability in any 32-day window.
-// The window recurs on weekends; any 32 days hold at least 8 weekend days.
+// The window recurs on 2 days a week (prod weekends, others Tue/Wed); any 32 days hold at least 8 of them.
 func TestMaintenanceWindowAllows48Hours(t *testing.T) {
 	module := string(render(t, answers())["modules/gke-network/main.tf"])
 
 	times := regexp.MustCompile(`(?:start|end)_time\s*=\s*"(\d{4}-[^"]+)"`).FindAllStringSubmatch(module, -1)
-	if len(times) != 2 || !strings.Contains(module, "BYDAY=SA,SU") {
+	if len(times) != 2 || !strings.Contains(module, `var.prod ? "FREQ=WEEKLY;BYDAY=SA,SU" : "FREQ=WEEKLY;BYDAY=TU,WE"`) {
 		t.Fatalf("unexpected maintenance policy: %v", times)
 	}
 	start, err1 := time.Parse(time.RFC3339, times[0][1])
@@ -471,7 +470,9 @@ func TestRegionsAndZones(t *testing.T) {
 
 func TestMachineFamilyAndSpot(t *testing.T) {
 	a := answers()
-	a.Machines = "n4-standard"
+	for i := range a.Envs {
+		a.Envs[i].Machines = "n4-standard"
+	}
 	a.Envs[0].Spot = true
 	files := render(t, a)
 
@@ -488,7 +489,7 @@ func TestMachineFamilyAndSpot(t *testing.T) {
 		t.Error("STEPS.md doesn't mark dev as Spot")
 	}
 
-	a.Machines = "m3-ultramem"
+	a.Envs[0].Machines = "m3-ultramem"
 	if _, err := gcp.New(a); err == nil {
 		t.Error("expected an error for an unknown machine family")
 	}
@@ -674,6 +675,10 @@ func TestHTTPSPerEnv(t *testing.T) {
 	if strings.Contains(steps, "_acme-challenge.app.dev") || !strings.Contains(steps, "_acme-challenge.app.example.com") {
 		t.Error("STEPS.md DNS records don't follow per-env HTTPS")
 	}
+	// dev comes first and has HTTPS off; the HTTPS checks must still show for the others.
+	if strings.Contains(steps, "HTTPS on dev:") || !strings.Contains(steps, "HTTPS on prod:") || !strings.Contains(steps, "curl -s https://app.example.com/healthz") {
+		t.Error("STEPS.md Verify doesn't list HTTPS checks for each env with HTTPS")
+	}
 }
 
 func TestRenderMOCO(t *testing.T) {
@@ -779,7 +784,12 @@ func TestHardening(t *testing.T) {
 	if !strings.Contains(main, `min_tls_version = "TLS_1_2"`) || !strings.Contains(gw, "sslPolicy: prod-tls12") {
 		t.Error("Gateway should use a TLS 1.2+ SSL policy")
 	}
-	for _, s := range []string{"gcloud auth application-default login", "--public-access-prevention", ".terraform.lock.hcl", "?ref=v1.2.0"} {
+	if !strings.Contains(string(files["k8s/prod/app.yaml"]), "allow-same-namespace") {
+		t.Error("app.yaml should let pods in the namespace reach each other")
+	}
+	for _, s := range []string{"gcloud auth application-default login", "--public-access-prevention", ".terraform.lock.hcl", "?ref=v1.2.0",
+		"gcloud billing budgets create", "--filter-projects=projects/acme-prod", "--member=serviceAccount:prod-gke-nodes@acme-prod.iam.gserviceaccount.com",
+		"Workload Identity Federation", "flow_sampling", "prod runs `e2` machines"} {
 		if !strings.Contains(steps, s) {
 			t.Errorf("STEPS.md missing %q", s)
 		}

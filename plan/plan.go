@@ -68,7 +68,6 @@ type Answers struct {
 	Envs     []EnvAnswer
 	Database Database
 	PodSize  PodSize
-	Machines string // node machine family, e.g. "e2-standard"; the provider checks it
 	Domain   string // base domain for public hostnames, required when an env has HTTPS
 	// SharedVPC puts every env's network in one host project the env projects attach to.
 	SharedVPC bool
@@ -80,6 +79,7 @@ type EnvAnswer struct {
 	HA       bool
 	Prod     bool         // production: stable upgrades, longer backup retention, bigger databases
 	PeakPods int          // app pods at peak, all replicas, HPA max included
+	Machines string       // node machine family, e.g. "e2-standard"; the provider checks it
 	Spot     bool         // app nodes on Spot VMs: much cheaper, can be reclaimed any time
 	HTTPS    bool         // public HTTPS entrypoint: static IP, managed cert, Gateway
 	Block    netip.Prefix // a block the user pinned; zero means use the next free one

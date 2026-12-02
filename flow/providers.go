@@ -16,6 +16,9 @@ const (
 	_
 	_
 	ColMachine
+	_
+	_
+	ColHostname
 )
 
 // Providers lists every cloud cplan offers, in picker order. To add one, write a
@@ -37,6 +40,7 @@ type Provider struct {
 	SplitHelp     string              // how an env block is cut up
 	SizingHelp    string              // how peak pods turn into nodes
 	Families      []Option            // node machine families, the first is the default
+	HAFamily      string              // default family for HA envs, so stg and prod match
 	Avoid         []Range             // provider-specific ranges worth keeping clear
 	SizeNodes     func(peakPods int, size plan.PodSize, ha bool, family string) (plan.NodePool, error)
 	Blocks        func(plan.Answers) ([]netip.Prefix, error) // each env's block, pinned or suggested
@@ -99,6 +103,7 @@ func gcpProvider() Provider {
 			{"t2d-standard", "t2d-standard  full core per vCPU; web/APIs"},
 			{"n4-standard", "n4-standard   newest Intel, Hyperdisk"},
 		},
+		HAFamily: "n2d-standard",
 		Avoid: []Range{
 			{gcp.AutoModeRange.String(), "GCP default VPCs", true},
 		},

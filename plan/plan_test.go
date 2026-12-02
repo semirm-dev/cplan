@@ -127,7 +127,6 @@ func answers() plan.Answers {
 		Envs:     []plan.EnvAnswer{{Name: "dev", PeakPods: 20}, {Name: "prod", HA: true, HTTPS: true, PeakPods: 100}},
 		Database: plan.DatabaseManaged,
 		PodSize:  plan.PodMedium,
-		Machines: "e2-standard",
 		Domain:   "example.com",
 	}
 }
