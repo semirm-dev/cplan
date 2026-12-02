@@ -17,7 +17,7 @@ dev: ## Run the web UI with live reload on http://localhost:8090: any .go or .ht
 	@echo "live reload: open http://localhost:8090 (not :8080)"
 	go run github.com/air-verse/air@v1.67.4 -tmp_dir bin/air -build.cmd "go build -o bin/air/cplan ./cmd/cplan" \
 		-build.entrypoint bin/air/cplan -build.args_bin "-addr,localhost:8080" \
-		-build.include_ext go,html -build.exclude_dir bin,infra -build.send_interrupt true \
+		-build.include_ext go,html,tmpl -build.exclude_dir bin,infra -build.send_interrupt true \
 		-proxy.enabled true -proxy.app_port 8080 -proxy.proxy_port 8090
 
 build: ## Build bin/cplan
