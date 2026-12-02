@@ -22,6 +22,17 @@ reclaimPolicy: Retain
 volumeBindingMode: WaitForFirstConsumer
 allowVolumeExpansion: true
 ---
+# Scratch disk for the backup job, which runs on the app nodes: their family sets the disk
+# type, since N4 can only attach Hyperdisk.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: mysql-backup
+provisioner: pd.csi.storage.gke.io
+parameters:
+  type: {{.Env.DiskType}}
+volumeBindingMode: WaitForFirstConsumer
+---
 # The backup job runs as this account. Workload Identity maps it to the GCP service account
 # that may write to the backup bucket (bound in Terraform), so there are no keys.
 apiVersion: v1
@@ -56,7 +67,7 @@ spec:
         volumeClaimTemplate:
           spec:
             accessModes: [ReadWriteOnce]
-            storageClassName: standard-rwo
+            storageClassName: mysql-backup
             resources:
               requests:
                 storage: {{.Env.DB.Storage}}

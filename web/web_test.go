@@ -64,6 +64,16 @@ func TestWebTooManyEnvs(t *testing.T) {
 	}
 }
 
+// A max pods per node so big that doubling it overflows used to divide by zero.
+func TestWebHugeMaxPods(t *testing.T) {
+	h := web.Handler()
+	for path, want := range map[string]int{"/api/plan": 200, "/api/download": 422} {
+		if rec := postJSON(h, path, `{"maxPods":{"dev":"4611686018427387905"}}`, "application/json"); rec.Code != want {
+			t.Errorf("%s: %d %s", path, rec.Code, rec.Body)
+		}
+	}
+}
+
 func TestWebPlan(t *testing.T) {
 	h := web.Handler()
 

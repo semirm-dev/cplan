@@ -188,7 +188,7 @@ const advOpen = new Set(); // envs whose advanced row is open, kept when the tab
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const envs = () => V ? V.envNames : [];
+const envs = () => (V && V.envNames) || [];
 const on = (list, v) => (S[list] || []).includes(v) ? 'checked' : '';
 const opts = (list, cur) => list.map(o => `<option value="${esc(o.Value)}" ${o.Value ? '' : 'disabled'} ${o.Value === cur ? 'selected' : ''}>${esc(o.Label)}</option>`).join('');
 // why is field k's explanation, shown under it; titled when it covers a table column.
@@ -213,7 +213,7 @@ async function refresh() {
   update();
 }
 
-function schedule() { clearTimeout(timer); timer = setTimeout(refresh, 120); }
+function schedule() { seq++; clearTimeout(timer); timer = setTimeout(refresh, 120); }
 
 function go(i) { step = i; renderStep(); update(); $('#step h1').focus(); }
 
@@ -381,7 +381,8 @@ function addressText() {
 }
 
 // bitsOf is the size of env n's block as it stands: typed, or suggested.
-const bitsOf = n => +(S.blocks[n] || V.suggested[n] || '').split('/')[1] || V.sizes[n][0].bits;
+// A size outside /12 to /19 has no row in sizes, so the picker starts at the largest instead.
+const bitsOf = n => { const b = +(S.blocks[n] || V.suggested[n] || '').split('/')[1]; return V.sizes[n].some(x => x.bits === b) ? b : V.sizes[n][0].bits; };
 
 // picker fills the visualize dialog for env benv at size vbits: the block's slices to scale
 // and the nodes and pods it holds. Slices are fixed fractions of a block, so the env's last
@@ -465,7 +466,7 @@ document.addEventListener('click', async e => {
   if (!t) return;
   if (t.dataset.go) go(+t.dataset.go);
   if (t.dataset.tab) { tab = t.dataset.tab; update(); }
-  if (t.id === 'vizopen') {
+  if (t.id === 'vizopen' && envs().length) {
     benv = envs()[0]; vbits = bitsOf(benv);
     $('#size').min = V.sizes[benv][0].bits; $('#size').max = V.sizes[benv].at(-1).bits;
     picker(); $('#viz').showModal();

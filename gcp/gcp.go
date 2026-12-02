@@ -365,7 +365,13 @@ func maxPods(e plan.EnvAnswer) int { return cmp.Or(e.MaxPods, MaxPodsPerNode) }
 
 // MaxNodes is how many nodes an env block of that size holds when each runs up to maxPods:
 // the pod range is half the block, and each node takes NodePodIPs of it. 32 for a /19 at 64.
-func MaxNodes(block, maxPods int) int { return 1 << (31 - block) / NodePodIPs(maxPods) }
+// 0 outside GKE's 8 to 256, where NodePodIPs could overflow; SizeNodes reports that error.
+func MaxNodes(block, maxPods int) int {
+	if maxPods < 8 || maxPods > 256 {
+		return 0
+	}
+	return 1 << (31 - block) / NodePodIPs(maxPods)
+}
 
 // NodePodIPs is how many pod IPs GKE gives a node running up to maxPods: twice that,
 // rounded up to a power of 2, so a new pod never gets an IP a deleted one just had.
