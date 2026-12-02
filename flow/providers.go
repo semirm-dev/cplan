@@ -45,7 +45,7 @@ type Provider struct {
 	SizeNodes     func(peakPods int, size plan.PodSize, ha bool, family string, maxPods int) (plan.NodePool, error)
 	Blocks        func(plan.Answers) ([]netip.Prefix, error) // each env's block, pinned or suggested
 	MaxNodes      func(block, maxPods int) int               // nodes an env block of that size holds at that max pods per node
-	PeakNodes     func(plan.Answers, plan.EnvAnswer) (app, db int, err error)
+	PeakNodes     func(plan.Answers, plan.EnvAnswer) (app, db, upgrade int, err error)
 	Headroom      int // a suggested block holds this many times an env's peak nodes
 	LargestBlock  int // env blocks go from /LargestBlock to /SmallestBlock
 	SmallestBlock int

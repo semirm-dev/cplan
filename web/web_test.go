@@ -44,6 +44,26 @@ type view struct {
 	BuildError string                                       `json:"buildError"`
 }
 
+// Every env multiplies the work per keystroke, so the API refuses more than a planner needs.
+func TestWebTooManyEnvs(t *testing.T) {
+	h := web.Handler()
+	names := make([]string, 13)
+	for i := range names {
+		names[i] = "e" + strings.Repeat("x", i%3) + string(rune('a'+i))
+	}
+	for path, want := range map[string]int{"/api/plan": 400, "/api/download": 400} {
+		if rec := postJSON(h, path, `{"envs":"`+strings.Join(names, ",")+`"}`, "application/json"); rec.Code != want || !strings.Contains(rec.Body.String(), "12") {
+			t.Errorf("%s with 13 envs: %d %s", path, rec.Code, rec.Body)
+		}
+	}
+	if rec := postJSON(h, "/api/plan", `{"envs":"`+strings.Join(names[:12], ",")+`"}`, "application/json"); rec.Code != 200 {
+		t.Errorf("12 envs: %d %s", rec.Code, rec.Body)
+	}
+	if rec := postJSON(h, "/api/plan", `{"other":"`+strings.Repeat("10.1.0.0/16,", 2000)+`"}`, "application/json"); rec.Code != 400 {
+		t.Errorf("a 24 KB body should be refused: %d", rec.Code)
+	}
+}
+
 func TestWebPlan(t *testing.T) {
 	h := web.Handler()
 

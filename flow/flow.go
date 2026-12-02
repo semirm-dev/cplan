@@ -209,7 +209,7 @@ func (s *State) BlockReason(name string) string {
 		return ""
 	}
 	i := slices.IndexFunc(a.Envs, func(e plan.EnvAnswer) bool { return e.Name == name })
-	app, db, err := s.Prov.PeakNodes(a, a.Envs[i])
+	app, db, upgrade, err := s.Prov.PeakNodes(a, a.Envs[i])
 	sug := s.Suggested()
 	b, perr := netip.ParsePrefix(sug[name])
 	if err != nil || perr != nil {
@@ -220,6 +220,7 @@ func (s *State) BlockReason(name string) string {
 	if db > 0 {
 		nodes = fmt.Sprintf("needs %d app + %d database nodes at peak", app, db)
 	}
+	nodes += fmt.Sprintf(", +%d during upgrades", upgrade)
 	// Slices are fixed fractions of the block, so only a smaller block puts them at other offsets.
 	shape := ""
 	for _, e := range a.Envs {
@@ -309,7 +310,7 @@ func (s *State) answersWith(other string) (plan.Answers, error) {
 				return a, fmt.Errorf("%s: %q is not a size, e.g. /18", name, b)
 			}
 		} else if b != "" {
-			if e.Block, err = netip.ParsePrefix(b); err != nil {
+			if e.Block, err = netip.ParsePrefix(b); err != nil || !e.Block.Addr().Is4() {
 				return a, fmt.Errorf("%s: %q is not a CIDR, e.g. 10.50.0.0/16", name, b)
 			}
 			if m := e.Block.Masked(); m != e.Block {

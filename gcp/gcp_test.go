@@ -542,7 +542,7 @@ func TestNewNodeLimits(t *testing.T) {
 	if dev := p.Envs[0]; dev.NodeMin != 1 || dev.NodeMax != 10 {
 		t.Errorf("dev nodes = %d-%d, want 1-10", dev.NodeMin, dev.NodeMax)
 	}
-	if app, _, _ := gcp.PeakNodes(a, a.Envs[0]); app != 10 {
+	if app, _, _, _ := gcp.PeakNodes(a, a.Envs[0]); app != 10 {
 		t.Errorf("peak nodes = %d, want the override 10", app)
 	}
 }
@@ -646,6 +646,14 @@ func TestNewSharedVPC(t *testing.T) {
 	a.Envs[0].Name = "net"
 	if _, err := gcp.New(a); err == nil || !strings.Contains(err.Error(), `"net"`) {
 		t.Errorf("env named net with Shared VPC: err = %v", err)
+	}
+
+	// <prefix>-ops holds the Terraform state and images, with or without Shared VPC.
+	for _, shared := range []bool{false, true} {
+		a.SharedVPC, a.Envs[0].Name = shared, "ops"
+		if _, err := gcp.New(a); err == nil || !strings.Contains(err.Error(), `"ops"`) {
+			t.Errorf("env named ops, Shared VPC %v: err = %v", shared, err)
+		}
 	}
 }
 

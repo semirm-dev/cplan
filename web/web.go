@@ -25,6 +25,8 @@ import (
 //go:embed web.html
 var page []byte
 
+const maxEnvs = 12
+
 // state is flow.State as the page sends and receives it.
 type state struct {
 	Provider string            `json:"provider"`
@@ -73,10 +75,11 @@ type view struct {
 	Families   []flow.Option            `json:"families"`
 	AvoidOpts  []flow.Range             `json:"avoidOptions"`
 	Suggested  map[string]string        `json:"suggested"`
-	Reasons    map[string]string        `json:"reasons"` // per env, why it gets its block
-	Sizes      map[string][]size        `json:"sizes"`   // per env, block sizes the slider offers, largest first
-	MaxPods    []int                    `json:"maxPods"` // max pods per node choices, the default first
-	Peaks      map[string]int           `json:"peaks"`   // per env, nodes it needs at peak (app + database)
+	Reasons    map[string]string        `json:"reasons"`  // per env, why it gets its block
+	Sizes      map[string][]size        `json:"sizes"`    // per env, block sizes the slider offers, largest first
+	MaxPods    []int                    `json:"maxPods"`  // max pods per node choices, the default first
+	Peaks      map[string]int           `json:"peaks"`    // per env, nodes it needs at peak (app + database)
+	Upgrades   map[string]int           `json:"upgrades"` // per env, extra nodes surge upgrades add on top of the peak
 	Headroom   int                      `json:"headroom"`
 	Address    *flow.AddressPlan        `json:"address"`
 	Pools      map[string]plan.NodePool `json:"pools"`
@@ -108,6 +111,7 @@ func newView(s *flow.State) view {
 		Suggested: s.Suggested(),
 		Reasons:   map[string]string{},
 		Peaks:     map[string]int{},
+		Upgrades:  map[string]int{},
 		Headroom:  s.Prov.Headroom,
 		Pools:     map[string]plan.NodePool{},
 	}
@@ -118,8 +122,8 @@ func newView(s *flow.State) view {
 	if a, err := s.Answers(); err == nil {
 		for _, e := range a.Envs {
 			maxPods[e.Name] = e.MaxPods
-			if app, db, err := s.Prov.PeakNodes(a, e); err == nil {
-				v.Peaks[e.Name] = app + db
+			if app, db, upgrade, err := s.Prov.PeakNodes(a, e); err == nil {
+				v.Peaks[e.Name], v.Upgrades[e.Name] = app+db, upgrade
 			}
 		}
 	}
@@ -247,9 +251,14 @@ func readState(w http.ResponseWriter, r *http.Request) (*flow.State, error) {
 		return nil, errors.New("send application/json")
 	}
 
+	// A full state is about 2 KB; the cap keeps a huge list of ranges from slowing every plan.
 	ws := toState(flow.New(flow.Providers[0]))
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&ws); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&ws); err != nil {
 		return nil, fmt.Errorf("read state: %w", err)
+	}
+	// The work per request grows quickly with the env count, so refuse it before doing any.
+	if n := len(flow.SplitList(ws.Envs)); n > maxEnvs {
+		return nil, fmt.Errorf("%d environments: plan at most %d at once", n, maxEnvs)
 	}
 
 	prov := flow.ByKey(ws.Provider)

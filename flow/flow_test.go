@@ -113,17 +113,17 @@ func TestStateBlocks(t *testing.T) {
 	}
 
 	*s.Pods["dev"] = "100"
-	if got := s.BlockReason("dev"); got != "needs 5 nodes at peak · sized for 40 nodes (8× peak) · /18 fits 64" {
+	if got := s.BlockReason("dev"); got != "needs 5 nodes at peak, +1 during upgrades · sized for 40 nodes (8× peak) · /18 fits 64" {
 		t.Errorf("reason = %q", got)
 	}
 	*s.Blocks["dev"] = "10.60.0.0/16"
-	if got := s.BlockReason("dev"); got != "needs 5 nodes at peak · your /16 fits 256" {
+	if got := s.BlockReason("dev"); got != "needs 5 nodes at peak, +1 during upgrades · your /16 fits 256" {
 		t.Errorf("pinned reason = %q", got)
 	}
 	*s.Pods["dev"], *s.Blocks["dev"] = "20", ""
 
 	s.Base.Database = plan.DatabaseCNPG // database nodes take pod IPs too
-	if got := s.BlockReason("dev"); got != "needs 4 app + 1 database nodes at peak · sized for 40 nodes (8× peak) · /18 fits 64 · smaller than stg's /17, so its slices sit at other offsets" {
+	if got := s.BlockReason("dev"); got != "needs 4 app + 1 database nodes at peak, +2 during upgrades · sized for 40 nodes (8× peak) · /18 fits 64 · smaller than stg's /17, so its slices sit at other offsets" {
 		t.Errorf("reason with CNPG = %q", got)
 	}
 	s.Base.Database = plan.DatabaseNone

@@ -280,6 +280,9 @@ func New(a plan.Answers) (Plan, error) {
 		if a.SharedVPC && e.Name == "net" {
 			return Plan{}, errors.New(`env "net" clashes with the Shared VPC host project, rename it`)
 		}
+		if e.Name == "ops" {
+			return Plan{}, errors.New(`env "ops" clashes with the project that holds Terraform state and images, rename it`)
+		}
 		env := Env{
 			Name:           e.Name,
 			Project:        a.Prefix + "-" + e.Name,
@@ -311,7 +314,8 @@ func New(a plan.Answers) (Plan, error) {
 			return Plan{}, fmt.Errorf("%s: %w", e.Name, err)
 		}
 		env.MachineType, env.NodeMin, env.NodeMax, env.PodsPerNode = pool.MachineType, pool.Min, pool.Max, pool.PodsPerNode
-		env.NATIPs = natIPs(e.Prod, pool.Max)
+		db, upgrade := extraNodes(a.Database, e)
+		env.NATIPs = natIPs(e.Prod, pool.Max+db+upgrade)
 
 		p.Envs = append(p.Envs, env)
 	}
@@ -367,17 +371,28 @@ func MaxNodes(block, maxPods int) int { return 1 << (31 - block) / NodePodIPs(ma
 // rounded up to a power of 2, so a new pod never gets an IP a deleted one just had.
 func NodePodIPs(maxPods int) int { return 1 << bits.Len(uint(2*maxPods-1)) }
 
-// PeakNodes is the most nodes an env runs: its app pool at peak and the in-cluster
-// database pool. Both take pod IPs.
-func PeakNodes(a plan.Answers, e plan.EnvAnswer) (app, db int, err error) {
+// PeakNodes is the most nodes an env runs: its app pool at peak, the in-cluster
+// database pool and the extra nodes upgrades add. All take pod IPs and NAT ports.
+func PeakNodes(a plan.Answers, e plan.EnvAnswer) (app, db, upgrade int, err error) {
 	pool, err := appPool(a, e)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
-	if a.Database == plan.DatabaseCNPG || a.Database == plan.DatabaseMOCO {
-		db = dbSize(e.Name, e.Prod, e.HA).Instances
+	db, upgrade = extraNodes(a.Database, e)
+	return pool.Max, db, upgrade, nil
+}
+
+// extraNodes is env e's in-cluster database nodes and the nodes surge upgrades add:
+// max_surge = 1 per pool, counted per zone in case GKE surges every zone at once.
+func extraNodes(d plan.Database, e plan.EnvAnswer) (db, upgrade int) {
+	zones := 1
+	if e.HA {
+		zones = 3
 	}
-	return pool.Max, db, nil
+	if d == plan.DatabaseCNPG || d == plan.DatabaseMOCO {
+		return dbSize(e.Name, e.Prod, e.HA).Instances, 2 * zones
+	}
+	return 0, zones
 }
 
 // Blocks gives each env its pinned block, or the smallest one whose pod range holds
@@ -385,9 +400,9 @@ func PeakNodes(a plan.Answers, e plan.EnvAnswer) (app, db int, err error) {
 func Blocks(a plan.Answers) ([]netip.Prefix, error) {
 	envs := slices.Clone(a.Envs)
 	for i, e := range envs {
-		nodes := 1 // the pods answer shows its own error
-		if app, db, err := PeakNodes(a, e); err == nil {
-			nodes = app + db
+		nodes, need := 1, 1 // the pods answer shows its own error
+		if app, db, upgrade, err := PeakNodes(a, e); err == nil {
+			nodes, need = app+db, app+db+upgrade
 		}
 		bits, what := e.Bits, fmt.Sprintf("/%d", e.Bits) // the user picked a size, or a whole block
 		if b := e.Block; b.IsValid() {
@@ -397,8 +412,8 @@ func Blocks(a plan.Answers) ([]netip.Prefix, error) {
 			if bits < LargestBlock || bits > SmallestBlock {
 				return nil, fmt.Errorf("%s: block %s must be a /%d to /%d", e.Name, what, LargestBlock, SmallestBlock)
 			}
-			if fits := MaxNodes(bits, maxPods(e)); nodes > fits {
-				return nil, fmt.Errorf("%s: block %s holds %d nodes, %s needs up to %d", e.Name, what, fits, e.Name, nodes)
+			if fits := MaxNodes(bits, maxPods(e)); need > fits {
+				return nil, fmt.Errorf("%s: block %s holds %d nodes, %s needs up to %d during upgrades", e.Name, what, fits, e.Name, need)
 			}
 			continue
 		}
@@ -406,8 +421,8 @@ func Blocks(a plan.Answers) ([]netip.Prefix, error) {
 		for envs[i].Bits > LargestBlock && MaxNodes(envs[i].Bits, maxPods(e)) < Headroom*nodes {
 			envs[i].Bits--
 		}
-		if fits := MaxNodes(LargestBlock, maxPods(e)); nodes > fits {
-			return nil, fmt.Errorf("%s: needs up to %d nodes, more than the largest block (/%d) holds: %d", e.Name, nodes, LargestBlock, fits)
+		if fits := MaxNodes(LargestBlock, maxPods(e)); need > fits {
+			return nil, fmt.Errorf("%s: needs up to %d nodes during upgrades, more than the largest block (/%d) holds: %d", e.Name, need, LargestBlock, fits)
 		}
 	}
 	return plan.Assign(envs, a.Reserved)

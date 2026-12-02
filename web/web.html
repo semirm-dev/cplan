@@ -387,7 +387,7 @@ const bitsOf = n => +(S.blocks[n] || V.suggested[n] || '').split('/')[1] || V.si
 // and the nodes and pods it holds. Slices are fixed fractions of a block, so the env's last
 // built slices scale to any size, even while the plan has an error.
 function picker() {
-  const n = benv, sizes = V.sizes[n], z = sizes.find(x => x.bits === vbits), peak = V.peaks[n] || 0;
+  const n = benv, sizes = V.sizes[n], z = sizes.find(x => x.bits === vbits), peak = V.peaks[n] || 0, up = V.upgrades[n] || 0;
   const best = sizes.findLast(x => x.nodes >= V.headroom * peak) || sizes[0], ips = 2 ** (32 - vbits);
   $('#benvs').innerHTML = envs().map(e => `<button type="button" role="tab" data-benv="${esc(e)}" aria-selected="${e === n}">${esc(e)} · ${esc(V.suggested[e] || S.blocks[e] || '?')}</button>`).join('');
   $('#size').value = vbits;
@@ -406,9 +406,9 @@ function picker() {
     d.textContent = d.title = `${r.Name} ${(share * ips).toLocaleString('en-US')}`;
   });
 
-  const fit = z.nodes < peak ? ['bad', 'too small'] : z.nodes < V.headroom * peak ? ['', 'fits, little spare'] : ['', 'fits, roomy'];
+  const fit = z.nodes < peak + up ? ['bad', 'too small'] : z.nodes < V.headroom * peak ? ['', 'fits, little spare'] : ['', 'fits, roomy'];
   $('#stats').innerHTML = `<div><b>${ips.toLocaleString('en-US')}</b>IPs in a /${vbits}</div>
-    <div><b>${peak} nodes</b>the most you'll run · block limit ${z.nodes.toLocaleString('en-US')}</div>
+    <div><b>${peak} nodes</b>the most you'll run, +${up} during upgrades · block limit ${z.nodes.toLocaleString('en-US')}</div>
     <div><b>${esc(S.pods[n])} pods</b>your peak · block limit ${z.pods.toLocaleString('en-US')}</div>
     <div><b class="${fit[0]}">${fit[1]}</b>suggested /${best.bits}</div>`;
   $('#use').textContent = `use /${vbits} for ${n}`;

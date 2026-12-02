@@ -237,11 +237,11 @@ func Assign(envs []EnvAnswer, reserved []netip.Prefix) ([]netip.Prefix, error) {
 			sizes = append(sizes, cmp.Or(e.Bits, 16))
 			continue
 		}
-		next := NextRegion(b)
-		switch {
-		case !private10.Contains(b.Addr()):
+		if !private10.Contains(b.Addr()) {
 			return nil, fmt.Errorf("%s: block %s must be inside %s", e.Name, b, private10)
-		case !private10.Contains(next.Addr()):
+		}
+		next := NextRegion(b)
+		if !private10.Contains(next.Addr()) {
 			return nil, fmt.Errorf("%s: block %s leaves no room for a 2nd region", e.Name, b)
 		}
 		for _, r := range []netip.Prefix{b, next} {
