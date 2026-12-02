@@ -2,6 +2,7 @@ package plan_test
 
 import (
 	"errors"
+	"fmt"
 	"net/netip"
 	"slices"
 	"strings"
@@ -88,6 +89,39 @@ func TestSubnetMatchesTerraform(t *testing.T) {
 		if n := plan.NextRegion(netip.MustParsePrefix(in)); n.String() != want {
 			t.Errorf("next region of %s = %s, want %s", in, n, want)
 		}
+	}
+}
+
+func TestNodePoolLimit(t *testing.T) {
+	calc := plan.NodePool{MachineType: "s4", Min: 2, Max: 4, PodsPerNode: 7}
+	tests := []struct {
+		name     string
+		min, max int
+		ha       bool
+		want     string // "min-max", or empty for an error
+	}{
+		{"empty keeps calculated", 0, 0, false, "2-4"},
+		{"both set", 1, 8, false, "1-8"},
+		{"max below calculated min pulls min down", 0, 3, false, "2-3"},
+		{"max too low for peak", 0, 2, false, ""},
+		{"min above max", 6, 5, false, ""},
+		{"HA needs threes", 3, 4, true, ""},
+		{"HA in threes", 3, 6, true, "3-6"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := calc.Limit(tt.min, tt.max, tt.ha, 20)
+			if tt.want == "" {
+				if err == nil {
+					t.Errorf("expected an error, got %+v", got)
+				}
+				return
+			}
+			if err != nil || fmt.Sprintf("%d-%d", got.Min, got.Max) != tt.want {
+				t.Errorf("got %d-%d, %v; want %s", got.Min, got.Max, err, tt.want)
+			}
+		})
 	}
 }
 

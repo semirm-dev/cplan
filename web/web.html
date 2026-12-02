@@ -54,9 +54,16 @@ td.nodes { white-space: nowrap; }
 #envtable th { width: 1%; white-space: nowrap; } /* shrink to content; machines takes what's left */
 #envtable th:nth-child(6) { width: auto; }
 #envtable th:last-child { width: 30%; }
-#envtable :is(th, td):nth-child(n+2):nth-child(-n+5) { padding-inline: 10px; text-align: center; } /* checkbox columns */
+#envtable :is(th, .main > td):nth-child(n+2):nth-child(-n+5) { padding-inline: 10px; text-align: center; } /* checkbox columns */
+#envtable tr.main td { border-bottom: 0; }
+#envtable tr.sub td { padding-top: 0; padding-bottom: 6px; }
+#envtable summary { cursor: pointer; font-size: 13px; color: var(--muted); width: max-content; }
+#envtable .adv { display: flex; align-items: center; gap: 14px; padding: 6px 0 2px; }
 #envtable select { min-width: 16ch; }
-[data-cap] { display: flex; align-items: center; gap: 24px; }
+[data-cap] { display: flex; align-items: center; gap: 16px; }
+.mm { white-space: nowrap; }
+td input[type=number] { width: 60px; min-height: 30px; padding: 3px 4px 3px 6px; font-size: 14px; color: var(--ink); background: var(--paper); border: 2px solid var(--ink); border-radius: 0; }
+td input[type=number]:focus { outline: 3px solid var(--accent); outline-offset: 1px; }
 .bar { flex: none; width: 64px; height: 10px; border: 1px solid var(--ink); background: var(--paper); }
 .bar span { display: block; height: 100%; background: var(--accent); }
 #viz { width: min(796px, 94vw); /* 760px graph + padding and border; narrower on small screens */ padding: 0; color: var(--ink); }
@@ -175,6 +182,7 @@ const FILE_ABOUT = {
 };
 const STEP_OF = f => f.startsWith('pods.') ? 1 : f === 'network' ? 2 : f === 'envs' ? 1 : 0;
 let S = {}, V = null, step = 0, tab = 'plan', seq = 0, timer = 0, benv = '', vbits = 0, lastSlices = {};
+const advOpen = new Set(); // envs whose advanced row is open, kept when the table redraws
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -210,14 +218,16 @@ function go(i) { step = i; renderStep(); update(); $('#step h1').focus(); }
 function envTable() {
   return `<table>
     <thead><tr><th scope="col">env</th><th scope="col">prod</th><th scope="col">HA</th><th scope="col">Spot</th><th scope="col">HTTPS</th><th scope="col">machines</th><th scope="col">peak pods</th><th scope="col">nodes</th></tr></thead>
-    <tbody>${envs().map(n => `<tr><td><strong>${esc(n)}</strong></td>
+    <tbody>${envs().map(n => `<tr class="main"><td><strong>${esc(n)}</strong></td>
       <td><input type="checkbox" aria-label="prod for ${esc(n)}" data-list="prod" value="${esc(n)}" ${on('prod', n)}></td>
       <td><input type="checkbox" aria-label="HA for ${esc(n)}" data-list="ha" value="${esc(n)}" ${on('ha', n)}></td>
       <td><input type="checkbox" aria-label="Spot for ${esc(n)}" data-list="spot" value="${esc(n)}" ${on('spot', n)}></td>
       <td><input type="checkbox" aria-label="HTTPS for ${esc(n)}" data-list="https" value="${esc(n)}" ${on('https', n)}></td>
       <td><select aria-label="machines for ${esc(n)}" data-k="machines" data-env="${esc(n)}">${opts(V.families, S.machines[n])}</select></td>
-      <td><input type="text" inputmode="numeric" style="width:80px" aria-label="peak pods for ${esc(n)}" data-k="pods" data-env="${esc(n)}" value="${esc(S.pods[n])}"></td>
-      <td class="nodes"><span data-cap="${esc(n)}"></span>${err('pods.' + n)}</td></tr>`).join('')}</tbody>
+      <td><input type="number" min="1" style="width:80px" aria-label="peak pods for ${esc(n)}" data-k="pods" data-env="${esc(n)}" value="${esc(S.pods[n])}"></td>
+      <td class="nodes"><span data-cap="${esc(n)}"></span>${err('pods.' + n)}</td></tr>
+      <tr class="sub"><td></td><td colspan="7"><details data-adv="${esc(n)}" ${advOpen.has(n) || S.nodeMin[n] || S.nodeMax[n] ? 'open' : ''}><summary>advanced · ${esc(n)}</summary>
+        <div class="adv"><span class="hint">nodes</span><span class="mm"><input type="number" aria-label="node min for ${esc(n)}" data-k="nodeMin" data-env="${esc(n)}" data-min="${esc(n)}" value="${esc(S.nodeMin[n])}"> – <input type="number" aria-label="node max for ${esc(n)}" data-k="nodeMax" data-env="${esc(n)}" data-max="${esc(n)}" value="${esc(S.nodeMax[n])}"></span><span class="hint">min – max · empty = calculated</span></div></details></td></tr>`).join('')}</tbody>
   </table>`;
 }
 
@@ -246,7 +256,7 @@ function renderStep() {
         { Value: 'small', Label: 'small · 250m, 512Mi' }, { Value: 'medium', Label: 'medium · 500m, 1Gi' }, { Value: 'large', Label: 'large · 1 CPU, 2Gi' }], S.podSize)}</select></label>
       ${why('podSize')}
       <div class="box" id="envtable">${envTable()}</div>
-      <div class="whys">${why('prod', true)}${why('ha', true)}${why('spot', true)}${why('https', true)}${why('machines', true)}${why('pods', true)}</div>
+      <div class="whys">${why('prod', true)}${why('ha', true)}${why('spot', true)}${why('https', true)}${why('machines', true)}${why('pods', true)}${why('nodeMax', true)}</div>
       <div id="domain" class="stack" ${(S.https || []).length ? '' : 'hidden'}>
         <label class="f">domain, e.g. example.com<input type="text" data-k="domain" value="${esc(S.domain)}" autocomplete="off">${err('domain')}</label>
         ${why('domain')}
@@ -300,7 +310,9 @@ function update() {
     const p = V.pools[el.dataset.cap], peak = +S.pods[el.dataset.cap];
     if (!p) { el.textContent = ''; return; }
     const most = p.Max * p.PodsPerNode, fill = Math.min(100, 100 * peak / Math.max(most, 1));
-    el.innerHTML = `<span class="bar"><span style="width:${fill}%"></span></span><span>${p.Min}–${p.Max} × ${esc(p.MachineType)}${(S.spot || []).includes(el.dataset.cap) ? ' spot' : ''}<br><span class="dim">${peak} of ${most} pods at max</span></span>`;
+    el.innerHTML = `<span class="bar"><span style="width:${fill}%"></span></span><span>${p.Min}–${p.Max} × ${esc(p.MachineType)}${(S.spot || []).includes(el.dataset.cap) ? ' spot' : ''}<br><span class="dim">${peak} of ${most} pods on ${p.Max} nodes at max</span></span>`;
+    const step = (S.ha || []).includes(el.dataset.cap) ? 3 : 1;
+    for (const [k, v] of [['min', p.Min], ['max', p.Max]]) Object.assign($(`[data-${k}="${CSS.escape(el.dataset.cap)}"]`), { placeholder: v, step, min: step });
   });
   document.querySelectorAll('[data-block]').forEach(el => el.placeholder = V.suggested[el.dataset.block] || '');
   if ($('#viz').open) picker();
@@ -478,6 +490,16 @@ document.addEventListener('click', async e => {
   }
 
 });
+
+// An empty node field shows the calculated count; the first spinner click or arrow key
+// steps from that, not from the input's min. Clicks count only on the spinner, at the right edge.
+const fromPlaceholder = e => {
+  const el = e.target;
+  if (el.type === 'number' && el.value === '' && el.placeholder && (e.type === 'pointerdown' ? e.offsetX > el.clientWidth - 20 : /^Arrow(Up|Down)$/.test(e.key))) el.value = el.placeholder;
+};
+$('#step').addEventListener('pointerdown', fromPlaceholder);
+$('#step').addEventListener('toggle', e => { const n = e.target.dataset.adv; if (n) e.target.open ? advOpen.add(n) : advOpen.delete(n); }, true); // toggle doesn't bubble
+$('#step').addEventListener('keydown', fromPlaceholder);
 
 $('#step').addEventListener('input', e => {
   const el = e.target, k = el.dataset.k, list = el.dataset.list;

@@ -62,6 +62,10 @@ func (s *State) Whys() map[string]Why {
 		"pods": {"Peak pods", "Every replica of every service at the busiest moment; with an HPA, use its max. Leave out " +
 			"Kubernetes' own system pods. A rough guess is fine: the autoscaler moves between min and max.\n\n" +
 			s.Prov.SizingHelp},
+		"nodeMax": {"Nodes", // nodeMin shares it "The autoscaler's range for the env's app nodes. Empty takes what cplan calculated from " +
+			"peak pods; type a number to override it. Min is what you always pay for: 1 keeps dev cheap overnight, more " +
+				"means prod's baseline traffic never waits for a new node. Max is the ceiling: it must fit your peak pods and " +
+				"stay within the env block's node limit. HA counts come in threes, one per zone."},
 		"avoid": {"Don't use", "10.x ranges other tools use by default. Once networks get connected (VPN, " +
 			"peering, interconnect), overlapping ranges can't reach each other, and fixing that means renumbering. " +
 			"Ticked ranges are never handed out.\n\nGCP default VPCs: every project's auto-mode network, ticked by " +

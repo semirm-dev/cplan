@@ -39,6 +39,8 @@ type State struct {
 	Machines map[string]string  // node machine family per env name
 	Pods     map[string]*string // peak pods per env name; pointers so fields can bind to them
 	Blocks   map[string]*string // per env name, a pinned block or empty for the suggestion
+	NodeMin  map[string]string  // per env name, the app node pool floor or empty for the calculated one
+	NodeMax  map[string]string  // per env name, the app node pool ceiling or empty for the calculated one
 	Avoid    []string           // ticked CIDRs from AvoidRanges
 	Other    string             // more ranges to keep clear, comma-separated
 }
@@ -56,6 +58,8 @@ func New(prov Provider) *State {
 		Pods:     map[string]*string{},
 		Blocks:   map[string]*string{},
 		Machines: map[string]string{},
+		NodeMin:  map[string]string{},
+		NodeMax:  map[string]string{},
 	}
 	for _, r := range s.AvoidRanges() {
 		if r.On {
@@ -100,6 +104,8 @@ func (s *State) Sync() {
 			delete(s.Pods, n)
 			delete(s.Blocks, n)
 			delete(s.Machines, n)
+			delete(s.NodeMin, n)
+			delete(s.NodeMax, n)
 		}
 	}
 	gone := func(e string) bool { return !slices.Contains(names, e) }
@@ -136,7 +142,7 @@ func (s *State) Errors() map[string]string {
 	add("region", s.Prov.CheckRegion(s.Base.Region))
 	add("domain", s.CheckDomain(s.Base.Domain))
 	for _, n := range s.EnvNames() {
-		_, err := s.Size(n, *s.Pods[n])
+		_, err := s.Size(n)
 		add("pods."+n, err)
 	}
 	add("network", s.CheckBlocks())
@@ -151,13 +157,27 @@ func (s *State) CheckDomain(d string) error {
 	return plan.CheckDomain(d)
 }
 
-// Size is the node pool peak pods give env name.
-func (s *State) Size(name, peak string) (plan.NodePool, error) {
-	n, err := strconv.Atoi(strings.TrimSpace(peak))
+// Size is env name's app node pool: sized from its peak pods, then its node min and max.
+func (s *State) Size(name string) (plan.NodePool, error) {
+	n, err := strconv.Atoi(strings.TrimSpace(*s.Pods[name]))
 	if err != nil {
 		return plan.NodePool{}, errors.New("enter a number of pods")
 	}
-	return s.Prov.SizeNodes(n, s.Base.PodSize, slices.Contains(s.HA, name), s.Machines[name])
+	lo, err := count("node min", s.NodeMin[name])
+	if err != nil {
+		return plan.NodePool{}, err
+	}
+	hi, err := count("node max", s.NodeMax[name])
+	if err != nil {
+		return plan.NodePool{}, err
+	}
+
+	ha := slices.Contains(s.HA, name)
+	pool, err := s.Prov.SizeNodes(n, s.Base.PodSize, ha, s.Machines[name])
+	if err != nil {
+		return pool, err
+	}
+	return pool.Limit(lo, hi, ha, n)
 }
 
 // Suggested is each env's block with the current answers: pinned or next free.
@@ -268,6 +288,12 @@ func (s *State) answersWith(other string) (plan.Answers, error) {
 		}
 		e := plan.EnvAnswer{Name: name, HA: slices.Contains(s.HA, name), Prod: slices.Contains(s.Prod, name), Machines: s.Machines[name], Spot: slices.Contains(s.Spot, name),
 			HTTPS: slices.Contains(s.HTTPS, name), PeakPods: n}
+		if e.NodeMin, err = count("node min", s.NodeMin[name]); err != nil {
+			return a, fmt.Errorf("%s: %w", name, err)
+		}
+		if e.NodeMax, err = count("node max", s.NodeMax[name]); err != nil {
+			return a, fmt.Errorf("%s: %w", name, err)
+		}
 		if b := strings.TrimSpace(*s.Blocks[name]); strings.HasPrefix(b, "/") {
 			if e.Bits, err = strconv.Atoi(b[1:]); err != nil || e.Bits == 0 {
 				return a, fmt.Errorf("%s: %q is not a size, e.g. /18", name, b)
@@ -387,4 +413,17 @@ func parseRanges(s string) ([]netip.Prefix, error) {
 		out = append(out, r.Masked())
 	}
 	return out, nil
+}
+
+// count reads an optional whole number: empty is zero.
+func count(what, v string) (int, error) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("%s %q is not a number", what, v)
+	}
+	return n, nil
 }

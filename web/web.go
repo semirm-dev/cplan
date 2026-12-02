@@ -40,6 +40,8 @@ type state struct {
 	HTTPS    []string          `json:"https"`
 	Pods     map[string]string `json:"pods"`
 	Blocks   map[string]string `json:"blocks"`
+	NodeMin  map[string]string `json:"nodeMin"`
+	NodeMax  map[string]string `json:"nodeMax"`
 	Machines map[string]string `json:"machines"`
 	Avoid    []string          `json:"avoid"`
 	Other    string            `json:"other"`
@@ -49,7 +51,7 @@ func toState(s *flow.State) state {
 	ws := state{
 		Provider: s.Prov.Key, Prefix: s.Base.Prefix, Envs: s.Envs, Region: s.Base.Region,
 		Database: s.Base.Database, Domain: s.Base.Domain, Shared: s.Base.SharedVPC,
-		PodSize: s.Base.PodSize, Machines: s.Machines,
+		PodSize: s.Base.PodSize, Machines: s.Machines, NodeMin: s.NodeMin, NodeMax: s.NodeMax,
 		HA: s.HA, Prod: s.Prod, Spot: s.Spot, HTTPS: s.HTTPS, Avoid: s.Avoid, Other: s.Other,
 		Pods: map[string]string{}, Blocks: map[string]string{},
 	}
@@ -131,7 +133,7 @@ func newView(s *flow.State) view {
 		v.Address = &ap
 	}
 	for _, n := range s.EnvNames() {
-		if pool, err := s.Size(n, *s.Pods[n]); err == nil {
+		if pool, err := s.Size(n); err == nil {
 			v.Pools[n] = pool
 		}
 	}
@@ -247,6 +249,8 @@ func readState(w http.ResponseWriter, r *http.Request) (*flow.State, error) {
 	s.Base.Prefix, s.Base.Region, s.Base.Database, s.Base.Domain = ws.Prefix, ws.Region, ws.Database, ws.Domain
 	s.Base.PodSize, s.Base.SharedVPC = ws.PodSize, ws.Shared
 	maps.Copy(s.Machines, ws.Machines)
+	maps.Copy(s.NodeMin, ws.NodeMin)
+	maps.Copy(s.NodeMax, ws.NodeMax)
 	s.Envs, s.HA, s.Prod, s.Spot, s.HTTPS, s.Avoid, s.Other = ws.Envs, ws.HA, ws.Prod, ws.Spot, ws.HTTPS, ws.Avoid, ws.Other
 	for name, pods := range ws.Pods {
 		block := ws.Blocks[name]

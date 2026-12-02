@@ -299,7 +299,7 @@ func New(a plan.Answers) (Plan, error) {
 			}
 		}
 
-		pool, err := SizeNodes(e.PeakPods, a.PodSize, e.HA, e.Machines)
+		pool, err := appPool(a, e)
 		if err != nil {
 			return Plan{}, fmt.Errorf("%s: %w", e.Name, err)
 		}
@@ -334,6 +334,15 @@ func SizeNodes(peakPods int, size plan.PodSize, ha bool, family string) (plan.No
 	return plan.SizeNodes(peakPods, size, ha, machines, MaxPodsPerNode, MaxNodes(LargestBlock))
 }
 
+// appPool is env e's app node pool: sized from its peak, then the user's node min and max.
+func appPool(a plan.Answers, e plan.EnvAnswer) (plan.NodePool, error) {
+	pool, err := SizeNodes(e.PeakPods, a.PodSize, e.HA, e.Machines)
+	if err != nil {
+		return pool, err
+	}
+	return pool.Limit(e.NodeMin, e.NodeMax, e.HA, e.PeakPods)
+}
+
 // MaxNodes is how many nodes an env block of that size holds: its pod range is half
 // the block, a /25 per node. 256 for a /16, 32 for a /19.
 func MaxNodes(block int) int { return 1 << (24 - block) }
@@ -341,7 +350,7 @@ func MaxNodes(block int) int { return 1 << (24 - block) }
 // PeakNodes is the most nodes an env runs: its app pool at peak and the in-cluster
 // database pool. Both take pod IPs.
 func PeakNodes(a plan.Answers, e plan.EnvAnswer) (app, db int, err error) {
-	pool, err := SizeNodes(e.PeakPods, a.PodSize, e.HA, e.Machines)
+	pool, err := appPool(a, e)
 	if err != nil {
 		return 0, 0, err
 	}

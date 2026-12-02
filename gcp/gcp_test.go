@@ -526,6 +526,21 @@ func TestNewPinnedBlock(t *testing.T) {
 	}
 }
 
+func TestNewNodeLimits(t *testing.T) {
+	a := answers()
+	a.Envs[0].NodeMin, a.Envs[0].NodeMax = 1, 10
+	p, err := gcp.New(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dev := p.Envs[0]; dev.NodeMin != 1 || dev.NodeMax != 10 {
+		t.Errorf("dev nodes = %d-%d, want 1-10", dev.NodeMin, dev.NodeMax)
+	}
+	if app, _, _ := gcp.PeakNodes(a, a.Envs[0]); app != 10 {
+		t.Errorf("peak nodes = %d, want the override 10", app)
+	}
+}
+
 func TestBlocksPinnedSize(t *testing.T) {
 	a := answers()
 	a.Envs[0].Bits = 14

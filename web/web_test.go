@@ -29,16 +29,19 @@ type view struct {
 		Pods      map[string]string `json:"pods"`
 		SharedVPC bool              `json:"sharedVpc"`
 	} `json:"state"`
-	Whys       map[string]struct{ Title, Text string } `json:"whys"`
-	EnvNames   []string                                `json:"envNames"`
-	Providers  []struct{ Value, Label string }         `json:"providers"`
-	Errors     map[string]string                       `json:"errors"`
-	Address    any                                     `json:"address"`
-	Pools      map[string]struct{ MachineType string } `json:"pools"`
-	Steps      string                                  `json:"steps"`
-	Sizes      []struct{ Bits, Nodes, Pods int }       `json:"sizes"`
-	Peaks      map[string]int                          `json:"peaks"`
-	BuildError string                                  `json:"buildError"`
+	Whys      map[string]struct{ Title, Text string } `json:"whys"`
+	EnvNames  []string                                `json:"envNames"`
+	Providers []struct{ Value, Label string }         `json:"providers"`
+	Errors    map[string]string                       `json:"errors"`
+	Address   any                                     `json:"address"`
+	Pools     map[string]struct {
+		MachineType string
+		Max         int
+	} `json:"pools"`
+	Steps      string                            `json:"steps"`
+	Sizes      []struct{ Bits, Nodes, Pods int } `json:"sizes"`
+	Peaks      map[string]int                    `json:"peaks"`
+	BuildError string                            `json:"buildError"`
 }
 
 func TestWebPlan(t *testing.T) {
@@ -65,6 +68,13 @@ func TestWebPlan(t *testing.T) {
 	json.Unmarshal(rec.Body.Bytes(), &v)
 	if v.Errors["prefix"] == "" || v.BuildError == "" || v.State.Pods["qa"] != "50" || v.State.Pods["stg"] != "" {
 		t.Errorf("bad prefix and a new env: errors %v, pods %v", v.Errors, v.State.Pods)
+	}
+
+	rec = postJSON(h, "/api/plan", `{"nodeMax":{"dev":"10"}}`, "application/json")
+	v = view{}
+	json.Unmarshal(rec.Body.Bytes(), &v)
+	if v.Pools["dev"].Max != 10 || v.BuildError != "" {
+		t.Errorf("node max override: pool %+v, %s", v.Pools["dev"], v.BuildError)
 	}
 
 	rec = postJSON(h, "/api/plan", `{"sharedVpc":true}`, "application/json")
@@ -121,7 +131,8 @@ func TestWebWhys(t *testing.T) {
 		shown[m[1]] = true
 	}
 	for _, m := range regexp.MustCompile(`data-(?:k|list)="(\w+)"`).FindAllStringSubmatch(string(page), -1) {
-		if k := m[1]; k != "provider" && (v.Whys[k].Text == "" || !shown[k]) {
+		// nodeMin shares nodeMax's why
+		if k := m[1]; k != "provider" && k != "nodeMin" && (v.Whys[k].Text == "" || !shown[k]) {
 			t.Errorf("field %s: why %q, shown on the page %v", k, v.Whys[k].Title, shown[k])
 		}
 	}

@@ -62,6 +62,29 @@ func TestDomainOnlyWithHTTPS(t *testing.T) {
 	}
 }
 
+func TestNodeLimits(t *testing.T) {
+	s := flow.New(flow.Providers[0])
+	s.NodeMax["dev"] = "10"
+	if pool, err := s.Size("dev"); err != nil || pool.Max != 10 {
+		t.Errorf("dev pool = %+v, %v; want max 10", pool, err)
+	}
+	if got := s.BlockReason("dev"); !strings.HasPrefix(got, "needs 10 nodes at peak") {
+		t.Errorf("block should size from the override: %q", got)
+	}
+
+	s.NodeMin["dev"] = "x"
+	if s.Errors()["pods.dev"] == "" {
+		t.Error("a node min that isn't a number should be an error")
+	}
+
+	s.NodeMax["prod"] = "9"
+	s.Envs = "dev,stg"
+	s.Sync()
+	if _, ok := s.NodeMax["prod"]; ok {
+		t.Error("removed env should drop its node limits")
+	}
+}
+
 func TestStateBlocks(t *testing.T) {
 	s := flow.New(flow.Providers[0])
 	if got := s.Suggested(); got["dev"] != "10.10.0.0/19" || got["prod"] != "10.30.0.0/18" {
@@ -205,7 +228,7 @@ func TestProvidersComplete(t *testing.T) {
 
 func TestWhys(t *testing.T) {
 	whys := flow.New(flow.Providers[0]).Whys()
-	for _, k := range []string{"prefix", "envs", "region", "database", "https", "domain", "sharedVpc", "prod", "ha", "spot", "podSize", "machines", "pods", "avoid", "other", "blocks"} {
+	for _, k := range []string{"prefix", "envs", "region", "database", "https", "domain", "sharedVpc", "prod", "ha", "spot", "podSize", "machines", "pods", "nodeMax", "avoid", "other", "blocks"} {
 		if w := whys[k]; w.Title == "" || w.Text == "" {
 			t.Errorf("why for %s = %+v", k, w)
 		}

@@ -84,6 +84,8 @@ type EnvAnswer struct {
 	HTTPS    bool         // public HTTPS entrypoint: static IP, managed cert, Gateway
 	Block    netip.Prefix // a block the user pinned; zero means use the next free one
 	Bits     int          // size of the suggested block when Block is zero, e.g. 18 for a /18; zero means /16
+	NodeMin  int          // app node pool floor the user set; zero means calculated
+	NodeMax  int          // app node pool ceiling the user set; zero means calculated
 }
 
 // Validate checks everything except the region, which only the provider knows.
@@ -135,6 +137,28 @@ type NodePool struct {
 	Min         int
 	Max         int
 	PodsPerNode int
+}
+
+// Limit applies the user's node min lo and max hi, zero keeping the calculated one, and checks
+// the pool still runs peakPods. A max below the calculated min pulls the min down with it.
+func (p NodePool) Limit(lo, hi int, ha bool, peakPods int) (NodePool, error) {
+	p.Max = cmp.Or(hi, p.Max)
+	p.Min = cmp.Or(lo, p.Min)
+	if lo == 0 {
+		p.Min = min(p.Min, p.Max)
+	}
+
+	switch {
+	case p.Min < 1:
+		return p, errors.New("node min must be at least 1")
+	case p.Min > p.Max:
+		return p, fmt.Errorf("node min %d is above max %d", p.Min, p.Max)
+	case ha && (p.Min%3 != 0 || p.Max%3 != 0):
+		return p, errors.New("HA nodes come in threes, one per zone: use 3, 6, 9")
+	case p.Max*p.PodsPerNode < peakPods:
+		return p, fmt.Errorf("%d nodes fit %d pods, peak is %d", p.Max, p.Max*p.PodsPerNode, peakPods)
+	}
+	return p, nil
 }
 
 // The Check functions validate single answers, so a UI can reject them as they're typed.
