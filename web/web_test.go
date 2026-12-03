@@ -74,6 +74,17 @@ func TestWebHugeMaxPods(t *testing.T) {
 	}
 }
 
+// The page and its API can't be framed, sniffed or made to load scripts from elsewhere.
+func TestWebSecurityHeaders(t *testing.T) {
+	rec := httptest.NewRecorder()
+	web.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	for k, want := range map[string]string{"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Content-Security-Policy": "default-src 'self'"} {
+		if got := rec.Header().Get(k); !strings.Contains(got, want) {
+			t.Errorf("%s: %q, want %q", k, got, want)
+		}
+	}
+}
+
 func TestWebPlan(t *testing.T) {
 	h := web.Handler()
 

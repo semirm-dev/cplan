@@ -69,7 +69,7 @@ func TestNodeLimits(t *testing.T) {
 	if pool, err := s.Size("dev"); err != nil || pool.Max != 10 {
 		t.Errorf("dev pool = %+v, %v; want max 10", pool, err)
 	}
-	if got := s.BlockReason("dev"); !strings.HasPrefix(got, "needs 10 nodes at peak") {
+	if got := s.BlockReasons()["dev"]; !strings.HasPrefix(got, "needs 10 nodes at peak") {
 		t.Errorf("block should size from the override: %q", got)
 	}
 
@@ -93,7 +93,7 @@ func TestMaxPods(t *testing.T) {
 	if got := s.Suggested()["dev"]; !strings.HasSuffix(got, "/18") {
 		t.Errorf("dev at 110 pods per node = %s, want a /18", got)
 	}
-	if got := s.BlockReason("dev"); !strings.HasSuffix(got, "/18 fits 32") {
+	if got := s.BlockReasons()["dev"]; !strings.HasSuffix(got, "/18 fits 32") {
 		t.Errorf("reason = %q", got)
 	}
 
@@ -108,22 +108,22 @@ func TestStateBlocks(t *testing.T) {
 	if got := s.Suggested(); got["dev"] != "10.10.0.0/19" || got["prod"] != "10.30.0.0/18" {
 		t.Errorf("suggested = %v", got)
 	}
-	if got := s.BlockReason("dev"); !strings.HasSuffix(got, " · smaller than stg's /18, so its slices sit at other offsets") {
+	if got := s.BlockReasons()["dev"]; !strings.HasSuffix(got, " · smaller than stg's /18, so its slices sit at other offsets") {
 		t.Errorf("shape hint = %q", got)
 	}
 
 	*s.Pods["dev"] = "100"
-	if got := s.BlockReason("dev"); got != "needs 5 nodes at peak, +1 during upgrades · sized for 40 nodes (8× peak) · /18 fits 64" {
+	if got := s.BlockReasons()["dev"]; got != "needs 5 nodes at peak, +1 during upgrades · sized for 40 nodes (8× peak) · /18 fits 64" {
 		t.Errorf("reason = %q", got)
 	}
 	*s.Blocks["dev"] = "10.60.0.0/16"
-	if got := s.BlockReason("dev"); got != "needs 5 nodes at peak, +1 during upgrades · your /16 fits 256" {
+	if got := s.BlockReasons()["dev"]; got != "needs 5 nodes at peak, +1 during upgrades · your /16 fits 256" {
 		t.Errorf("pinned reason = %q", got)
 	}
 	*s.Pods["dev"], *s.Blocks["dev"] = "20", ""
 
 	s.Base.Database = plan.DatabaseCNPG // database nodes take pod IPs too
-	if got := s.BlockReason("dev"); got != "needs 4 app + 1 database nodes at peak, +2 during upgrades · sized for 40 nodes (8× peak) · /18 fits 64 · smaller than stg's /17, so its slices sit at other offsets" {
+	if got := s.BlockReasons()["dev"]; got != "needs 4 app + 1 database nodes at peak, +2 during upgrades · sized for 40 nodes (8× peak) · /18 fits 64 · smaller than stg's /17, so its slices sit at other offsets" {
 		t.Errorf("reason with CNPG = %q", got)
 	}
 	s.Base.Database = plan.DatabaseNone

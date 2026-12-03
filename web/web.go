@@ -109,14 +109,11 @@ func newView(s *flow.State) view {
 		Families:  s.Prov.Families,
 		AvoidOpts: s.AvoidRanges(),
 		Suggested: s.Suggested(),
-		Reasons:   map[string]string{},
+		Reasons:   s.BlockReasons(),
 		Peaks:     map[string]int{},
 		Upgrades:  map[string]int{},
 		Headroom:  s.Prov.Headroom,
 		Pools:     map[string]plan.NodePool{},
-	}
-	for _, n := range s.EnvNames() {
-		v.Reasons[n] = s.BlockReason(n)
 	}
 	maxPods := map[string]int{}
 	if a, err := s.Answers(); err == nil {
@@ -240,7 +237,14 @@ func Handler() http.Handler {
 		w.Write(b)
 	})
 
-	return mux
+	// The page is one file with inline script and style; it loads nothing from elsewhere.
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'")
+		mux.ServeHTTP(w, r)
+	})
 }
 
 // readState decodes the page's state over the defaults, so the page can send {} at

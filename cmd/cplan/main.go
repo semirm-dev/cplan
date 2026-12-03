@@ -15,7 +15,11 @@ import (
 )
 
 func main() {
-	addr := flag.String("addr", "localhost:8080", "where the web page listens")
+	def := "localhost:8080"
+	if p := os.Getenv("PORT"); p != "" { // Cloud Run sends traffic to $PORT
+		def = ":" + p
+	}
+	addr := flag.String("addr", def, "where the web page listens")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

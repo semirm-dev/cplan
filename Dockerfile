@@ -7,5 +7,6 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /cplan ./cmd/cplan
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /cplan /cplan
-# Cloud Run sends traffic to $PORT, which is 8080 unless the service overrides it.
-ENTRYPOINT ["/cplan", "-addr", ":8080"]
+# cplan listens on :$PORT. Cloud Run sets it; this default is for a plain docker run.
+ENV PORT=8080
+ENTRYPOINT ["/cplan"]

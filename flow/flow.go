@@ -200,41 +200,45 @@ func (s *State) Suggested() map[string]string {
 	return out
 }
 
-// BlockReason says why env name gets its block, as the answers stand, e.g.
+// BlockReasons says why each env gets its block, as the answers stand, e.g.
 // "needs 4 app + 1 database nodes at peak · sized for 40 nodes (8× peak) · /18 fits 64". Empty while
-// an answer is invalid.
-func (s *State) BlockReason(name string) string {
+// an answer is invalid. All envs at once, so the blocks are laid out once.
+func (s *State) BlockReasons() map[string]string {
+	out := map[string]string{}
 	a, err := s.Answers()
 	if err != nil {
-		return ""
+		return out
 	}
-	i := slices.IndexFunc(a.Envs, func(e plan.EnvAnswer) bool { return e.Name == name })
-	app, db, upgrade, err := s.Prov.PeakNodes(a, a.Envs[i])
 	sug := s.Suggested()
-	b, perr := netip.ParsePrefix(sug[name])
-	if err != nil || perr != nil {
-		return ""
-	}
-
-	nodes := fmt.Sprintf("needs %d nodes at peak", app)
-	if db > 0 {
-		nodes = fmt.Sprintf("needs %d app + %d database nodes at peak", app, db)
-	}
-	nodes += fmt.Sprintf(", +%d during upgrades", upgrade)
-	// Slices are fixed fractions of the block, so only a smaller block puts them at other offsets.
-	shape := ""
 	for _, e := range a.Envs {
-		if o, err := netip.ParsePrefix(sug[e.Name]); err == nil && o.Bits() < b.Bits() {
-			shape = fmt.Sprintf(" · smaller than %s's /%d, so its slices sit at other offsets", e.Name, o.Bits())
-			break
+		app, db, upgrade, err := s.Prov.PeakNodes(a, e)
+		b, perr := netip.ParsePrefix(sug[e.Name])
+		if err != nil || perr != nil {
+			continue
+		}
+
+		nodes := fmt.Sprintf("needs %d nodes at peak", app)
+		if db > 0 {
+			nodes = fmt.Sprintf("needs %d app + %d database nodes at peak", app, db)
+		}
+		nodes += fmt.Sprintf(", +%d during upgrades", upgrade)
+		// Slices are fixed fractions of the block, so only a smaller block puts them at other offsets.
+		shape := ""
+		for _, other := range a.Envs {
+			if o, err := netip.ParsePrefix(sug[other.Name]); err == nil && o.Bits() < b.Bits() {
+				shape = fmt.Sprintf(" · smaller than %s's /%d, so its slices sit at other offsets", other.Name, o.Bits())
+				break
+			}
+		}
+
+		fits := s.Prov.MaxNodes(b.Bits(), cmp.Or(e.MaxPods, s.Prov.MaxPods))
+		if e.Block.IsValid() || e.Bits != 0 {
+			out[e.Name] = fmt.Sprintf("%s · your /%d fits %d%s", nodes, b.Bits(), fits, shape)
+		} else {
+			out[e.Name] = fmt.Sprintf("%s · sized for %d nodes (%d× peak) · /%d fits %d%s", nodes, (app+db)*s.Prov.Headroom, s.Prov.Headroom, b.Bits(), fits, shape)
 		}
 	}
-
-	fits := s.Prov.MaxNodes(b.Bits(), cmp.Or(a.Envs[i].MaxPods, s.Prov.MaxPods))
-	if a.Envs[i].Block.IsValid() || a.Envs[i].Bits != 0 {
-		return fmt.Sprintf("%s · your /%d fits %d%s", nodes, b.Bits(), fits, shape)
-	}
-	return fmt.Sprintf("%s · sized for %d nodes (%d× peak) · /%d fits %d%s", nodes, (app+db)*s.Prov.Headroom, s.Prov.Headroom, b.Bits(), fits, shape)
+	return out
 }
 
 // CheckBlocks checks that every env gets a block that overlaps nothing.

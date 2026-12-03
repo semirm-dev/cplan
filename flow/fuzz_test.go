@@ -91,9 +91,7 @@ func FuzzNetwork(f *testing.F) {
 		s.Errors()
 		s.Suggested()
 		s.AddressPlan()
-		for _, n := range names {
-			s.BlockReason(n)
-		}
+		s.BlockReasons()
 		if _, err := s.Build(); err != nil {
 			return
 		}
