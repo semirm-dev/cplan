@@ -4,6 +4,8 @@ Plans a Kubernetes platform for you. It asks which cloud, how many environments,
 
 Right now it does Google Cloud (GKE). AWS and Azure show up in the picker as "coming soon".
 
+![Answering the questions in cplan, from project name to the downloaded zip](docs/demo.gif)
+
 ```bash
 make                       # list targets
 make run                   # questions in the browser on http://localhost:8080, plan downloads as a zip
