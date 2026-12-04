@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"mime"
 	"net"
@@ -81,6 +82,10 @@ type view struct {
 	Peaks      map[string]int           `json:"peaks"`    // per env, nodes it needs at peak (app + database)
 	Upgrades   map[string]int           `json:"upgrades"` // per env, extra nodes surge upgrades add on top of the peak
 	Headroom   int                      `json:"headroom"`
+	Fits       []size                   `json:"fits"` // block sizes and what they hold with HA at the default max pods
+	FitsHelp   string                   `json:"fitsHelp"`
+	Boundary   string                   `json:"boundary"`
+	SharedHelp string                   `json:"sharedHelp"`
 	Address    *flow.AddressPlan        `json:"address"`
 	Pools      map[string]plan.NodePool `json:"pools"`
 	Headers    []string                 `json:"headers"`
@@ -114,21 +119,27 @@ func newView(s *flow.State) view {
 		Upgrades:  map[string]int{},
 		Headroom:  s.Prov.Headroom,
 		Pools:     map[string]plan.NodePool{},
+
+		FitsHelp: s.Prov.FitsHelp, Boundary: s.Prov.Boundary, SharedHelp: s.Prov.SharedHelp,
 	}
-	maxPods := map[string]int{}
+	maxPods, ha := map[string]int{}, map[string]bool{}
 	if a, err := s.Answers(); err == nil {
 		for _, e := range a.Envs {
-			maxPods[e.Name] = e.MaxPods
+			maxPods[e.Name], ha[e.Name] = e.MaxPods, e.HA
 			if app, db, upgrade, err := s.Prov.PeakNodes(a, e); err == nil {
 				v.Peaks[e.Name], v.Upgrades[e.Name] = app+db, upgrade
 			}
 		}
 	}
+	for b := s.Prov.LargestBlock; b <= s.Prov.SmallestBlock; b++ {
+		nodes := s.Prov.MaxNodes(b, s.Prov.MaxPods, true)
+		v.Fits = append(v.Fits, size{b, nodes, nodes * s.Prov.MaxPods})
+	}
 	v.Sizes = map[string][]size{}
 	for _, n := range s.EnvNames() {
 		mp := cmp.Or(maxPods[n], s.Prov.MaxPods)
 		for b := s.Prov.LargestBlock; b <= s.Prov.SmallestBlock; b++ {
-			nodes := s.Prov.MaxNodes(b, mp)
+			nodes := s.Prov.MaxNodes(b, mp, ha[n])
 			v.Sizes[n] = append(v.Sizes[n], size{b, nodes, nodes * mp})
 		}
 	}
@@ -156,7 +167,7 @@ func newView(s *flow.State) view {
 		return v
 	}
 	v.Headers, v.Rows, v.Note, v.Slices = res.Headers, res.Rows, res.Note, res.Slices
-	v.Checks = flow.Checks(res.Rows)
+	v.Checks = flow.Checks(res.Rows, s.Prov.SpotNotice)
 	v.Steps = string(res.Files["STEPS.md"])
 	for path := range res.Files {
 		v.Files = append(v.Files, path)
@@ -256,8 +267,22 @@ func readState(w http.ResponseWriter, r *http.Request) (*flow.State, error) {
 	}
 
 	// A full state is about 2 KB; the cap keeps a huge list of ranges from slowing every plan.
-	ws := toState(flow.New(flow.Providers[0]))
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&ws); err != nil {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<10))
+	if err != nil {
+		return nil, fmt.Errorf("read state: %w", err)
+	}
+
+	// The provider comes first: what the page leaves out gets that cloud's defaults.
+	pick := struct{ Provider string }{flow.Providers[0].Key}
+	if err := json.Unmarshal(body, &pick); err != nil {
+		return nil, fmt.Errorf("read state: %w", err)
+	}
+	prov := flow.ByKey(pick.Provider)
+	if prov.Build == nil {
+		return nil, fmt.Errorf("provider %q isn't supported yet", pick.Provider)
+	}
+	ws := toState(flow.New(prov))
+	if err := json.Unmarshal(body, &ws); err != nil {
 		return nil, fmt.Errorf("read state: %w", err)
 	}
 	// The work per request grows quickly with the env count, so refuse it before doing any.
@@ -265,10 +290,6 @@ func readState(w http.ResponseWriter, r *http.Request) (*flow.State, error) {
 		return nil, fmt.Errorf("%d environments: plan at most %d at once", n, maxEnvs)
 	}
 
-	prov := flow.ByKey(ws.Provider)
-	if prov.Build == nil {
-		return nil, fmt.Errorf("provider %q isn't supported yet", ws.Provider)
-	}
 	s := flow.New(prov)
 	s.Base.Prefix, s.Base.Region, s.Base.Database, s.Base.Domain = ws.Prefix, ws.Region, ws.Database, ws.Domain
 	s.Base.PodSize, s.Base.SharedVPC = ws.PodSize, ws.Shared

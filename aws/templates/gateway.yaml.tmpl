@@ -1,0 +1,87 @@
+# Owned by the platform team. One public Gateway (an Application Load Balancer) for the whole
+# {{.Env.Name}} cluster. Needs the AWS Load Balancer Controller first (see STEPS.md).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: infra
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: alb
+spec:
+  controllerName: gateway.k8s.aws/alb
+---
+# Send traffic straight to pod IPs instead of through a node port.
+apiVersion: gateway.k8s.aws/v1
+kind: TargetGroupConfiguration
+metadata:
+  name: external
+  namespace: infra
+spec:
+  defaultConfiguration:
+    targetType: ip
+---
+apiVersion: gateway.k8s.aws/v1
+kind: LoadBalancerConfiguration
+metadata:
+  name: external
+  namespace: infra
+spec:
+  scheme: internet-facing
+{{- if .Plan.SharedVPC}}
+  # STEPS.md fills this in: subnet tags don't cross accounts, so the controller can't find them.
+  loadBalancerSubnets: ALB_SUBNETS
+{{- end}}
+  defaultTargetGroupConfiguration:
+    name: external
+  listenerConfigurations:
+    - protocolPort: HTTPS:443
+      sslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06 # TLS 1.2+ only
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: external
+  namespace: infra
+spec:
+  gatewayClassName: alb
+  infrastructure:
+    parametersRef:
+      group: gateway.k8s.aws
+      kind: LoadBalancerConfiguration
+      name: external
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: {{.Env.Hostname}} # the controller picks the ACM certificate for this name
+      allowedRoutes:
+        namespaces:
+          # Only namespaces labelled public-gateway=allowed can publish routes on the internet.
+          from: Selector
+          selector:
+            matchLabels:
+              public-gateway: allowed
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: http-to-https
+  namespace: infra
+spec:
+  parentRefs:
+    - name: external
+      sectionName: http
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301

@@ -1,38 +1,49 @@
 # Backlog
 
-What a new project usually needs next, beyond what cplan generates today (network, GKE,
-Postgres or MySQL, HTTPS entrypoint). Most important first.
+What a new project usually needs next, beyond what cplan generates today (network, GKE or
+EKS, Postgres or MySQL, HTTPS entrypoint). Most important first.
+
+## 0. A real AWS apply
+
+The AWS output passes `terraform validate` and a simulated apply, but never ran in a real account.
+
+- A dev env with HTTPS and a database, then the same with Shared VPC.
+- Look closest at the load balancer controller with shared subnets: AWS has no docs for that pair.
+- Follow STEPS.md to the letter, teardown included, and fix what's off.
 
 ## 1. CI/CD access
 
-Let GitHub Actions (or another CI) deploy without long-lived service account keys.
+Let GitHub Actions (or another CI) deploy without long-lived keys.
 
-- Workload Identity Federation: a pool and provider that trusts the CI's OIDC tokens, bound
-  to a deploy service account per env. STEPS.md only mentions it today.
+- GCP: Workload Identity Federation, a pool and provider that trusts the CI's OIDC tokens, bound
+  to a deploy service account per env. AWS: an OIDC provider and a deploy role per env account.
+  STEPS.md only mentions it today.
 - Without it, deploys run from someone's laptop with personal credentials.
-- The shared Artifact Registry repo in `<prefix>-ops` is set up by gcloud commands in STEPS.md;
+- The shared image registry in `<prefix>-ops` is set up by gcloud or aws commands in STEPS.md;
   moving it into Terraform (an ops root) would fit here too.
 
 ## 2. Basic alerts
 
 - Uptime checks on the public hostnames, and alerts on error rate and node pool saturation.
-- Budgets per env are in STEPS.md as gcloud commands; the amount is a placeholder.
+- Budgets per env are in STEPS.md as commands; the amount is a placeholder.
 - Cheap to add, expensive to forget.
 
-## 3. Cloud DNS in Terraform
+## 3. DNS in Terraform
 
-Today STEPS.md tells you to add an A record and a CNAME (certificate authorization) per env by
-hand.
+Today STEPS.md tells you to add two records per env by hand: one for the app and a CNAME that
+proves you own the name.
 
+- Cloud DNS on GCP, Route 53 on AWS.
 - Manage the zone, or a delegated subdomain, in Terraform.
-- Create the records from the ingress IP and the DNS authorization outputs.
+- Create the certificate record, and on GCP the A record. On AWS the load balancer's name only exists
+  once the Gateway does, so that one needs ExternalDNS or stays manual.
 - Removes the manual DNS step from the setup.
 
 ## 4. Who can do what
 
 IAM for people, not just workloads.
 
-- Groups such as platform-admins, developers and read-only, bound per project.
+- Groups such as platform-admins, developers and read-only, bound per project or account.
 - Production narrower than dev, e.g. developers read-only in prod.
 - Today access is whatever the person who creates the projects grants by hand.
 
@@ -40,8 +51,8 @@ IAM for people, not just workloads.
 
 `10.0.0.0/16` is reserved for the hub, but nothing is built there yet.
 
-- A hub VPC, with VPN or Interconnect to on-prem or the office.
-- Peering or Network Connectivity Center between the hub and each env.
+- A hub VPC, with VPN, Interconnect or Direct Connect to on-prem or the office.
+- Peering, Network Connectivity Center or a Transit Gateway between the hub and each env.
 - Shared services that live there: CI runners, registry mirror, monitoring, bastion.
 - Only worth building once something actually needs to connect.
 
@@ -50,17 +61,17 @@ IAM for people, not just workloads.
 Gaps compared to similar tools (Google's Cloud Foundation Fabric, the official GKE Terraform
 module, Cluster.dev). No order.
 
-- **AWS and Azure.** Already in the picker as "coming soon". Each one is a package like `gcp/`.
+- **Azure.** Already in the picker as "coming soon". It's a package like `gcp/` or `aws/`.
 - **Answer file.** Write the answers to `cplan.yaml` next to `STEPS.md`, and let cplan read it
   back (prefilled web page, or no questions at all) to add an env like `staging` later. Today it only
   writes into an empty folder. Allocation is already deterministic and each env can pin its
   block, so existing envs keep their ranges.
 - **Official GKE module.** Generate code that uses `terraform-google-modules/kubernetes-engine`
   instead of our own `gke-network`, so Google keeps the GKE details up to date.
-- **Autopilot.** Asked as a choice. It skips node sizing entirely.
+- **Autopilot and EKS Auto Mode.** Asked as a choice. They skip node sizing entirely.
 - **Multi-region.** The same-size block after each env is already kept free for a second region.
-- **Memorystore** (Redis), next to the database choice.
-- **Cloud Armor rules** on the public entrypoint (rate limiting, basic WAF).
+- **Memorystore or ElastiCache** (Redis), next to the database choice.
+- **Cloud Armor and AWS WAF rules** on the public entrypoint (rate limiting, basic WAF).
 
 ## Done
 
@@ -138,3 +149,6 @@ module, Cluster.dev). No order.
   adds budgets, a shared Artifact Registry repo in `<prefix>-ops`, CI and logging-cost notes,
   and HTTPS checks for every env with HTTPS. Same-namespace traffic allowed in `app`, a warning
   when only prod has HTTPS, and non-prod GKE upgrades on weekdays.
+- **v0.22.0: AWS.** EKS with managed node groups, one account and VPC per env, RDS or CloudNativePG/MOCO,
+  HTTPS through the AWS Load Balancer Controller's Gateway API, and Shared VPC with a network
+  account that shares subnets. Same questions as GCP. New demo GIF.

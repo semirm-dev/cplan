@@ -6,13 +6,14 @@ import (
 	"strconv"
 	"testing"
 
+	"cplan/aws"
 	"cplan/flow"
 	"cplan/gcp"
 	"cplan/plan"
 )
 
 // FuzzNetwork feeds the answers the page sends, as typed, and checks that nothing panics
-// and that every plan that builds has a network GKE can run at peak.
+// and that every plan that builds has a network the cluster can run in at peak, on each cloud.
 func FuzzNetwork(f *testing.F) {
 	type in struct {
 		envs                     string
@@ -40,7 +41,10 @@ func FuzzNetwork(f *testing.F) {
 		f.Add(c.envs, c.flags, c.pods1, c.pods2, c.fam1, c.fam2, c.min1, c.max1, c.min2, c.max2, c.mp1, c.mp2, c.blk1, c.blk2, c.oct1, c.bits1, c.oct2, c.bits2, c.other)
 	}
 
-	families := []string{"e2-standard", "n2d-standard", "t2d-standard", "n4-standard", "", "m3-ultramem"}
+	families := map[string][]string{
+		"gcp": {"e2-standard", "n2d-standard", "t2d-standard", "n4-standard", "", "m3-ultramem"},
+		"aws": {"t3a", "m6a", "m7a", "m7i", "", "e2-standard"},
+	}
 	num := func(n int) string { // zero is an empty field
 		if n == 0 {
 			return ""
@@ -49,62 +53,75 @@ func FuzzNetwork(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, envs string, flags uint16, pods1, pods2 int64, fam1, fam2 uint8, min1, max1, min2, max2 int16, mp1, mp2 uint8,
 		blk1, blk2 string, oct1, bits1, oct2, bits2 uint8, other string) {
-		s := flow.New(flow.Providers[0])
-		s.Envs, s.Other = envs, other
-		names := s.EnvNames()
-		if len(names) > 4 {
-			t.Skip()
-		}
-		s.Sync()
-		s.HA, s.Prod, s.Spot, s.HTTPS = nil, nil, nil, nil
-		for i, n := range names {
-			if flags&(1<<i) != 0 {
-				s.HA = append(s.HA, n)
+		for cloud, families := range families {
+			s := flow.New(flow.ByKey(cloud))
+			s.Envs, s.Other = envs, other
+			names := s.EnvNames()
+			if len(names) > 4 {
+				t.Skip()
 			}
-			if flags&(1<<(4+i)) != 0 {
-				s.Prod = append(s.Prod, n)
+			s.Sync()
+			s.HA, s.Prod, s.Spot, s.HTTPS = nil, nil, nil, nil
+			for i, n := range names {
+				if flags&(1<<i) != 0 {
+					s.HA = append(s.HA, n)
+				}
+				if flags&(1<<(4+i)) != 0 {
+					s.Prod = append(s.Prod, n)
+				}
+				if flags&(1<<(8+i)) != 0 {
+					s.Spot = append(s.Spot, n)
+				}
+				pods, fam, lo, hi, mp := pods1, fam1, min1, max1, mp1
+				blk, oct, bits := blk1, oct1, bits1
+				if i%2 == 1 {
+					pods, fam, lo, hi, mp = pods2, fam2, min2, max2, mp2
+					blk, oct, bits = blk2, oct2, bits2
+				}
+				*s.Pods[n], s.Machines[n] = strconv.FormatInt(pods, 10), families[int(fam)%len(families)]
+				s.NodeMin[n], s.NodeMax[n], s.MaxPods[n] = num(int(lo)), num(int(hi)), num(int(mp))
+				if cloud == "aws" {
+					s.MaxPods[n] = "" // not a choice there
+				}
+				switch {
+				case blk != "":
+				case bits >= 128:
+					blk = fmt.Sprintf("/%d", bits%33)
+				case bits > 0:
+					blk = fmt.Sprintf("10.%d.0.0/%d", oct, bits%33)
+				}
+				*s.Blocks[n] = blk
 			}
-			if flags&(1<<(8+i)) != 0 {
-				s.Spot = append(s.Spot, n)
-			}
-			pods, fam, lo, hi, mp := pods1, fam1, min1, max1, mp1
-			blk, oct, bits := blk1, oct1, bits1
-			if i%2 == 1 {
-				pods, fam, lo, hi, mp = pods2, fam2, min2, max2, mp2
-				blk, oct, bits = blk2, oct2, bits2
-			}
-			*s.Pods[n], s.Machines[n] = strconv.FormatInt(pods, 10), families[int(fam)%len(families)]
-			s.NodeMin[n], s.NodeMax[n], s.MaxPods[n] = num(int(lo)), num(int(hi)), num(int(mp))
-			switch {
-			case blk != "":
-			case bits >= 128:
-				blk = fmt.Sprintf("/%d", bits%33)
-			case bits > 0:
-				blk = fmt.Sprintf("10.%d.0.0/%d", oct, bits%33)
-			}
-			*s.Blocks[n] = blk
-		}
-		s.Base.Database = []plan.Database{plan.DatabaseNone, plan.DatabaseManaged, plan.DatabaseCNPG, plan.DatabaseMOCO, plan.DatabaseManagedMySQL}[(flags>>12)%5]
-		s.Base.SharedVPC = flags&0x8000 != 0
+			s.Base.Database = []plan.Database{plan.DatabaseNone, plan.DatabaseManaged, plan.DatabaseCNPG, plan.DatabaseMOCO, plan.DatabaseManagedMySQL}[(flags>>12)%5]
+			s.Base.SharedVPC = flags&0x8000 != 0
 
-		// Everything the page calls on each keystroke must not panic.
-		s.Errors()
-		s.Suggested()
-		s.AddressPlan()
-		s.BlockReasons()
-		if _, err := s.Build(); err != nil {
-			return
-		}
+			// Everything the page calls on each keystroke must not panic.
+			s.Errors()
+			s.Suggested()
+			s.AddressPlan()
+			s.BlockReasons()
+			if _, err := s.Build(); err != nil {
+				continue
+			}
 
-		a, err := s.Answers()
-		if err != nil {
-			t.Fatalf("Build passed, Answers failed: %v", err)
+			a, err := s.Answers()
+			if err != nil {
+				t.Fatalf("Build passed, Answers failed: %v", err)
+			}
+			if cloud == "aws" {
+				p, err := aws.New(a)
+				if err != nil {
+					t.Fatalf("Build passed, aws.New failed: %v", err)
+				}
+				checkAWSNetwork(t, p)
+				continue
+			}
+			p, err := gcp.New(a)
+			if err != nil {
+				t.Fatalf("Build passed, gcp.New failed: %v", err)
+			}
+			checkNetwork(t, p)
 		}
-		p, err := gcp.New(a)
-		if err != nil {
-			t.Fatalf("Build passed, gcp.New failed: %v", err)
-		}
-		checkNetwork(t, p)
 	})
 }
 
@@ -179,6 +196,44 @@ func checkNetwork(t *testing.T, p gcp.Plan) {
 		}
 		if e.NATIPs*15 < vms {
 			t.Fatalf("%s: %d NAT IPs for %d VMs at peak (15 per IP)", e.Name, e.NATIPs, vms)
+		}
+	}
+}
+
+func checkAWSNetwork(t *testing.T, p aws.Plan) {
+	t.Helper()
+	used := append([]netip.Prefix{plan.Hub}, p.Reserved...)
+	for _, e := range p.Envs {
+		c := e.CIDR
+		for _, b := range []netip.Prefix{c.Env, c.NextRegion} {
+			if !private10.Contains(b.Addr()) || b.Masked() != b || b.Bits() < aws.LargestBlock || b.Bits() > aws.SmallestBlock {
+				t.Fatalf("%s: block %s not an aligned /%d-/%d in 10.0.0.0/8", e.Name, b, aws.LargestBlock, aws.SmallestBlock)
+			}
+			for _, u := range used {
+				if b.Overlaps(u) {
+					t.Fatalf("%s: block %s overlaps %s", e.Name, b, u)
+				}
+			}
+			used = append(used, b)
+		}
+
+		switch {
+		case e.NodeMin < 1 || e.NodeMin > e.NodeMax:
+			t.Fatalf("%s: nodes %d-%d", e.Name, e.NodeMin, e.NodeMax)
+		case e.NodeMin%e.Zones() != 0 || e.NodeMax%e.Zones() != 0:
+			t.Fatalf("%s: nodes %d-%d don't split over %d zones", e.Name, e.NodeMin, e.NodeMax, e.Zones())
+		case e.NodeMax*e.PodsPerNode < e.PeakPods:
+			t.Fatalf("%s: %d nodes × %d pods < peak %d", e.Name, e.NodeMax, e.PodsPerNode, e.PeakPods)
+		}
+
+		// Every VM in one zone at peak: its share of the app nodes, its database node, and the
+		// 2 nodes an upgrade adds to each node group.
+		vms := e.NodeMax/e.Zones() + 2
+		if p.InCluster() {
+			vms += 1 + 2
+		}
+		if ips := 1<<(32-c.Private[0].Bits()) - 5; vms*aws.NodeIPs > ips {
+			t.Fatalf("%s: %d nodes in a zone at peak, subnet %s has %d IPs", e.Name, vms, c.Private[0], ips)
 		}
 	}
 }

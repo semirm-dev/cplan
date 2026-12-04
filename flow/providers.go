@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/netip"
 
+	"cplan/aws"
 	"cplan/gcp"
 	"cplan/plan"
 )
@@ -25,7 +26,7 @@ const (
 // package like gcp/ and add an entry here; entries without Build show as coming soon.
 var Providers = []Provider{
 	gcpProvider(),
-	{Key: "aws", Label: "AWS (EKS) - coming soon"},
+	awsProvider(),
 	{Key: "azure", Label: "Azure (AKS) - coming soon"},
 }
 
@@ -44,13 +45,18 @@ type Provider struct {
 	Avoid         []Range             // provider-specific ranges worth keeping clear
 	SizeNodes     func(peakPods int, size plan.PodSize, ha bool, family string, maxPods int) (plan.NodePool, error)
 	Blocks        func(plan.Answers) ([]netip.Prefix, error) // each env's block, pinned or suggested
-	MaxNodes      func(block, maxPods int) int               // nodes an env block of that size holds at that max pods per node
+	MaxNodes      func(block, maxPods int, ha bool) int      // nodes an env block of that size holds at that max pods per node
 	PeakNodes     func(plan.Answers, plan.EnvAnswer) (app, db, upgrade int, err error)
 	Headroom      int // a suggested block holds this many times an env's peak nodes
 	LargestBlock  int // env blocks go from /LargestBlock to /SmallestBlock
 	SmallestBlock int
-	MaxPods       int   // default max pods per node
-	MaxPodsChoice []int // max pods per node a user can pick, smallest first
+	MaxPods       int            // default max pods per node
+	MaxPodsChoice []int          // max pods per node a user can pick, smallest first; one means no choice
+	FitsHelp      string         // how many nodes a block fits and why, at the default max pods per node
+	SpotNotice    string         // how long before the cloud takes a Spot node back
+	Boundary      string         // what each env gets one of: "projects", "accounts"
+	SharedHelp    string         // what Shared VPC does, next to its checkbox
+	Whys          map[string]Why // explanations that differ from the common ones, by field
 	Build         func(plan.Answers) (Result, error)
 }
 
@@ -113,13 +119,19 @@ func gcpProvider() Provider {
 		},
 		SizeNodes:     gcp.SizeNodes,
 		Blocks:        gcp.Blocks,
-		MaxNodes:      gcp.MaxNodes,
+		MaxNodes:      func(block, maxPods int, _ bool) int { return gcp.MaxNodes(block, maxPods) },
 		PeakNodes:     gcp.PeakNodes,
 		Headroom:      gcp.Headroom,
 		LargestBlock:  gcp.LargestBlock,
 		SmallestBlock: gcp.SmallestBlock,
 		MaxPods:       gcp.MaxPodsPerNode,
 		MaxPodsChoice: []int{32, 64, 110},
+		FitsHelp: "fits nodes, at the default 64 max pods per node (110 halves it): half the block is for pods and each node takes 128 pod IPs. " +
+			"A /19 has 4,096 pod IPs, so 32 nodes. The 128 is 64 max pods per node, doubled by GKE so a restarting pod always has a free IP. " +
+			"64 balances nodes against pods: more pods per node means fewer nodes per block.",
+		SpotNotice: "30s",
+		Boundary:   "projects",
+		SharedHelp: "one host project owns every env's network; needs a GCP organization",
 		Build: func(a plan.Answers) (Result, error) {
 			p, err := gcp.New(a)
 			if err != nil {
@@ -160,6 +172,92 @@ func gcpProvider() Provider {
 					free -= 1 << (32 - s.r.Bits())
 				}
 				res.Slices[e.Name] = append(out, Slice{"free", "the rest", plan.Count(free), "a second pod range or new subnets later"},
+					Slice{"2nd region", c.NextRegion.String(), plan.IPs(c.NextRegion), "kept free, outside this block"})
+			}
+			return res, nil
+		},
+	}
+}
+
+func awsProvider() Provider {
+	return Provider{
+		Key:           "aws",
+		Label:         "AWS (EKS)",
+		DefaultRegion: aws.DefaultRegion,
+		RegionHelp:    "Closest to your users, with the services you need. All envs use the same one, so stg behaves like prod. e.g. eu-west-1, us-east-1.",
+		CheckRegion:   aws.CheckRegion,
+		RegionInfo:    aws.RegionInfo,
+		ManagedDB:     "RDS",
+		SplitHelp: fmt.Sprintf("Suggested: the smallest block with room for %d times the nodes this env needs at peak, or a /%d, the most an AWS network takes.",
+			aws.Headroom, aws.LargestBlock),
+		SizingHelp: fmt.Sprintf("From that, cplan picks the smallest machine in your family that fits peak on %d nodes or fewer "+
+			"with 25%% spare, and the node range the autoscaler moves between. HA nodes come in threes, one per zone.", plan.MaxPoolNodes),
+		Families: []Option{
+			{"t3a", "t3a  cheapest, burstable; dev"},
+			{"m6a", "m6a  AMD, steady; balanced prod"},
+			{"m7a", "m7a  full core per vCPU; web/APIs"},
+			{"m7i", "m7i  newer Intel"},
+		},
+		HAFamily:      "m6a",
+		SizeNodes:     aws.SizeNodes,
+		Blocks:        aws.Blocks,
+		MaxNodes:      func(block, _ int, ha bool) int { return aws.MaxNodes(block, ha) },
+		PeakNodes:     aws.PeakNodes,
+		Headroom:      aws.Headroom,
+		LargestBlock:  aws.LargestBlock,
+		SmallestBlock: aws.SmallestBlock,
+		MaxPods:       aws.MaxPodsPerNode,
+		MaxPodsChoice: []int{aws.MaxPodsPerNode},
+		FitsHelp: fmt.Sprintf("fits nodes, for an env with HA; without HA its nodes run in one zone, so a third of it. Each zone gets a quarter of the block, "+
+			"and a node takes up to %d IPs of it: 110 pods, a spare block of 16 and its own addresses. A /19 has 2,048 IPs per zone, so 14 nodes, 42 over 3 zones.", aws.NodeIPs),
+		SpotNotice: "2 minutes",
+		Boundary:   "accounts",
+		SharedHelp: "one network account owns every env's network and shares the subnets",
+		Whys:       awsWhys,
+		Build: func(a plan.Answers) (Result, error) {
+			p, err := aws.New(a)
+			if err != nil {
+				return Result{}, err
+			}
+
+			files, err := aws.Render(p)
+			if err != nil {
+				return Result{}, err
+			}
+
+			headers, rows := p.Table()
+			res := Result{Files: files, Headers: headers, Rows: rows, Slices: map[string][]Slice{},
+				Note: fmt.Sprintf("state in s3://%s · Kubernetes Services in %s, inside each cluster", p.StateBucket, aws.ServicesRange)}
+			db := "RDS, one subnet per zone"
+			if !p.RDS() {
+				db = "reserved, unused without RDS"
+			}
+			for _, e := range p.Envs {
+				c := e.CIDR
+				zone := func(i int) string {
+					if i < e.Zones() {
+						return fmt.Sprintf("up to %d IPs per node with its pods, so %d nodes", aws.NodeIPs, e.BlockNodes()/e.Zones())
+					}
+					return "no nodes without HA, ready for it"
+				}
+				var out []Slice
+				free := 1 << (32 - c.Env.Bits())
+				for _, s := range []struct {
+					name string
+					r    netip.Prefix
+					use  string
+				}{
+					{"zone 1", c.Private[0], zone(0)},
+					{"zone 2", c.Private[1], zone(1)},
+					{"zone 3", c.Private[2], zone(2)},
+					{"public", c.PublicAll, "load balancers and NAT, one subnet per zone"},
+					{"database", c.DatabaseAll, db},
+					{"control plane", c.ControlPlaneAll, "how EKS reaches the nodes, one subnet per zone"},
+				} {
+					out = append(out, Slice{s.name, s.r.String(), plan.IPs(s.r), s.use})
+					free -= 1 << (32 - s.r.Bits())
+				}
+				res.Slices[e.Name] = append(out, Slice{"free", "the rest", plan.Count(free), "new subnets later"},
 					Slice{"2nd region", c.NextRegion.String(), plan.IPs(c.NextRegion), "kept free, outside this block"})
 			}
 			return res, nil

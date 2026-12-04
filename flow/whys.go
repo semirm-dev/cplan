@@ -1,5 +1,7 @@
 package flow
 
+import "maps"
+
 // Why explains one field: what it does, what it costs, what most teams pick and what
 // cplan does with the answer.
 type Why struct {
@@ -10,7 +12,7 @@ type Why struct {
 // Whys are the explanations per field, keyed like the web page's fields. Frontends add
 // live details (region info, sizing, the env a cell is for) themselves.
 func (s *State) Whys() map[string]Why {
-	return map[string]Why{
+	whys := map[string]Why{
 		"prefix": {"Name prefix", "Every environment gets its own cloud project, <prefix>-<env>: a hard boundary for " +
 			"access, quotas and mistakes. Terraform keeps its state in a bucket called <prefix>-tfstate.\n\n" +
 			"Project and bucket names are global across every customer of the cloud, so pick something unique " +
@@ -83,4 +85,50 @@ func (s *State) Whys() map[string]Why {
 		"blocks": {"Block", "Empty takes the suggestion, which moves as you change pods, machines or HA, exclude ranges or pin other " +
 			"blocks. Type a size like /18 to let cplan place it, or a CIDR from 10.0.0.0/8 to pin it, e.g. one your network team assigned.\n\n" + s.Prov.SplitHelp},
 	}
+	maps.Copy(whys, s.Prov.Whys)
+	return whys
+}
+
+// awsWhys are the fields that work differently on AWS; the common texts describe GCP.
+var awsWhys = map[string]Why{
+	"prefix": {"Name prefix", "Every environment gets its own AWS account, <prefix>-<env>: a hard boundary for " +
+		"access, quotas and mistakes. Terraform keeps its state in a bucket called <prefix>-tfstate, in the account <prefix>-ops.\n\n" +
+		"Bucket names are global across every customer of AWS, so pick something unique " +
+		"to your org: 3-20 lowercase letters, digits or hyphens."},
+	"envs": {"Environments", "Comma-separated, least important first. Terraform is applied in this order, " +
+		"so a change reaches dev before prod. Each env gets its own account, network and cluster.\n\n" +
+		"Most teams run dev,stg,prod and keep stg shaped like prod, so upgrades get tested there first."},
+	"https": {"Public HTTPS", "Creates a load balancer, a managed TLS certificate and a Gateway that redirects " +
+		"HTTP to HTTPS. The load balancer is billed per env.\n\n" +
+		"On for anything people reach from the internet. Off for internal-only envs, or when another edge " +
+		"(a CDN, an existing load balancer) already takes the traffic. Many teams keep dev internal."},
+	"domain": {"Domain", "A prod env serves app.<domain>, every other env app.<env>.<domain>.\n\n" +
+		"After applying, you add two CNAME records per env: one proves you own the name so the certificate can be " +
+		"issued, the other points at the load balancer, which has no fixed IP on AWS. STEPS.md lists both. Only envs " +
+		"with HTTPS on get a hostname."},
+	"sharedVpc": {"Shared VPC", "One network account, <prefix>-net, owns every env's network and shares each env's " +
+		"subnets with that env's account only. The env accounts run the clusters, databases and load balancers in them but can't " +
+		"change routes or NAT, so a central team can own those for all envs.\n\nCommon in bigger orgs. " +
+		"Off: each env account owns its own network, the simpler default."},
+	"prod": {"Prod", "Marks a production env. It keeps database backups for 30 days instead of 7 and logs for 90 instead " +
+		"of 30, and gets bigger in-cluster database machines. With HTTPS it serves app.<domain>.\n\n" +
+		"Tick it for every env that serves real users, whatever its name."},
+	"ha": {"HA", "Nodes spread over 3 zones, with a NAT gateway in each, so a zone outage doesn't take the env down. " +
+		"The EKS control plane is spread over zones either way. A managed database gets a standby " +
+		"in another zone; CloudNativePG or MOCO run 3 instances, one per zone.\n\nCosts roughly 2-3x the nodes " +
+		"and database. Off: the nodes run in one zone.\n\nMost teams: on for prod and stg (so stg tests what prod runs), off for dev."},
+	"spot": {"Spot", "Spare cloud capacity at up to 90% off. AWS can take a node back at any " +
+		"time with 2 minutes' warning; its pods restart on another node, so the app blips briefly. cplan lets Spot nodes use " +
+		"several machine types of the same size, so one running out doesn't stop you.\n\nMost teams: on for dev, off for prod. " +
+		"Run at least 2 replicas of anything that must stay up."},
+	"machines": {"Machines", "The machine family for the env's app nodes; cplan picks the size. Keep stg on " +
+		"prod's family, so it catches what prod would hit.\n\nMost teams: t3a for dev, m6a for stg and prod.\n\n" +
+		"t3a: cheapest, but burstable: steady CPU use above its baseline costs extra. m6a: AMD, full speed all the time; balanced prod. " +
+		"m7a: a full physical core per vCPU; strong for scale-out web and APIs. m7i: newer Intel. The newest families aren't in " +
+		"every region: STEPS.md has the command to check."},
+	"maxPods": {"Max pods per node", "EKS sets this itself: 110 on every machine cplan picks, about 10 of them for system pods."},
+	"avoid": {"Don't use", "10.x ranges other tools use by default. Once networks get connected (VPN, " +
+		"peering, Direct Connect), overlapping ranges can't reach each other, and fixing that means renumbering. " +
+		"Ticked ranges are never handed out.\n\nkind/kubeadm, flannel, k3s: only if you'll route to self-managed clusters.\n\n" +
+		"AWS default VPCs use 172.31.0.0/16, outside 10.0.0.0/8, so they never clash with this plan."},
 }

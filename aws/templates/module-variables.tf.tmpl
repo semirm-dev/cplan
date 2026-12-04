@@ -1,0 +1,75 @@
+# Account name, the start of bucket names.
+variable "account" {
+  type = string
+}
+
+variable "env" {
+  type = string
+}
+{{- if not .SharedVPC}}
+
+variable "region" {
+  type = string
+}
+{{- end}}
+
+# One block (/16 to /19) per env per region. The module cuts it up with cidrsubnet().
+variable "env_cidr" {
+  type = string
+}
+
+# true: nodes{{if not .SharedVPC}}, NAT gateways{{end}}{{if .InCluster}} and 3 {{.Engine}} instances{{end}} in 3 zones{{if .RDS}}, and a standby database{{end}}. false: one zone, cheaper.
+variable "ha" {
+  type = bool
+}
+
+# true: production. Keeps {{if .RDS}}database backups and {{end}}{{if .MOCO}}backups and {{end}}logs longer.
+variable "prod" {
+  type = bool
+}
+
+# Upgrade one minor version at a time, the least important env first. EKS supports each
+# for 14 months: https://docs.aws.amazon.com/eks/latest/userguide/kubernetes-versions.html
+variable "kubernetes_version" {
+  type = string
+}
+
+# Where kubectl may connect from. IAM still decides who gets in; list your office or VPN
+# ranges here to also hide the endpoint from everyone else.
+variable "kubectl_cidrs" {
+  type    = list(string)
+  default = ["0.0.0.0/0"]
+}
+{{- if .Ingress}}
+
+# Public hostname served by the load balancer; null for an env without HTTPS.
+variable "domain" {
+  type    = string
+  default = null
+}
+{{- end}}
+
+# More than one only with Spot, all the same size: the autoscaler assumes equal nodes.
+variable "node_machine_types" {
+  type = list(string)
+}
+
+variable "node_spot" {
+  type = bool
+}
+
+# Across all zones, so multiples of 3 with HA.
+variable "node_min" {
+  type = number
+}
+
+variable "node_max" {
+  type = number
+}
+{{- if .InCluster}}
+
+# Machine type for the dedicated {{.Engine}} nodes. Prefer the r families: {{if .MySQL}}the InnoDB buffer pool loves memory{{else}}Postgres loves page cache{{end}}.
+variable "db_machine_type" {
+  type = string
+}
+{{- end}}

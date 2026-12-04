@@ -1,0 +1,79 @@
+# One env's network in the network account, shared with that env's account.
+
+terraform {
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 6.0"
+    }
+  }
+}
+
+# The env's account, which gets to use the subnets.
+variable "account_id" {
+  type = string
+}
+
+# The start of bucket names.
+variable "account" {
+  type = string
+}
+
+variable "env" {
+  type = string
+}
+
+variable "region" {
+  type = string
+}
+
+# One block (/16 to /19) per env per region. The module cuts it up with cidrsubnet().
+variable "env_cidr" {
+  type = string
+}
+
+# true: a NAT gateway per zone. false: one.
+variable "ha" {
+  type = bool
+}
+
+# true: production. Keeps flow logs longer.
+variable "prod" {
+  type = bool
+}
+
+{{template "locals" .}}
+
+{{template "network" .}}
+
+# ---------------------------------------------------------------- Share with the env account
+
+# The env account can create clusters, load balancers and databases in the subnets, but can't
+# change the network. Routes, NAT and flow logs stay here.
+resource "aws_ram_resource_share" "env" {
+  name                      = "${var.env}-subnets"
+  allow_external_principals = false # only accounts in your organization
+}
+
+resource "aws_ram_principal_association" "env" {
+  principal          = var.account_id
+  resource_share_arn = aws_ram_resource_share.env.arn
+}
+
+resource "aws_ram_resource_association" "subnets" {
+  for_each = merge(
+    { for i, s in aws_subnet.private : "private-${i}" => s.arn },
+    { for i, s in aws_subnet.public : "public-${i}" => s.arn },
+    { for i, s in aws_subnet.control_plane : "control-plane-${i}" => s.arn },
+{{- if .RDS}}
+    { for i, s in aws_subnet.database : "database-${i}" => s.arn },
+{{- end}}
+  )
+  resource_arn       = each.value
+  resource_share_arn = aws_ram_resource_share.env.arn
+}
+
+# Give these to partners who need to allowlist your egress.
+output "nat_ips" {
+  value = aws_eip.nat[*].public_ip
+}

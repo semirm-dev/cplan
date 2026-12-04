@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode"
@@ -236,6 +237,9 @@ func TestProvidersComplete(t *testing.T) {
 		if err := p.CheckRegion(p.DefaultRegion); err != nil {
 			t.Errorf("provider %s rejects its own default region: %v", p.Key, err)
 		}
+		if p.FitsHelp == "" || p.SpotNotice == "" || p.Boundary == "" || p.SharedHelp == "" {
+			t.Errorf("provider %s is missing texts the page shows", p.Key)
+		}
 		for _, r := range p.Avoid {
 			if _, err := netip.ParsePrefix(r.CIDR); err != nil {
 				t.Errorf("provider %s: bad avoid range %s", p.Key, r.CIDR)
@@ -278,7 +282,7 @@ func TestChecks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := flow.Checks(res.Rows); len(got) != 0 {
+	if got := flow.Checks(res.Rows, "30s"); len(got) != 0 {
 		t.Errorf("checks with defaults = %q", got)
 	}
 
@@ -286,7 +290,7 @@ func TestChecks(t *testing.T) {
 	if res, err = s.Build(); err != nil {
 		t.Fatal(err)
 	}
-	if got := flow.Checks(res.Rows); len(got) != 1 || !strings.HasPrefix(got[0], "stg has HA but runs e2-standard machines while prod runs n2d-standard") {
+	if got := flow.Checks(res.Rows, "30s"); len(got) != 1 || !strings.HasPrefix(got[0], "stg has HA but runs e2-standard machines while prod runs n2d-standard") {
 		t.Errorf("checks with stg on e2 = %q", got)
 	}
 	s.Machines["stg"] = "n2d-standard"
@@ -295,7 +299,7 @@ func TestChecks(t *testing.T) {
 	if res, err = s.Build(); err != nil {
 		t.Fatal(err)
 	}
-	if got := flow.Checks(res.Rows); !slices.ContainsFunc(got, func(c string) bool { return strings.HasPrefix(c, "prod isn't HA") }) {
+	if got := flow.Checks(res.Rows, "30s"); !slices.ContainsFunc(got, func(c string) bool { return strings.HasPrefix(c, "prod isn't HA") }) {
 		t.Errorf("checks without HA prod = %q", got)
 	}
 
@@ -303,14 +307,72 @@ func TestChecks(t *testing.T) {
 	if res, err = s.Build(); err != nil {
 		t.Fatal(err)
 	}
-	if got := flow.Checks(res.Rows); !slices.Contains(got, "only prod has HTTPS: certificate and Gateway changes get their first try there") {
+	if got := flow.Checks(res.Rows, "30s"); !slices.Contains(got, "only prod has HTTPS: certificate and Gateway changes get their first try there") {
 		t.Errorf("checks with HTTPS on prod only = %q", got)
 	}
 	s.HTTPS = []string{"stg", "prod"}
 	if res, err = s.Build(); err != nil {
 		t.Fatal(err)
 	}
-	if got := flow.Checks(res.Rows); slices.ContainsFunc(got, func(c string) bool { return strings.HasPrefix(c, "only prod has HTTPS") }) {
+	if got := flow.Checks(res.Rows, "30s"); slices.ContainsFunc(got, func(c string) bool { return strings.HasPrefix(c, "only prod has HTTPS") }) {
 		t.Errorf("checks with HTTPS on stg too = %q", got)
+	}
+}
+
+// The common explanations describe GCP; another cloud must replace every one that names it.
+func TestWhysOtherClouds(t *testing.T) {
+	for _, p := range flow.Providers[1:] {
+		if p.Build == nil {
+			continue // coming soon
+		}
+		for k, w := range flow.New(p).Whys() {
+			for _, s := range []string{"GKE", "GCP", "Cloud SQL", "n2d", "cloud project", "host project"} {
+				if strings.Contains(w.Text, s) {
+					t.Errorf("%s: the why for %s mentions %s", p.Key, k, s)
+				}
+			}
+		}
+	}
+}
+
+func TestAWS(t *testing.T) {
+	s := flow.New(flow.ByKey("aws"))
+	if errs := s.Errors(); len(errs) != 0 {
+		t.Fatalf("defaults should be valid: %v", errs)
+	}
+	res, err := s.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := flow.Checks(res.Rows, s.Prov.SpotNotice); len(got) != 0 {
+		t.Errorf("defaults should pass the checks: %v", got)
+	}
+
+	// The slices of a block add up to the block.
+	for n, slices := range res.Slices {
+		total := 0
+		for _, sl := range slices[:len(slices)-1] { // the last one is the 2nd region
+			ips, err := strconv.Atoi(strings.ReplaceAll(sl.IPs, ",", ""))
+			if err != nil {
+				t.Fatal(err)
+			}
+			total += ips
+		}
+		if b := netip.MustParsePrefix(s.Suggested()[n]); total != 1<<(32-b.Bits()) {
+			t.Errorf("%s: slices hold %d IPs, the block is a /%d", n, total, b.Bits())
+		}
+	}
+
+	s.Machines["prod"] = "m7i"
+	if res, err = s.Build(); err != nil {
+		t.Fatal(err)
+	}
+	if got := flow.Checks(res.Rows, s.Prov.SpotNotice); len(got) != 1 || !strings.HasPrefix(got[0], "stg has HA but runs m6a machines while prod runs m7i") {
+		t.Errorf("different families = %v", got)
+	}
+
+	s.Other = "172.20.5.0/24"
+	if s.Errors()["network"] == "" {
+		t.Error("a range the clusters use for Services should be an error")
 	}
 }

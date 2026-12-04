@@ -1,0 +1,139 @@
+# CloudNativePG cluster "pg" for {{.Env.Name}}. Needs cert-manager, the CNPG operator and the
+# Barman Cloud plugin installed first (see STEPS.md).
+#
+# Apps connect to pg-rw.db.svc.cluster.local:5432 (primary) or pg-ro (replicas).
+# Credentials are in the secret "pg-app" in namespace db.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: db
+---
+# SSD for Postgres. Retain keeps the disk if the PVC is deleted by mistake;
+# WaitForFirstConsumer creates the disk in the zone the pod lands in.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: pg-ssd
+provisioner: ebs.csi.aws.com
+parameters:
+  type: gp3
+  encrypted: "true"
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: pg-backups
+  namespace: db
+spec:
+  configuration:
+    destinationPath: s3://{{.Env.Account}}-pg-backups/
+    s3Credentials:
+      inheritFromIAMRole: true # Pod Identity, no keys: Terraform ties service account "pg" to a role
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+  retentionPolicy: "{{if .Env.Prod}}30d{{else}}7d{{end}}"
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pg
+  namespace: db
+spec:
+  instances: {{.Env.DB.Instances}}
+{{- if gt .Env.DB.Instances 1}}
+  primaryUpdateStrategy: unsupervised
+{{- end}}
+
+  storage:
+    storageClass: pg-ssd
+    size: {{.Env.DB.Storage}}
+  walStorage:
+    storageClass: pg-ssd
+    size: {{.Env.DB.WALStorage}}
+
+  resources:
+    requests:
+      cpu: "{{.Env.DB.CPU}}"
+      memory: {{.Env.DB.Memory}}
+    limits:
+      memory: {{.Env.DB.Memory}}
+
+  affinity:
+    nodeSelector:
+      workload: postgres
+    tolerations:
+      - key: dedicated
+        operator: Equal
+        value: postgres
+        effect: NoSchedule
+    enablePodAntiAffinity: true
+    topologyKey: topology.kubernetes.io/zone
+{{- if gt .Env.DB.Instances 1}}
+    podAntiAffinityType: required # one instance per zone, so a zone outage costs one replica
+{{- end}}
+
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: pg-backups
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: pg-daily
+  namespace: db
+spec:
+  schedule: "0 0 2 * * *" # CNPG cron has a seconds field: daily at 02:00
+  backupOwnerReference: self
+  cluster:
+    name: pg
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: db
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# Replication between instances, status checks from the operator, and app traffic.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pg
+  namespace: db
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: pg
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: pg
+      ports:
+        - port: 5432
+        - port: 8000
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cnpg-system
+      ports:
+        - port: 8000
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: app # namespaces allowed to reach Postgres
+      ports:
+        - port: 5432

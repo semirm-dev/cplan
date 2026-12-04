@@ -1,0 +1,97 @@
+terraform {
+  required_version = ">= 1.11"
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 6.0"
+    }
+  }
+  backend "s3" {
+    bucket       = "{{.Plan.StateBucket}}"
+    key          = "eks-network/{{.Env.Name}}.tfstate"
+    region       = "{{.Plan.Region}}"
+    profile      = "{{.Plan.Prefix}}-ops"
+    use_lockfile = true
+  }
+}
+
+provider "aws" {
+  region  = "{{.Plan.Region}}"
+  profile = "{{.Env.Account}}"
+
+  # Set on every resource that takes tags, so billing and inventory can filter by them.
+  # Add team, cost-center, ... as your org needs.
+  default_tags {
+    tags = {
+      env        = "{{.Env.Name}}"
+      platform   = "{{.Plan.Prefix}}"
+      managed-by = "terraform"
+    }
+  }
+}
+
+module "eks_network" {
+  source = "../../modules/eks-network"
+
+  account            = "{{.Env.Account}}"
+  env                = "{{.Env.Name}}"
+{{- if not .Plan.SharedVPC}}
+  region             = "{{.Plan.Region}}"
+{{- end}}
+  env_cidr           = "{{.Env.CIDR.Env}}"
+  ha                 = {{.Env.HA}}
+  prod               = {{.Env.Prod}}
+  kubernetes_version = "1.36"
+  node_machine_types = [{{range $i, $t := .Env.InstanceTypes}}{{if $i}}, {{end}}"{{$t}}"{{end}}]
+  node_spot          = {{.Env.Spot}}
+  node_min           = {{.Env.NodeMin}}
+  node_max           = {{.Env.NodeMax}}
+{{- if .Env.Hostname}}
+  domain             = "{{.Env.Hostname}}"
+{{- end}}
+{{- if .Plan.InCluster}}
+  db_machine_type    = "{{.Env.DB.MachineType}}"
+{{- end}}
+}
+
+output "cluster_name" {
+  value = module.eks_network.cluster_name
+}
+
+output "vpc_id" {
+  value = module.eks_network.vpc_id
+}
+{{- if not .Plan.SharedVPC}}
+
+output "nat_ips" {
+  value = module.eks_network.nat_ips
+}
+{{- end}}
+{{- if .Plan.RDS}}
+
+output "db_endpoint" {
+  value = module.eks_network.db_endpoint
+}
+
+output "db_secret_arn" {
+  value = module.eks_network.db_secret_arn
+}
+{{- end}}
+{{- if .Env.Hostname}}
+
+output "cert_dns_record" {
+  value = module.eks_network.cert_dns_record
+}
+{{- if .Plan.SharedVPC}}
+
+output "alb_subnets" {
+  value = module.eks_network.alb_subnets
+}
+{{- end}}
+{{- end}}
+{{- if .Plan.InCluster}}
+
+output "{{.Plan.DB}}_backup_bucket" {
+  value = module.eks_network.{{.Plan.DB}}_backup_bucket
+}
+{{- end}}

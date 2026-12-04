@@ -84,6 +84,13 @@ func (s *State) AvoidRanges() []Range { return append(slices.Clone(s.Prov.Avoid)
 func (s *State) Sync() {
 	names := s.EnvNames()
 	for _, n := range names {
+		// Also after switching clouds, when the page drops the old cloud's families.
+		if s.Machines[n] == "" {
+			s.Machines[n] = cmp.Or(s.Prov.HAFamily, s.Prov.Families[0].Value)
+			if n == "dev" {
+				s.Machines[n] = s.Prov.Families[0].Value
+			}
+		}
 		if s.Pods[n] != nil {
 			continue
 		}
@@ -92,10 +99,8 @@ func (s *State) Sync() {
 		s.Blocks[n] = new(string)
 		if n == "dev" {
 			s.Spot = append(s.Spot, n)
-			s.Machines[n] = s.Prov.Families[0].Value
 		} else {
 			s.HA = append(s.HA, n)
-			s.Machines[n] = cmp.Or(s.Prov.HAFamily, s.Prov.Families[0].Value)
 		}
 		if n == "prod" {
 			s.Prod = append(s.Prod, n)
@@ -231,7 +236,7 @@ func (s *State) BlockReasons() map[string]string {
 			}
 		}
 
-		fits := s.Prov.MaxNodes(b.Bits(), cmp.Or(e.MaxPods, s.Prov.MaxPods))
+		fits := s.Prov.MaxNodes(b.Bits(), cmp.Or(e.MaxPods, s.Prov.MaxPods), e.HA)
 		if e.Block.IsValid() || e.Bits != 0 {
 			out[e.Name] = fmt.Sprintf("%s · your /%d fits %d%s", nodes, b.Bits(), fits, shape)
 		} else {
@@ -378,8 +383,9 @@ type AddressRow struct {
 }
 
 // Checks flags what is worth a second look before writing, from a Result's rows. Envs
-// are least important first, so the last one is treated as prod.
-func Checks(rows [][]string) []string {
+// are least important first, so the last one is treated as prod. spotNotice is how long
+// before the cloud takes a Spot node back.
+func Checks(rows [][]string, spotNotice string) []string {
 	last := rows[len(rows)-1]
 	lastMachine, lastSpot := strings.CutSuffix(last[ColMachine], " (spot)")
 
@@ -388,7 +394,7 @@ func Checks(rows [][]string) []string {
 		out = append(out, fmt.Sprintf("%s isn't HA: one zone outage takes it down", last[ColEnv]))
 	}
 	if lastSpot {
-		out = append(out, fmt.Sprintf("%s runs on Spot: its nodes can vanish with 30s warning", last[ColEnv]))
+		out = append(out, fmt.Sprintf("%s runs on Spot: its nodes can vanish with %s warning", last[ColEnv], spotNotice))
 	}
 	for _, r := range rows[:len(rows)-1] {
 		if m, _ := strings.CutSuffix(r[ColMachine], " (spot)"); r[ColHA] == "yes" && family(m) != family(lastMachine) {
@@ -402,8 +408,8 @@ func Checks(rows [][]string) []string {
 	return out
 }
 
-// family is a machine type without its size: e2-standard for e2-standard-8.
-func family(machine string) string { return machine[:max(strings.LastIndex(machine, "-"), 0)] }
+// family is a machine type without its size: e2-standard for e2-standard-8, m6a for m6a.xlarge.
+func family(machine string) string { return machine[:max(strings.LastIndexAny(machine, "-."), 0)] }
 
 func SplitList(s string) []string {
 	var out []string

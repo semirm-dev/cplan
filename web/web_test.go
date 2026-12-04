@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -26,6 +27,9 @@ func postJSON(h http.Handler, path, body, contentType string) *httptest.Response
 // view is the part of the page's data these tests look at.
 type view struct {
 	State struct {
+		Region    string            `json:"region"`
+		Machines  map[string]string `json:"machines"`
+		Avoid     []string          `json:"avoid"`
 		Pods      map[string]string `json:"pods"`
 		SharedVPC bool              `json:"sharedVpc"`
 	} `json:"state"`
@@ -135,8 +139,54 @@ func TestWebPlan(t *testing.T) {
 	if rec := postJSON(h, "/api/plan", "{}", "text/plain"); rec.Code != http.StatusBadRequest {
 		t.Errorf("non-JSON body: %d, want 400", rec.Code)
 	}
-	if rec := postJSON(h, "/api/plan", `{"provider":"aws"}`, "application/json"); rec.Code != http.StatusBadRequest {
+	if rec := postJSON(h, "/api/plan", `{"provider":"azure"}`, "application/json"); rec.Code != http.StatusBadRequest {
 		t.Errorf("coming-soon provider: %d, want 400", rec.Code)
+	}
+}
+
+// Switching clouds keeps what the user typed, but not answers that only mean something to
+// the old cloud. The page sends the state without those, like here.
+func TestWebSwitchCloud(t *testing.T) {
+	h := web.Handler()
+	send := func(state map[string]any, provider string) (map[string]any, view) {
+		t.Helper()
+		state["provider"] = provider
+		for _, k := range []string{"region", "machines", "avoid", "maxPods"} {
+			delete(state, k)
+		}
+		body, err := json.Marshal(state)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		rec := postJSON(h, "/api/plan", string(body), "application/json")
+		var v view
+		var raw struct {
+			State map[string]any `json:"state"`
+		}
+		if err := errors.Join(json.Unmarshal(rec.Body.Bytes(), &v), json.Unmarshal(rec.Body.Bytes(), &raw)); rec.Code != 200 || err != nil {
+			t.Fatalf("%s: %d %v %s", provider, rec.Code, err, rec.Body)
+		}
+		if len(v.Errors) != 0 || v.BuildError != "" {
+			t.Errorf("%s: %v %s", provider, v.Errors, v.BuildError)
+		}
+		return raw.State, v
+	}
+
+	state, v := send(map[string]any{"prefix": "shop", "envs": "dev,qa", "pods": map[string]string{"dev": "30", "qa": "40"}, "maxPods": map[string]string{"dev": "32"}}, "gcp")
+	if v.State.Region != "europe-west1" || v.State.Machines["qa"] != "n2d-standard" {
+		t.Errorf("gcp: region %s, machines %v", v.State.Region, v.State.Machines)
+	}
+	state, v = send(state, "aws")
+	if v.State.Region != "eu-west-1" || v.State.Machines["dev"] != "t3a" || v.State.Machines["qa"] != "m6a" || len(v.State.Avoid) != 0 {
+		t.Errorf("aws: region %s, machines %v, avoid %v", v.State.Region, v.State.Machines, v.State.Avoid)
+	}
+	if v.State.Pods["dev"] != "30" || !strings.Contains(v.Steps, "shop-qa") || !strings.Contains(v.Steps, "EKS") {
+		t.Errorf("aws lost what was typed: pods %v", v.State.Pods)
+	}
+	_, v = send(state, "gcp")
+	if v.State.Region != "europe-west1" || v.State.Machines["qa"] != "n2d-standard" || len(v.State.Avoid) != 1 || v.State.Pods["qa"] != "40" {
+		t.Errorf("back to gcp: region %s, machines %v, avoid %v", v.State.Region, v.State.Machines, v.State.Avoid)
 	}
 }
 

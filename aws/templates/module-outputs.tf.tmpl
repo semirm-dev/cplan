@@ -1,0 +1,49 @@
+output "cluster_name" {
+  value = aws_eks_cluster.eks.name
+}
+
+output "vpc_id" {
+  value = local.vpc_id
+}
+{{- if not .SharedVPC}}
+
+# Give these to partners who need to allowlist your egress.
+output "nat_ips" {
+  value = aws_eip.nat[*].public_ip
+}
+{{- end}}
+{{- if .RDS}}
+
+output "db_endpoint" {
+  value = aws_db_instance.{{.DB}}.address
+}
+
+# Secrets Manager secret with the admin user and password.
+output "db_secret_arn" {
+  value = aws_db_instance.{{.DB}}.master_user_secret[0].secret_arn
+}
+{{- end}}
+{{- if .Ingress}}
+
+# Create this CNAME at your DNS provider so the certificate can be issued.
+output "cert_dns_record" {
+  value = [for o in flatten(aws_acm_certificate.app[*].domain_validation_options) : {
+    name  = o.resource_record_name
+    type  = o.resource_record_type
+    value = o.resource_record_value
+  }]
+}
+{{- if .SharedVPC}}
+
+# The public subnets as k8s/<env>/gateway.yaml wants them (ALB_SUBNETS).
+output "alb_subnets" {
+  value = jsonencode([for s in data.aws_subnet.public : { identifier = s.id }])
+}
+{{- end}}
+{{- end}}
+{{- if .InCluster}}
+
+output "{{.DB}}_backup_bucket" {
+  value = aws_s3_bucket.{{.DB}}_backups.bucket
+}
+{{- end}}

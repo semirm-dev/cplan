@@ -1,0 +1,79 @@
+# Placeholder app wiring: assumes a Service "web" in namespace "app",
+# port 80 -> container port 8080, with a readiness endpoint at /healthz.
+# Change names, ports and path to match your app.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: app
+  labels:
+    public-gateway: allowed # lets HTTPRoutes here attach to the public Gateway
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: app
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# Pods in this namespace can still reach each other (web -> api). Other namespaces can't.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-same-namespace
+  namespace: app
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+---
+# Load balancer traffic and health checks come from the public subnets.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-from-lb
+  namespace: app
+spec:
+  podSelector:
+    matchLabels:
+      app: web
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock: { cidr: {{.Env.CIDR.PublicAll}} }
+      ports:
+        - port: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: web
+  namespace: app
+spec:
+  parentRefs:
+    - name: external
+      namespace: infra
+      sectionName: https
+  hostnames: ["{{.Env.Hostname}}"]
+  rules:
+    - backendRefs:
+        - name: web
+          port: 80
+---
+apiVersion: gateway.k8s.aws/v1
+kind: TargetGroupConfiguration
+metadata:
+  name: web
+  namespace: app
+spec:
+  targetReference:
+    kind: Service
+    name: web
+  defaultConfiguration:
+    healthCheckConfig:
+      healthCheckProtocol: HTTP
+      healthCheckPort: "8080"
+      healthCheckPath: /healthz

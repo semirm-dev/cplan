@@ -1,0 +1,59 @@
+# The network account for Shared VPC: every env's network lives here. Apply before envs/.
+
+terraform {
+  required_version = ">= 1.11"
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 6.0"
+    }
+  }
+  backend "s3" {
+    bucket       = "{{.StateBucket}}"
+    key          = "network.tfstate"
+    region       = "{{.Region}}"
+    profile      = "{{.Prefix}}-ops"
+    use_lockfile = true
+  }
+}
+
+provider "aws" {
+  region  = "{{.Region}}"
+  profile = "{{.NetworkAccount}}"
+
+  default_tags {
+    tags = {
+      platform   = "{{.Prefix}}"
+      managed-by = "terraform"
+    }
+  }
+}
+{{range .Envs}}
+# Only used to look up {{.Name}}'s account ID.
+provider "aws" {
+  alias   = "{{.Name}}"
+  region  = "{{$.Region}}"
+  profile = "{{.Account}}"
+}
+
+data "aws_caller_identity" "{{.Name}}" {
+  provider = aws.{{.Name}}
+}
+
+module "{{.Name}}" {
+  source = "../modules/shared-vpc"
+
+  account_id = data.aws_caller_identity.{{.Name}}.account_id
+  account    = "{{$.NetworkAccount}}-{{.Name}}"
+  env        = "{{.Name}}"
+  region     = "{{$.Region}}"
+  env_cidr   = "{{.CIDR.Env}}"
+  ha         = {{.HA}}
+  prod       = {{.Prod}}
+}
+
+# Give these to partners who need to allowlist your egress.
+output "nat_ips_{{.Name}}" {
+  value = module.{{.Name}}.nat_ips
+}
+{{end}}
