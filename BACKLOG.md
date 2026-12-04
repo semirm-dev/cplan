@@ -55,8 +55,8 @@ Gaps compared to similar tools (Google's Cloud Foundation Fabric, the official G
 module, Cluster.dev). No order.
 
 - **Answer file.** Write the answers to `cplan.yaml` next to `STEPS.md`, and let cplan read it
-  back (prefilled web page, or no questions at all) to add an env like `staging` later. Today it only
-  writes into an empty folder. Allocation is already deterministic and each env can pin its
+  back (prefilled web page, or no questions at all) to add an env like `staging` later. Today every
+  download starts from scratch. Allocation is already deterministic and each env can pin its
   block, so existing envs keep their ranges.
 - **Official GKE module.** Generate code that uses `terraform-google-modules/kubernetes-engine`
   instead of our own `gke-network`, so Google keeps the GKE details up to date.
@@ -152,3 +152,5 @@ module, Cluster.dev). No order.
 - **v0.25.0: all envs on one map.** The topology tab comes first and opens with every env, the shared ops
   project and the free hub range. Picking an env opens its map. With Shared VPC, the project that owns the
   networks gets its own box.
+- **v0.25.1: what ops holds.** The ops box on the map shows the container images and the Terraform state.
+- **v0.25.2: bold text in the STEPS.md tab.** It used to show the raw asterisks. New demo GIF with the topology map.

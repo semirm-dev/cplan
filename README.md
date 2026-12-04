@@ -4,7 +4,7 @@ Plans a Kubernetes platform for you. It asks which cloud, how many environments,
 
 It does Google Cloud (GKE), AWS (EKS) and Azure (AKS).
 
-![Planning an AWS platform in cplan, from picking the cloud to the downloaded zip](docs/demo.gif)
+![Planning an AWS platform in cplan: the topology map follows each answer, up to the downloaded zip](docs/demo.gif)
 
 ```bash
 make                       # list targets
@@ -16,10 +16,10 @@ make deploy                # build with Cloud Build and deploy to Cloud Run (REG
 ## What it asks
 
 - **Cloud provider.** GCP, AWS or Azure. Switching keeps your answers, except the ones that differ per cloud (region, machines, ranges).
-- **Name prefix, environments, region.** Projects (accounts on AWS, subscriptions on Azure) become `<prefix>-<env>`, Terraform state lives in `<prefix>-tfstate` (on Azure without the hyphens).
+- **Name prefix, environments, region.** Projects (accounts on AWS, subscriptions on Azure) become `<prefix>-<env>`, Terraform state lives in `<prefix>-tfstate` (on Azure without the hyphens). One more, `<prefix>-ops`, holds what every env shares: the container images and that state.
 - **Database:** Postgres or MySQL, managed (Cloud SQL, RDS or Flexible Server) or in the cluster (CloudNativePG for Postgres, MOCO for MySQL), or none.
 - **Public HTTPS entrypoint, per env:** load balancer, managed cert, Gateway (with a static IP on GCP). If any env has it, it also asks for a base domain.
-- **Shared VPC (GCP and AWS):** one host project (a network account on AWS), `<prefix>-net`, owns every env's network and the envs use it from their own projects. Needs an organization. Off by default. Azure doesn't ask: there each subscription owns its network, and you connect them by peering to a hub.
+- **Shared VPC (GCP and AWS):** a separate project (an account on AWS), `<prefix>-net`, owns the networks and lends each env its own. Envs use their network but can't change it, and they stay apart. Needs an organization. Off by default. Azure doesn't ask: there each subscription owns its network, and you connect them by peering to a hub.
 - **Prod per env:** STABLE upgrades and at least 2 NAT IPs (GCP), 30-day DB backups, bigger in-cluster DB, `app.<domain>`. Ticked for an env named `prod`, but any name works.
 - **HA per env:** nodes across 3 zones, plus a managed database with a standby or 3 CloudNativePG/MOCO instances, one per zone.
 - **Typical pod size, then machine family and peak pods per env.** These decide node count and machine type, and the form shows the result as you type. Defaults: `e2` for dev and `n2d` for HA envs on GCP, `t3a` and `m6a` on AWS, `Dasv5` and `Dasv6` on Azure, so stg runs what prod runs.

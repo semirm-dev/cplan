@@ -387,7 +387,7 @@ function update() {
 
 // md renders the subset of Markdown STEPS.md uses: headings, fences, tables, lists, `code`.
 function md(src) {
-  const inl = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
+  const inl = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
   const L = src.split('\n'), out = [];
   const take = test => { const got = []; while (i < L.length && test(L[i])) got.push(L[i++]); i--; return got; };
   let i = 0;
