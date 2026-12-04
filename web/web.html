@@ -148,7 +148,7 @@ input[type=text]:hover, select:hover { box-shadow: 2px 2px 0 var(--ink); }
 #out.map svg .arrow { fill: none; stroke: var(--accent); stroke-width: 2.5; }
 #out.map svg .dash { stroke-dasharray: 6 5; }
 #out.map svg marker { fill: var(--accent); }
-#out.map svg .zones { pointer-events: none; } /* clicks go to the nodes box behind */
+#out.map svg .zones { pointer-events: none; } /* clicks go to the box behind */
 #out.map [data-piece], #out.map [data-open] { cursor: pointer; outline: none; }
 #out.map [data-piece]:is(:hover, :focus-visible, [aria-pressed="true"]) > rect, #out.map [data-open]:is(:hover, :focus-visible) > .env { stroke: var(--accent); stroke-width: 3; }
 .acc { color: var(--accent); }
@@ -508,7 +508,7 @@ function mapHTML() {
   if (!V.maps[menv]) menv = ''; // all
   const one = V.boundary.slice(0, -1), shared = Object.values(V.maps)[0].Network.Sub, net = `${S.prefix}-net`;
   const m = V.maps[menv] || {
-    Ops: { Title: `${one} ${S.prefix}-ops`, Sub: 'shared by every env', About: `A ${one} every env shares. Each env pulls its container images from here, so prod runs the exact image you tested in stg. It also keeps the Terraform state.` },
+    Ops: { Title: `${one} ${S.prefix}-ops`, Sub: '', About: `A ${one} every env shares. Each env pulls its container images from here, so prod runs the exact image you tested in stg. It also keeps the Terraform state.` },
     Hub: { Title: 'hub 10.0.0.0/16', Sub: 'not built yet', About: "cplan keeps this range free but builds nothing here. If envs ever need to reach each other, an office or on-prem, you connect them through a network here, by peering or VPN. No ranges overlap, so nothing has to be renumbered." },
     ...shared && { Net: { Title: `${one} ${net}`, Sub: 'owns the networks', About: `The Shared VPC ${one}. It holds a separate network per env, with its routes and NAT, and lets each env use only its own. Envs run their clusters there but can't change the network. Sharing doesn't connect them.` } },
   };
@@ -532,6 +532,8 @@ function allMap(m) {
   const out = [], bh = m.Net ? 136 : 126, gap = 28, names = envs(), h = names.length * (bh + gap) - gap + 2;
   const w = m.Net ? 296 : 470, hub = m.Net ? 740 : 724;
   out.push(svgPiece(m, 'Ops', 2, 2, 176, h - 2), svgPiece(m, 'Hub', hub, 2, 878 - hub, h - 2, 'later'));
+  out.push('<g class="zones">', svgRect(10, 30, 160, 44, 'zone'), svgLabels(8, 30, 160, 'container images', 'every env pulls them'),
+    svgRect(10, 78, 160, 44, 'zone'), svgLabels(8, 78, 160, 'Terraform state', 'what it has created'), '</g>');
   if (m.Net) out.push(svgPiece(m, 'Net', 546, 2, 160, h - 2));
   names.forEach((n, i) => {
     const e = V.maps[n], y = 2 + i * (bh + gap), mid = y + (m.Net ? 80 : bh / 2), app = e.Pools[0], last = e.Pools.at(-1), z = e.Zones.length;
