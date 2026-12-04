@@ -8,7 +8,7 @@ terraform {
   }
   backend "gcs" {
     bucket = "{{.Plan.StateBucket}}"
-    prefix = "gke-network/{{.Env.Name}}"
+    prefix = "platform/{{.Env.Name}}"
   }
 }
 
@@ -25,8 +25,8 @@ provider "google" {
   }
 }
 
-module "gke_network" {
-  source = "../../modules/gke-network"
+module "platform" {
+  source = "../../modules/platform"
 
   project_id        = "{{.Env.Project}}"
 {{- if .Plan.SharedVPC}}
@@ -56,45 +56,45 @@ module "gke_network" {
 }
 
 output "cluster_name" {
-  value = module.gke_network.cluster_name
+  value = module.platform.cluster_name
 }
 
 output "cluster_location" {
-  value = module.gke_network.cluster_location
+  value = module.platform.cluster_location
 }
 {{- if not .Plan.SharedVPC}}
 
 output "nat_ips" {
-  value = module.gke_network.nat_ips
+  value = module.platform.nat_ips
 }
 {{- end}}
 {{- if .Plan.CloudSQL}}
 
 output "sql_private_ip" {
-  value = module.gke_network.sql_private_ip
+  value = module.platform.sql_private_ip
 }
 
 output "sql_connection_name" {
-  value = module.gke_network.sql_connection_name
+  value = module.platform.sql_connection_name
 }
 {{- end}}
 {{- if .Env.Hostname}}
 
 output "ingress_ip" {
-  value = module.gke_network.ingress_ip
+  value = module.platform.ingress_ip
 }
 
 output "cert_dns_authorization" {
-  value = module.gke_network.cert_dns_authorization
+  value = module.platform.cert_dns_authorization
 }
 {{- end}}
 {{- if .Plan.InCluster}}
 
 output "{{.Plan.DB}}_backup_bucket" {
-  value = module.gke_network.{{.Plan.DB}}_backup_bucket
+  value = module.platform.{{.Plan.DB}}_backup_bucket
 }
 
 output "{{.Plan.DB}}_backup_service_account" {
-  value = module.gke_network.{{.Plan.DB}}_backup_service_account
+  value = module.platform.{{.Plan.DB}}_backup_service_account
 }
 {{- end}}

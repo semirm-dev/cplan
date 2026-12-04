@@ -30,9 +30,9 @@ func Render(p Plan) (map[string][]byte, error) {
 		{"STEPS.md", "steps.md.tmpl", p},
 		{".gitignore", "gitignore.tmpl", p},
 		{"subscriptions.json", "subscriptions.json.tmpl", p},
-		{"modules/aks-network/main.tf", "module-main.tf.tmpl", p},
-		{"modules/aks-network/variables.tf", "module-variables.tf.tmpl", p},
-		{"modules/aks-network/outputs.tf", "module-outputs.tf.tmpl", p},
+		{"modules/platform/main.tf", "module-main.tf.tmpl", p},
+		{"modules/platform/variables.tf", "module-variables.tf.tmpl", p},
+		{"modules/platform/outputs.tf", "module-outputs.tf.tmpl", p},
 	}
 	for _, e := range p.Envs {
 		d := envData{Plan: p, Env: e}

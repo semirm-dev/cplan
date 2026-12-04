@@ -202,7 +202,7 @@ func TestRenderComponents(t *testing.T) {
 			setHTTPS(&a, tt.https)
 			files := render(t, a)
 
-			module := files["modules/aks-network/main.tf"]
+			module := files["modules/platform/main.tf"]
 			for _, s := range tt.want {
 				if !bytes.Contains(module, []byte(s)) {
 					t.Errorf("module missing %s", s)
@@ -261,7 +261,7 @@ func TestPlaceholders(t *testing.T) {
 func TestSpot(t *testing.T) {
 	a := answers()
 	files := render(t, a)
-	if !strings.Contains(string(files["STEPS.md"]), "app pods in dev need this") || !strings.Contains(string(files["modules/aks-network/main.tf"]), "only_critical_addons_enabled = !var.node_spot") {
+	if !strings.Contains(string(files["STEPS.md"]), "app pods in dev need this") || !strings.Contains(string(files["modules/platform/main.tf"]), "only_critical_addons_enabled = !var.node_spot") {
 		t.Error("Spot envs need a toleration and an open system pool")
 	}
 	a.Envs[0].Spot = false

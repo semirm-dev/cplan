@@ -8,7 +8,7 @@ terraform {
   }
   backend "s3" {
     bucket       = "{{.Plan.StateBucket}}"
-    key          = "eks-network/{{.Env.Name}}.tfstate"
+    key          = "platform/{{.Env.Name}}.tfstate"
     region       = "{{.Plan.Region}}"
     profile      = "{{.Plan.Prefix}}-ops"
     use_lockfile = true
@@ -30,8 +30,8 @@ provider "aws" {
   }
 }
 
-module "eks_network" {
-  source = "../../modules/eks-network"
+module "platform" {
+  source = "../../modules/platform"
 
   account            = "{{.Env.Account}}"
   env                = "{{.Env.Name}}"
@@ -55,43 +55,43 @@ module "eks_network" {
 }
 
 output "cluster_name" {
-  value = module.eks_network.cluster_name
+  value = module.platform.cluster_name
 }
 
 output "vpc_id" {
-  value = module.eks_network.vpc_id
+  value = module.platform.vpc_id
 }
 {{- if not .Plan.SharedVPC}}
 
 output "nat_ips" {
-  value = module.eks_network.nat_ips
+  value = module.platform.nat_ips
 }
 {{- end}}
 {{- if .Plan.RDS}}
 
 output "db_endpoint" {
-  value = module.eks_network.db_endpoint
+  value = module.platform.db_endpoint
 }
 
 output "db_secret_arn" {
-  value = module.eks_network.db_secret_arn
+  value = module.platform.db_secret_arn
 }
 {{- end}}
 {{- if .Env.Hostname}}
 
 output "cert_dns_record" {
-  value = module.eks_network.cert_dns_record
+  value = module.platform.cert_dns_record
 }
 {{- if .Plan.SharedVPC}}
 
 output "alb_subnets" {
-  value = module.eks_network.alb_subnets
+  value = module.platform.alb_subnets
 }
 {{- end}}
 {{- end}}
 {{- if .Plan.InCluster}}
 
 output "{{.Plan.DB}}_backup_bucket" {
-  value = module.eks_network.{{.Plan.DB}}_backup_bucket
+  value = module.platform.{{.Plan.DB}}_backup_bucket
 }
 {{- end}}

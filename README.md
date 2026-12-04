@@ -46,7 +46,7 @@ On Azure pods get their IPs from a range inside each cluster (`100.64.0.0/14`), 
 
 ```
 STEPS.md                 address plan, sizing, then bootstrap (login, budgets, state) → apply → images → DNS → cluster → database → verify
-modules/gke-network/     one module shared by all envs (eks-network on AWS, aks-network on Azure)
+modules/platform/        one module shared by all envs: cluster, network, database, HTTPS
 subscriptions.json       Azure only: your subscription IDs, filled in during bootstrap
 envs/<env>/main.tf       backend, provider, sizes, CIDR for that env
 k8s/<env>/               Gateway + app wiring (HTTPS), postgres.yaml (CloudNativePG) or mysql.yaml (MOCO)

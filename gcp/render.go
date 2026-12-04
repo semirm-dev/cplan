@@ -28,9 +28,9 @@ func Render(p Plan) (map[string][]byte, error) {
 	jobs := []job{
 		{"STEPS.md", "steps.md.tmpl", p},
 		{".gitignore", "gitignore.tmpl", p},
-		{"modules/gke-network/main.tf", "module-main.tf.tmpl", p},
-		{"modules/gke-network/variables.tf", "module-variables.tf.tmpl", p},
-		{"modules/gke-network/outputs.tf", "module-outputs.tf.tmpl", p},
+		{"modules/platform/main.tf", "module-main.tf.tmpl", p},
+		{"modules/platform/variables.tf", "module-variables.tf.tmpl", p},
+		{"modules/platform/outputs.tf", "module-outputs.tf.tmpl", p},
 	}
 	if p.SharedVPC {
 		jobs = append(jobs,

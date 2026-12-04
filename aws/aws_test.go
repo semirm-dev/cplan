@@ -176,7 +176,7 @@ func TestRenderComponents(t *testing.T) {
 			setHTTPS(&a, tt.https)
 			files := render(t, a)
 
-			module := files["modules/eks-network/main.tf"]
+			module := files["modules/platform/main.tf"]
 			for _, s := range tt.want {
 				if !bytes.Contains(module, []byte(s)) {
 					t.Errorf("module missing %s", s)
@@ -208,7 +208,7 @@ func TestSharedVPC(t *testing.T) {
 	a.SharedVPC = true
 	files := render(t, a)
 
-	network, shared, module := string(files["network/main.tf"]), string(files["modules/shared-vpc/main.tf"]), string(files["modules/eks-network/main.tf"])
+	network, shared, module := string(files["network/main.tf"]), string(files["modules/shared-vpc/main.tf"]), string(files["modules/platform/main.tf"])
 	for _, s := range []string{`profile = "acme-net"`, "account_id = data.aws_caller_identity.dev.account_id", "account_id = data.aws_caller_identity.prod.account_id"} {
 		if !strings.Contains(network, s) {
 			t.Errorf("network/main.tf missing %s", s)

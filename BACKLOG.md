@@ -59,7 +59,7 @@ module, Cluster.dev). No order.
   download starts from scratch. Allocation is already deterministic and each env can pin its
   block, so existing envs keep their ranges.
 - **Official GKE module.** Generate code that uses `terraform-google-modules/kubernetes-engine`
-  instead of our own `gke-network`, so Google keeps the GKE details up to date.
+  instead of our own cluster code in `modules/platform`, so Google keeps the GKE details up to date.
 - **Autopilot, EKS Auto Mode and AKS Automatic.** Asked as a choice. They skip node sizing entirely.
 - **Multi-region.** The same-size block after each env is already kept free for a second region.
 - **Memorystore, ElastiCache or Azure Managed Redis**, next to the database choice.
@@ -154,3 +154,6 @@ module, Cluster.dev). No order.
   networks gets its own box.
 - **v0.25.1: what ops holds.** The ops box on the map shows the container images and the Terraform state.
 - **v0.25.2: bold text in the STEPS.md tab.** It used to show the raw asterisks. New demo GIF with the topology map.
+- **v0.27.0: the module is called `platform`.** `modules/gke-network`, `eks-network` and `aks-network` became
+  `modules/platform` on every cloud, since it also holds the cluster, the database and HTTPS. The state path and
+  the STEPS.md title follow. STEPS.md explains why each env has one state and how to split the database out later.

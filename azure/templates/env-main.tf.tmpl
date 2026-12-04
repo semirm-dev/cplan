@@ -9,7 +9,7 @@ terraform {
   backend "azurerm" {
     storage_account_name = "{{.Plan.StateAccount}}"
     container_name       = "tfstate"
-    key                  = "aks-network/{{.Env.Name}}.tfstate"
+    key                  = "platform/{{.Env.Name}}.tfstate"
     use_azuread_auth     = true
     use_cli              = true
   }
@@ -46,8 +46,8 @@ provider "azurerm" {
   features {}
 }
 
-module "aks_network" {
-  source = "../../modules/aks-network"
+module "platform" {
+  source = "../../modules/platform"
 
   name               = "{{.Env.Subscription}}"
   env                = "{{.Env.Name}}"
@@ -79,45 +79,45 @@ module "aks_network" {
 }
 
 output "cluster_id" {
-  value = module.aks_network.cluster_id
+  value = module.platform.cluster_id
 }
 
 output "kubelet_object_id" {
-  value = module.aks_network.kubelet_object_id
+  value = module.platform.kubelet_object_id
 }
 
 output "nat_ip" {
-  value = module.aks_network.nat_ip
+  value = module.platform.nat_ip
 }
 {{- if .Plan.FlexibleServer}}
 
 output "db_endpoint" {
-  value = module.aks_network.db_endpoint
+  value = module.platform.db_endpoint
 }
 {{- end}}
 {{- if .Env.Hostname}}
 
 output "gateway_fqdn" {
-  value = module.aks_network.gateway_fqdn
+  value = module.platform.gateway_fqdn
 }
 
 output "alb_id" {
-  value = module.aks_network.alb_id
+  value = module.platform.alb_id
 }
 
 output "alb_client_id" {
-  value = module.aks_network.alb_client_id
+  value = module.platform.alb_client_id
 }
 {{- end}}
 {{- if .Plan.InCluster}}
 
 output "backup_client_id" {
-  value = module.aks_network.backup_client_id
+  value = module.platform.backup_client_id
 }
 {{- if .Plan.MOCO}}
 
 output "tenant_id" {
-  value = module.aks_network.tenant_id
+  value = module.platform.tenant_id
 }
 {{- end}}
 {{- end}}
