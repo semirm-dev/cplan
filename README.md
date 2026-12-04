@@ -28,7 +28,7 @@ make deploy                # build with Cloud Build and deploy to Cloud Run (REG
 
 Every answer is checked as you type, and each question says why you'd want it and what we'd pick.
 
-The topology tab draws each env as you answer: what sits inside what, the real ranges, nodes per zone, and how traffic gets in and out. Pick a box to see what it does.
+The topology tab opens with all envs: what each one has, what they share and that nothing connects them. Every env also has its own map, redrawn as you answer: what sits inside what, the real ranges, nodes per zone, and how traffic gets in and out. Pick a box to see what it does.
 
 ## Address plan
 

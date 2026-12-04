@@ -149,3 +149,6 @@ module, Cluster.dev). No order.
   certificate. Same questions as GCP and AWS, minus Shared VPC, which isn't how Azure networks are built.
 - **v0.24.0: topology tab.** A map per env on every cloud: project, network, load balancer, NAT, nodes per
   zone, database and control plane, with their ranges and the traffic between them. It follows the answers.
+- **v0.25.0: all envs on one map.** The topology tab comes first and opens with every env, the shared ops
+  project and the free hub range. Picking an env opens its map. With Shared VPC, the project that owns the
+  networks gets its own box.

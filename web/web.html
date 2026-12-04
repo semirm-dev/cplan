@@ -134,6 +134,11 @@ input[type=text]:hover, select:hover { box-shadow: 2px 2px 0 var(--ink); }
 #out.map svg rect { fill: var(--paper); stroke: var(--ink); stroke-width: 2; }
 #out.map svg .out { fill: var(--ink); }
 #out.map svg .owner { fill: none; }
+#out.map svg .env { fill: var(--card); }
+#out.map svg .cell { stroke-width: 1; }
+#out.map svg .later { fill: none; stroke: var(--rule); stroke-dasharray: 6 5; }
+#out.map svg .uses { stroke: #5d7a6a; stroke-width: 2.5; }
+#out.map svg .link { stroke: var(--rule); stroke-width: 2.5; stroke-dasharray: 6 5; }
 #out.map svg .net { fill: var(--card); stroke: #5d7a6a; }
 #out.map svg .zone { fill: var(--card); stroke: var(--rule); stroke-width: 1; }
 #out.map svg .node { fill: none; stroke: var(--accent); }
@@ -144,8 +149,8 @@ input[type=text]:hover, select:hover { box-shadow: 2px 2px 0 var(--ink); }
 #out.map svg .dash { stroke-dasharray: 6 5; }
 #out.map svg marker { fill: var(--accent); }
 #out.map svg .zones { pointer-events: none; } /* clicks go to the nodes box behind */
-#out.map [data-piece] { cursor: pointer; outline: none; }
-#out.map [data-piece]:is(:hover, :focus-visible, [aria-pressed="true"]) > rect { stroke: var(--accent); stroke-width: 3; }
+#out.map [data-piece], #out.map [data-open] { cursor: pointer; outline: none; }
+#out.map [data-piece]:is(:hover, :focus-visible, [aria-pressed="true"]) > rect, #out.map [data-open]:is(:hover, :focus-visible) > .env { stroke: var(--accent); stroke-width: 3; }
 .acc { color: var(--accent); }
 footer { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 6px 24px; background: var(--ink); color: var(--card); font-size: 13px; }
 footer .acc { color: #f0a07e; }
@@ -185,7 +190,7 @@ ul.checks { margin: 0; padding: 0; list-style: none; display: flex; flex-directi
 
 <script>
 const STEPS = ['project', 'environments', 'network', 'review'];
-const TABS = [['plan', 'plan'], ['steps', 'STEPS.md'], ['map', 'topology'], ['files', 'files']];
+const TABS = [['map', 'topology'], ['plan', 'plan'], ['steps', 'STEPS.md'], ['files', 'files']];
 // FILE_ABOUT says what each generated folder and file is; per-env paths are keyed with <env>.
 const FILE_ABOUT = {
   'STEPS.md': 'the plan and what to run, in order',
@@ -217,7 +222,7 @@ const FILE_ABOUT = {
   'k8s/<env>/mysql.yaml': 'MOCO MySQL cluster, backups to object storage, NetworkPolicy',
 };
 const STEP_OF = f => f.startsWith('pods.') ? 1 : f === 'network' ? 2 : f === 'envs' ? 1 : 0;
-let S = {}, V = null, step = 0, tab = 'plan', seq = 0, timer = 0, benv = '', vbits = 0, lastSlices = {}, cloud = '', menv = '', piece = '';
+let S = {}, V = null, step = 0, tab = 'map', seq = 0, timer = 0, benv = '', vbits = 0, lastSlices = {}, cloud = '', menv = '', piece = '';
 const advOpen = new Set(); // envs whose advanced row is open, kept when the table redraws
 
 const $ = s => document.querySelector(s);
@@ -490,17 +495,71 @@ function slicesHTML() {
   }).join('') + '</div>';
 }
 
-// mapHTML draws one env: what sits inside what, and the way in and out. Boxes are stacked top
-// down from y, so a piece an env doesn't have takes no room.
+const cut = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
+const svgText = (x, y, s, c = '') => `<text x="${x}" y="${y}" class="${c}">${esc(s)}</text>`;
+const svgRect = (x, y, w, h, c = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" class="${c}"/>`;
+const svgArrow = (d, c = '') => `<path d="${d}" class="arrow ${c}" marker-end="url(#tip)"/>`;
+// svgLabels is a box's two lines, cut to its width.
+const svgLabels = (x, y, w, title, sub) => svgText(x + 10, y + 19, cut(title, Math.floor((w - 12) / 7.2)), 'b') + svgText(x + 10, y + 36, cut(sub, Math.floor((w - 12) / 7.2)), 'dim');
+const svgPiece = (m, k, x, y, w, h, c = '') => `<g data-piece="${k}" tabindex="0" role="button" aria-pressed="${k === piece}" aria-label="${esc(m[k].Title)}">${svgRect(x, y, w, h, c)}${svgLabels(x, y, w, m[k].Title, m[k].Sub)}</g>`;
+
+// mapHTML is the topology tab: all envs, or the one picked in menv.
 function mapHTML() {
-  if (!V.maps[menv]) menv = envs()[0];
-  const m = V.maps[menv], out = [], cut = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
+  if (!V.maps[menv]) menv = ''; // all
+  const one = V.boundary.slice(0, -1), shared = Object.values(V.maps)[0].Network.Sub, net = `${S.prefix}-net`;
+  const m = V.maps[menv] || {
+    Ops: { Title: `${one} ${S.prefix}-ops`, Sub: 'shared by every env', About: `A ${one} every env shares. Each env pulls its container images from here, so prod runs the exact image you tested in stg. It also keeps the Terraform state.` },
+    Hub: { Title: 'hub 10.0.0.0/16', Sub: 'not built yet', About: "cplan keeps this range free but builds nothing here. If envs ever need to reach each other, an office or on-prem, you connect them through a network here, by peering or VPN. No ranges overlap, so nothing has to be renumbered." },
+    ...shared && { Net: { Title: `${one} ${net}`, Sub: 'owns the networks', About: `The Shared VPC ${one}. It holds a separate network per env, with its routes and NAT, and lets each env use only its own. Envs run their clusters there but can't change the network. Sharing doesn't connect them.` } },
+  };
   if (!m[piece]) piece = ''; // nothing picked: the overview
-  const text = (x, y, s, c = '') => `<text x="${x}" y="${y}" class="${c}">${esc(s)}</text>`;
-  const box = (k, x, y, w, h, c = '') => out.push(`<g data-piece="${k}" tabindex="0" role="button" aria-pressed="${k === piece}" aria-label="${esc(m[k].Title)}">
-    <rect x="${x}" y="${y}" width="${w}" height="${h}" class="${c}"/>${text(x + 10, y + 19, m[k].Title, 'b')}${text(x + 10, y + 36, cut(m[k].Sub, Math.floor((w - 16) / 7.3)), 'dim')}</g>`);
-  const outside = (x, w, s) => out.push(`<rect x="${x}" y="2" width="${w}" height="30" class="out"/><text x="${x + w / 2}" y="22" text-anchor="middle" class="inv">${s}</text>`);
-  const arrow = (d, c = '') => out.push(`<path d="${d}" class="arrow ${c}" marker-end="url(#tip)"/>`);
+  const [svg, h] = menv ? envMap(m) : allMap(m);
+  const about = piece ? [m[piece].Title, m[piece].About]
+    : menv ? [`${menv} overview`, `Everything ${menv} runs, in its own ${m.Owner}.${shared ? ` Its network and NAT belong to ${net} (Shared VPC).` : ''} Pick a box to see what it does.`]
+    : ['all environments', `Each env has its own ${one} and network, and no env can reach another. ${shared ? `${net} owns the networks and lends each env its own (Shared VPC).` : `They only share ${S.prefix}-ops.`} Pick an env to open its map.`];
+
+  return `<div class="tabs" role="tablist">${['', ...envs()].map(n => `<button type="button" role="tab" data-menv="${esc(n)}" aria-selected="${n === menv}">${esc(n || 'all')}</button>`).join('')}</div>
+    <div class="about"><p aria-live="polite"><strong>${esc(about[0])}</strong>${esc(about[1])}</p>
+      ${piece ? '<button type="button" class="btn" data-unpick>overview</button>' : ''}</div>
+    <div class="scroll"><svg viewBox="0 0 880 ${h + 2}" role="group" aria-label="topology of ${esc(menv || 'all environments')}"><defs><marker id="tip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z"/></marker></defs>${svg}</svg></div>
+    <p class="hint">${menv ? 'Solid arrows: traffic in. Dashed: traffic out. Filled squares: nodes that always run. Outlined: added under load.'
+      : `Arrows: container images. ${shared ? 'Green lines: the network each env uses. ' : ''}Dashed lines: connections you could add later.`}</p>`;
+}
+
+// allMap stacks the envs between what they share and what could connect them. With Shared VPC
+// the networks move out of the envs, into the box of the one that owns them.
+function allMap(m) {
+  const out = [], bh = m.Net ? 136 : 126, gap = 28, names = envs(), h = names.length * (bh + gap) - gap + 2;
+  const w = m.Net ? 296 : 470, hub = m.Net ? 740 : 724;
+  out.push(svgPiece(m, 'Ops', 2, 2, 176, h - 2), svgPiece(m, 'Hub', hub, 2, 878 - hub, h - 2, 'later'));
+  if (m.Net) out.push(svgPiece(m, 'Net', 546, 2, 160, h - 2));
+  names.forEach((n, i) => {
+    const e = V.maps[n], y = 2 + i * (bh + gap), mid = y + (m.Net ? 80 : bh / 2), app = e.Pools[0], last = e.Pools.at(-1), z = e.Zones.length;
+    const cell = (x, cy, w, title, sub) => out.push(svgRect(x, cy, w, 46, sub ? 'cell' : 'cell later'), svgLabels(x - 2, cy, w, title, sub));
+    const vpc = e.LBOutside ? 384 : 222, cells = m.Net ? 222 : e.LBOutside ? 390 : 391, row = y + (m.Net ? 82 : 66), range = app.Min === app.Max ? app.Min * z : `${app.Min * z}–${app.Max * z}`;
+
+    if (i) out.push(`<text x="${m.Net ? 626 : 449}" y="${y - (m.Net ? -20 : 10)}" text-anchor="middle" class="dim">no connection</text>`);
+    out.push(svgArrow(`M178 ${mid}H210`), `<path d="M${m.Net ? 698 : 684} ${mid}H${hub}" class="link"/>`);
+    out.push(`<g data-open="${esc(n)}" tabindex="0" role="button" aria-label="open the map of ${esc(n)}">`, svgRect(214, y, w, bh, 'env'), svgText(224, y + 20, cut(e.Owner, Math.floor((w - 70) / 7.2)), 'b'),
+      `<text x="${204 + w}" y="${y + 20}" text-anchor="end" class="dim">open &gt;</text>`);
+    if (m.Net) out.push(`<path d="M510 ${mid}H554" class="uses"/>`, svgRect(554, y + 48, 144, 64, 'net'), svgLabels(552, y + 54, 148, e.Network.Title, `${n} only`));
+    else out.push(svgRect(vpc, y + 32, 676 - vpc, 86, 'net'), svgText(vpc + 8, y + 52, e.Network.Title, 'b'));
+    cell(m.Net || e.LBOutside ? 222 : 227, m.Net ? y + 30 : row, m.Net ? 280 : e.LBOutside ? 156 : 160, e.LB ? 'load balancer' : 'no public HTTPS', e.LB ? e.LB.Sub : '');
+    cell(cells, row, 138, `${range} app nodes`, z > 1 ? `${z} zones` : '1 zone');
+    if (e.DB) cell(cells + 142, row, 138, e.DB.Title.replace(/ [\d./]+$/, ''), e.DB.Sub.split(', ')[1]);
+    else if (/^(postgres|mysql)$/.test(last.Name)) cell(cells + 142, row, 138, last.Name, 'in the cluster');
+    else cell(cells + 142, row, 138, 'no database', '');
+    out.push('</g>');
+  });
+  return [out.join(''), h];
+}
+
+// envMap draws one env: what sits inside what, and the way in and out. Boxes are stacked top
+// down from y, so a piece an env doesn't have takes no room.
+function envMap(m) {
+  const out = [], text = svgText;
+  const box = (...a) => out.push(svgPiece(m, ...a)), arrow = (...a) => out.push(svgArrow(...a));
+  const outside = (x, w, s) => out.push(svgRect(x, 2, w, 30, 'out'), `<text x="${x + w / 2}" y="22" text-anchor="middle" class="inv">${s}</text>`);
 
   const net = m.LB && m.LBOutside ? 156 : 92, row = net + 48, nodes = row + 80;
   const zones = m.Zones.length, zw = (592 - 10 * (zones - 1)) / zones, zh = 26 + 60 * m.Pools.length, nh = 58 + zh;
@@ -539,12 +598,7 @@ function mapHTML() {
   out.push('</g>');
   if (m.DB) { arrow(`M345 ${nodes + nh}V${db - 4}`); box('DB', 200, db, 290, 48); }
 
-  return `<div class="tabs" role="tablist">${envs().map(n => `<button type="button" role="tab" data-menv="${esc(n)}" aria-selected="${n === menv}">${esc(n)}</button>`).join('')}</div>
-    <div class="about"><p aria-live="polite">${piece ? `<strong>${esc(m[piece].Title)}</strong>${esc(m[piece].About)}`
-      : `<strong>${esc(menv)} overview</strong>Everything ${esc(menv)} runs, in its own ${esc(m.Owner)}. Pick a box to see what it does.`}</p>
-      ${piece ? '<button type="button" class="btn" data-unpick>overview</button>' : ''}</div>
-    <div class="scroll"><svg viewBox="0 0 880 ${h + 2}" role="group" aria-label="topology of ${esc(menv)}"><defs><marker id="tip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z"/></marker></defs>${out.join('')}</svg></div>
-    <p class="hint">Solid arrows: traffic in. Dashed: traffic out. Filled squares: nodes that always run. Outlined: added under load.</p>`;
+  return [out.join(''), h];
 }
 
 function planText() {
@@ -562,12 +616,17 @@ function pick(k) {
   update();
   $(`[data-piece="${piece || was}"]`)?.focus();
 }
+// openEnv shows env n's map, or all of them when n is empty.
+function openEnv(n) { menv = n; update(); $('[data-menv][aria-selected="true"]').focus(); }
 $('#out').addEventListener('click', e => {
+  const open = e.target.closest('[data-open]');
+  if (open) return openEnv(open.dataset.open);
   const p = e.target.closest('[data-piece]');
   if (p) pick(p.dataset.piece);
   else if (piece && e.target.closest('svg, [data-unpick]')) pick('');
 });
 $('#out').addEventListener('keydown', e => {
+  if (e.target.dataset.open && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); return openEnv(e.target.dataset.open); }
   const p = e.target.closest('[data-piece]');
   if (p && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(p.dataset.piece); }
   if (piece && e.key === 'Escape') pick('');
@@ -584,7 +643,7 @@ document.addEventListener('click', async e => {
     picker(); $('#viz').showModal();
   }
   if (t.id === 'vizclose') $('#viz').close();
-  if (t.dataset.menv) { menv = t.dataset.menv; update(); $('[data-menv][aria-selected="true"]').focus(); }
+  if ('menv' in t.dataset) openEnv(t.dataset.menv);
   if (t.dataset.benv) { benv = t.dataset.benv; vbits = bitsOf(benv); picker(); }
   if (t.id === 'use') {
     // ask where this size lands, then pin that address so the row shows a full CIDR

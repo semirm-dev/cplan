@@ -133,7 +133,7 @@ func gcpProvider() Provider {
 			"64 balances nodes against pods: more pods per node means fewer nodes per block.",
 		SpotNotice: "30s",
 		Boundary:   "projects",
-		SharedHelp: "one host project owns every env's network; needs a GCP organization",
+		SharedHelp: "a separate project owns the networks and lends each env its own; envs stay apart; needs a GCP organization",
 		Build: func(a plan.Answers) (Result, error) {
 			p, err := gcp.New(a)
 			if err != nil {
@@ -215,7 +215,7 @@ func awsProvider() Provider {
 			"and a node takes up to %d IPs of it: 110 pods, a spare block of 16 and its own addresses. A /19 has 2,048 IPs per zone, so 14 nodes, 42 over 3 zones.", aws.NodeIPs),
 		SpotNotice: "2 minutes",
 		Boundary:   "accounts",
-		SharedHelp: "one network account owns every env's network and shares the subnets",
+		SharedHelp: "a separate account owns the networks and lends each env its own; envs stay apart",
 		Whys:       awsWhys,
 		Build: func(a plan.Answers) (Result, error) {
 			p, err := aws.New(a)
