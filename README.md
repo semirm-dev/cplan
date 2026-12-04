@@ -28,6 +28,8 @@ make deploy                # build with Cloud Build and deploy to Cloud Run (REG
 
 Every answer is checked as you type, and each question says why you'd want it and what we'd pick.
 
+The topology tab draws each env as you answer: what sits inside what, the real ranges, nodes per zone, and how traffic gets in and out. Pick a box to see what it does.
+
 ## Address plan
 
 Each env gets a block from `10.0.0.0/8` at `10.10`, `10.20`, `10.30`, and so on. Its size comes from your answers: the smallest block with room for 8 times the nodes the env needs at peak, counting database nodes too. A small dev env gets a `/19` (fits 32 nodes), a busy prod a `/16` (256) or bigger, up to `/12`. You can type your own instead.

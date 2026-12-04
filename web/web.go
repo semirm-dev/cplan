@@ -91,6 +91,7 @@ type view struct {
 	Headers    []string                 `json:"headers"`
 	Rows       [][]string               `json:"rows"`
 	Slices     map[string][]flow.Slice  `json:"slices"`
+	Maps       map[string]flow.Topology `json:"maps"`
 	Checks     []string                 `json:"checks"`
 	Note       string                   `json:"note"`
 	Steps      string                   `json:"steps"`
@@ -166,7 +167,7 @@ func newView(s *flow.State) view {
 		v.BuildError = err.Error()
 		return v
 	}
-	v.Headers, v.Rows, v.Note, v.Slices = res.Headers, res.Rows, res.Note, res.Slices
+	v.Headers, v.Rows, v.Note, v.Slices, v.Maps = res.Headers, res.Rows, res.Note, res.Slices, res.Maps
 	v.Checks = flow.Checks(res.Rows, s.Prov.SpotNotice)
 	v.Steps = string(res.Files["STEPS.md"])
 	for path := range res.Files {

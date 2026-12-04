@@ -147,3 +147,5 @@ module, Cluster.dev). No order.
 - **v0.23.0: Azure.** AKS with Cilium and overlay pod IPs, one subscription and network per env, Flexible
   Server or CloudNativePG/MOCO, HTTPS through Application Gateway for Containers with a Let's Encrypt
   certificate. Same questions as GCP and AWS, minus Shared VPC, which isn't how Azure networks are built.
+- **v0.24.0: topology tab.** A map per env on every cloud: project, network, load balancer, NAT, nodes per
+  zone, database and control plane, with their ranges and the traffic between them. It follows the answers.

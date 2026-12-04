@@ -122,6 +122,30 @@ input[type=text]:hover, select:hover { box-shadow: 2px 2px 0 var(--ink); }
 .slices td, .slices th { white-space: nowrap; }
 .slices tr.pods td { font-weight: 700; }
 .dim { color: var(--muted); }
+#out.map { white-space: normal; }
+#out.map .about { display: flex; justify-content: space-between; align-items: start; gap: 16px; margin: 12px 0; min-height: 5.4em; }
+#out.map p { margin: 0; }
+#out.map .about strong { display: block; }
+#out.map .scroll { overflow-x: auto; }
+#out.map svg { display: block; width: 100%; min-width: 720px; max-width: 1000px; font-size: 12px; fill: var(--ink); }
+#out.map svg .b { font-weight: 700; }
+#out.map svg .dim { fill: var(--muted); }
+#out.map svg .inv { fill: var(--card); }
+#out.map svg rect { fill: var(--paper); stroke: var(--ink); stroke-width: 2; }
+#out.map svg .out { fill: var(--ink); }
+#out.map svg .owner { fill: none; }
+#out.map svg .net { fill: var(--card); stroke: #5d7a6a; }
+#out.map svg .zone { fill: var(--card); stroke: var(--rule); stroke-width: 1; }
+#out.map svg .node { fill: none; stroke: var(--accent); }
+#out.map svg .node.on { fill: var(--accent); }
+#out.map svg .node.other { stroke: #5d7a6a; }
+#out.map svg .node.other.on { fill: #5d7a6a; }
+#out.map svg .arrow { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+#out.map svg .dash { stroke-dasharray: 6 5; }
+#out.map svg marker { fill: var(--accent); }
+#out.map svg .zones { pointer-events: none; } /* clicks go to the nodes box behind */
+#out.map [data-piece] { cursor: pointer; outline: none; }
+#out.map [data-piece]:is(:hover, :focus-visible, [aria-pressed="true"]) > rect { stroke: var(--accent); stroke-width: 3; }
 .acc { color: var(--accent); }
 footer { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 6px 24px; background: var(--ink); color: var(--card); font-size: 13px; }
 footer .acc { color: #f0a07e; }
@@ -161,7 +185,7 @@ ul.checks { margin: 0; padding: 0; list-style: none; display: flex; flex-directi
 
 <script>
 const STEPS = ['project', 'environments', 'network', 'review'];
-const TABS = [['plan', 'plan'], ['steps', 'STEPS.md'], ['files', 'files']];
+const TABS = [['plan', 'plan'], ['steps', 'STEPS.md'], ['map', 'topology'], ['files', 'files']];
 // FILE_ABOUT says what each generated folder and file is; per-env paths are keyed with <env>.
 const FILE_ABOUT = {
   'STEPS.md': 'the plan and what to run, in order',
@@ -193,7 +217,7 @@ const FILE_ABOUT = {
   'k8s/<env>/mysql.yaml': 'MOCO MySQL cluster, backups to object storage, NetworkPolicy',
 };
 const STEP_OF = f => f.startsWith('pods.') ? 1 : f === 'network' ? 2 : f === 'envs' ? 1 : 0;
-let S = {}, V = null, step = 0, tab = 'plan', seq = 0, timer = 0, benv = '', vbits = 0, lastSlices = {}, cloud = '';
+let S = {}, V = null, step = 0, tab = 'plan', seq = 0, timer = 0, benv = '', vbits = 0, lastSlices = {}, cloud = '', menv = '', piece = '';
 const advOpen = new Set(); // envs whose advanced row is open, kept when the table redraws
 
 const $ = s => document.querySelector(s);
@@ -337,7 +361,7 @@ function update() {
   document.querySelectorAll('[data-block]').forEach(el => el.placeholder = V.suggested[el.dataset.block] || '');
   if ($('#viz').open) picker();
   const names = $('#names');
-  if (names) names.textContent = `→ ${V.boundary} ${envs().map(n => S.prefix + '-' + n).join(' · ')} · state ${S.prefix}-tfstate`;
+  if (names) names.textContent = `→ ${V.boundary} ${envs().map(n => S.prefix + '-' + n).join(' · ')} ${S.provider === 'azure' ? '' : ` · state ${S.prefix}-tfstate`}`;
   const checks = $('#checks');
   if (checks) {
     checks.innerHTML = V.buildError
@@ -349,8 +373,8 @@ function update() {
   }
 
   $('#tabs').innerHTML = TABS.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === tab}">${l}${k === 'files' && V.files ? ` (${V.files.length})` : ''}</button>`).join('');
-  $('#out').innerHTML = { plan: () => [planText(), V.address && `<span class="dim">address plan · 10.0.0.0/8</span>\n` + addressText(), slicesHTML()].filter(Boolean).join('\n\n'), steps: () => V.steps ? md(V.steps) : `<span class="acc">${esc(V.buildError)}</span>`, files: () => V.files ? filesText() : esc(V.buildError) }[tab]();
-  $('#out').className = tab === 'steps' && V.steps ? 'md' : '';
+  $('#out').innerHTML = { plan: () => [planText(), V.address && `<span class="dim">address plan · 10.0.0.0/8</span>\n` + addressText(), slicesHTML()].filter(Boolean).join('\n\n'), steps: () => V.steps ? md(V.steps) : `<span class="acc">${esc(V.buildError)}</span>`, map: () => V.maps ? mapHTML() : `<span class="acc">${esc(V.buildError)}</span>`, files: () => V.files ? filesText() : esc(V.buildError) }[tab]();
+  $('#out').className = tab === 'steps' && V.steps ? 'md' : tab === 'map' && V.maps ? 'map' : '';
   $('#status').innerHTML = V.buildError ? `status: <strong class="acc">fix ${bad.size} step${bad.size === 1 ? '' : 's'}</strong>` : 'status: <strong>ok</strong>';
   $('#files').textContent = V.files ? `${V.files.length} files` : '';
   $('#foot').textContent = [S.provider, S.prefix, S.region, envs().join(' ')].join(' · ');
@@ -466,12 +490,88 @@ function slicesHTML() {
   }).join('') + '</div>';
 }
 
+// mapHTML draws one env: what sits inside what, and the way in and out. Boxes are stacked top
+// down from y, so a piece an env doesn't have takes no room.
+function mapHTML() {
+  if (!V.maps[menv]) menv = envs()[0];
+  const m = V.maps[menv], out = [], cut = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
+  if (!m[piece]) piece = ''; // nothing picked: the overview
+  const text = (x, y, s, c = '') => `<text x="${x}" y="${y}" class="${c}">${esc(s)}</text>`;
+  const box = (k, x, y, w, h, c = '') => out.push(`<g data-piece="${k}" tabindex="0" role="button" aria-pressed="${k === piece}" aria-label="${esc(m[k].Title)}">
+    <rect x="${x}" y="${y}" width="${w}" height="${h}" class="${c}"/>${text(x + 10, y + 19, m[k].Title, 'b')}${text(x + 10, y + 36, cut(m[k].Sub, Math.floor((w - 16) / 7.3)), 'dim')}</g>`);
+  const outside = (x, w, s) => out.push(`<rect x="${x}" y="2" width="${w}" height="30" class="out"/><text x="${x + w / 2}" y="22" text-anchor="middle" class="inv">${s}</text>`);
+  const arrow = (d, c = '') => out.push(`<path d="${d}" class="arrow ${c}" marker-end="url(#tip)"/>`);
+
+  const net = m.LB && m.LBOutside ? 156 : 92, row = net + 48, nodes = row + 80;
+  const zones = m.Zones.length, zw = (592 - 10 * (zones - 1)) / zones, zh = 26 + 60 * m.Pools.length, nh = 58 + zh;
+  const db = nodes + nh + 34, netEnd = m.DB ? db + 64 : nodes + nh + 14, h = netEnd + 14;
+
+  out.push(`<rect x="2" y="60" width="876" height="${h - 60}" class="owner"/>`, text(14, 80, m.Owner, 'b'));
+  box('Network', 16, net, 640, netEnd - net, 'net');
+  if (m.LB) {
+    const y = m.LBOutside ? 92 : row;
+    outside(250, 190, 'users');
+    arrow(`M345 32V${y - 4}`);
+    box('LB', 220, y, 250, 48);
+    arrow(`M345 ${y + 48}V${nodes - 4}`);
+  }
+  outside(530, 120, 'internet');
+  arrow(`M590 ${nodes}V${row + 52}`, 'dash');
+  arrow(`M590 ${row}V36`, 'dash');
+  box('NAT', 500, row, 146, 48);
+  outside(694, 160, 'you (kubectl)');
+  arrow(`M774 32V${row - 4}`);
+  box('ControlPlane', 684, row, 180, 48);
+  arrow(`M774 ${row + 48}V${nodes + 60}H650`);
+
+  box('Nodes', 26, nodes, 620, nh);
+  out.push('<g class="zones">');
+  m.Zones.forEach((range, i) => {
+    const x = 40 + i * (zw + 10), y = nodes + 46;
+    out.push(`<rect x="${x}" y="${y}" width="${zw}" height="${zh}" class="zone"/>`, text(x + 8, y + 17, `zone ${i + 1}${range && ' · ' + range}`, 'dim'));
+    m.Pools.forEach((p, j) => {
+      const py = y + 26 + j * 60, fit = Math.floor((zw - 46) / 18), shown = Math.min(p.Max, fit);
+      out.push(text(x + 8, py + 14, `${p.Name} · ${p.Min === p.Max ? p.Min : p.Min + '–' + p.Max} node${p.Max > 1 ? 's' : ''}`, 'b'), text(x + 8, py + 29, p.Machine, 'dim'));
+      for (let k = 0; k < shown; k++) out.push(`<rect x="${x + 9 + k * 18}" y="${py + 36}" width="13" height="13" class="node ${k < p.Min ? 'on' : ''} ${j ? 'other' : ''}"/>`);
+      if (p.Max > shown) out.push(text(x + 10 + shown * 18, py + 47, '+' + (p.Max - shown), 'dim'));
+    });
+  });
+  out.push('</g>');
+  if (m.DB) { arrow(`M345 ${nodes + nh}V${db - 4}`); box('DB', 200, db, 290, 48); }
+
+  return `<div class="tabs" role="tablist">${envs().map(n => `<button type="button" role="tab" data-menv="${esc(n)}" aria-selected="${n === menv}">${esc(n)}</button>`).join('')}</div>
+    <div class="about"><p aria-live="polite">${piece ? `<strong>${esc(m[piece].Title)}</strong>${esc(m[piece].About)}`
+      : `<strong>${esc(menv)} overview</strong>Everything ${esc(menv)} runs, in its own ${esc(m.Owner)}. Pick a box to see what it does.`}</p>
+      ${piece ? '<button type="button" class="btn" data-unpick>overview</button>' : ''}</div>
+    <div class="scroll"><svg viewBox="0 0 880 ${h + 2}" role="group" aria-label="topology of ${esc(menv)}"><defs><marker id="tip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z"/></marker></defs>${out.join('')}</svg></div>
+    <p class="hint">Solid arrows: traffic in. Dashed: traffic out. Filled squares: nodes that always run. Outlined: added under load.</p>`;
+}
+
 function planText() {
   if (V.buildError) return `<span class="acc">${esc(V.buildError)}</span>`;
   const all = [V.headers, ...V.rows], w = V.headers.map((_, i) => Math.max(...all.map(r => String(r[i]).length)));
   const line = r => r.map((c, i) => String(c).padEnd(w[i])).join('  ');
   return `<span class="dim">${esc(line(V.headers))}</span>\n` + V.rows.map(r => esc(line(r))).join('\n') + `\n\n<span class="dim">${esc(V.note)}</span>`;
 }
+
+// The map's boxes are SVG, so they need their own click and keyboard handling.
+// Picking the same box again, empty space, the button or Esc goes back to the overview.
+function pick(k) {
+  const was = piece;
+  piece = k === piece ? '' : k;
+  update();
+  $(`[data-piece="${piece || was}"]`)?.focus();
+}
+$('#out').addEventListener('click', e => {
+  const p = e.target.closest('[data-piece]');
+  if (p) pick(p.dataset.piece);
+  else if (piece && e.target.closest('svg, [data-unpick]')) pick('');
+});
+$('#out').addEventListener('keydown', e => {
+  const p = e.target.closest('[data-piece]');
+  if (p && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(p.dataset.piece); }
+  if (piece && e.key === 'Escape') pick('');
+});
 
 document.addEventListener('click', async e => {
   const t = e.target.closest('button');
@@ -484,6 +584,7 @@ document.addEventListener('click', async e => {
     picker(); $('#viz').showModal();
   }
   if (t.id === 'vizclose') $('#viz').close();
+  if (t.dataset.menv) { menv = t.dataset.menv; update(); $('[data-menv][aria-selected="true"]').focus(); }
   if (t.dataset.benv) { benv = t.dataset.benv; vbits = bitsOf(benv); picker(); }
   if (t.id === 'use') {
     // ask where this size lands, then pin that address so the row shows a full CIDR

@@ -78,7 +78,8 @@ type Result struct {
 	Headers []string
 	Rows    [][]string
 	Note    string
-	Slices  map[string][]Slice // per env name: how its block is cut up, in address order
+	Slices  map[string][]Slice  // per env name: how its block is cut up, in address order
+	Maps    map[string]Topology // per env name: what the page draws
 }
 
 // Slice is one part of an env block and what gets an IP from it.
@@ -145,7 +146,7 @@ func gcpProvider() Provider {
 			}
 
 			headers, rows := p.Table()
-			res := Result{Files: files, Headers: headers, Rows: rows, Slices: map[string][]Slice{},
+			res := Result{Files: files, Headers: headers, Rows: rows, Slices: map[string][]Slice{}, Maps: map[string]Topology{},
 				Note: "state in gs://" + p.StateBucket + " · max pods per node:"}
 			for _, e := range p.Envs {
 				res.Note += fmt.Sprintf(" %s %d", e.Name, e.MaxPodsPerNode)
@@ -156,6 +157,7 @@ func gcpProvider() Provider {
 			}
 			for _, e := range p.Envs {
 				c := e.CIDR
+				res.Maps[e.Name] = gcpTopology(p, e)
 				var out []Slice
 				free := 1 << (32 - c.Env.Bits())
 				for _, s := range []struct {
@@ -227,7 +229,7 @@ func awsProvider() Provider {
 			}
 
 			headers, rows := p.Table()
-			res := Result{Files: files, Headers: headers, Rows: rows, Slices: map[string][]Slice{},
+			res := Result{Files: files, Headers: headers, Rows: rows, Slices: map[string][]Slice{}, Maps: map[string]Topology{},
 				Note: fmt.Sprintf("state in s3://%s · Kubernetes Services in %s, inside each cluster", p.StateBucket, aws.ServicesRange)}
 			db := "RDS, one subnet per zone"
 			if !p.RDS() {
@@ -235,6 +237,7 @@ func awsProvider() Provider {
 			}
 			for _, e := range p.Envs {
 				c := e.CIDR
+				res.Maps[e.Name] = awsTopology(p, e)
 				zone := func(i int) string {
 					if i < e.Zones() {
 						return fmt.Sprintf("up to %d IPs per node with its pods, so %d nodes", aws.NodeIPs, e.BlockNodes()/e.Zones())
@@ -311,10 +314,11 @@ func azureProvider() Provider {
 			}
 
 			headers, rows := p.Table()
-			res := Result{Files: files, Headers: headers, Rows: rows, Slices: map[string][]Slice{},
+			res := Result{Files: files, Headers: headers, Rows: rows, Slices: map[string][]Slice{}, Maps: map[string]Topology{},
 				Note: fmt.Sprintf("state in storage account %s · pods in %s and Kubernetes Services in %s, inside each cluster", p.StateAccount, azure.PodsRange, azure.ServicesRange)}
 			for _, e := range p.Envs {
 				c := e.CIDR
+				res.Maps[e.Name] = azureTopology(p, e)
 				// The load balancer's subnet is a /24 in any block, so it has no slice of its own:
 				// the page scales slices to other block sizes.
 				res.Slices[e.Name] = []Slice{
