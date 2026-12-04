@@ -1,0 +1,48 @@
+output "cluster_id" {
+  value = azurerm_kubernetes_cluster.aks.id
+}
+
+# The nodes pull images as this identity.
+output "kubelet_object_id" {
+  value = azurerm_kubernetes_cluster.aks.kubelet_identity[0].object_id
+}
+
+# Give this to partners who need to allowlist your egress.
+output "nat_ip" {
+  value = azurerm_public_ip.nat.ip_address
+}
+{{- if .FlexibleServer}}
+
+output "db_endpoint" {
+  value = azurerm_{{if .MySQL}}mysql{{else}}postgresql{{end}}_flexible_server.{{.DB}}.fqdn
+}
+{{- end}}
+{{- if .Ingress}}
+
+# Point the env's hostname at this with a CNAME.
+output "gateway_fqdn" {
+  value = one(azurerm_application_load_balancer_frontend.gateway[*].fully_qualified_domain_name)
+}
+
+# What k8s/<env>/gateway.yaml (ALB_ID) and the load balancer controller need.
+output "alb_id" {
+  value = one(azurerm_application_load_balancer.gateway[*].id)
+}
+
+output "alb_client_id" {
+  value = one(azurerm_user_assigned_identity.alb[*].client_id)
+}
+{{- end}}
+{{- if .InCluster}}
+
+# What k8s/<env>/{{.Workload}}.yaml needs (BACKUP_CLIENT_ID{{if .MOCO}} and TENANT_ID{{end}}).
+output "backup_client_id" {
+  value = azurerm_user_assigned_identity.backup.client_id
+}
+{{- if .MOCO}}
+
+output "tenant_id" {
+  value = azurerm_user_assigned_identity.backup.tenant_id
+}
+{{- end}}
+{{- end}}

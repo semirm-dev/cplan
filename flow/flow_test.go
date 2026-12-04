@@ -237,7 +237,7 @@ func TestProvidersComplete(t *testing.T) {
 		if err := p.CheckRegion(p.DefaultRegion); err != nil {
 			t.Errorf("provider %s rejects its own default region: %v", p.Key, err)
 		}
-		if p.FitsHelp == "" || p.SpotNotice == "" || p.Boundary == "" || p.SharedHelp == "" {
+		if p.FitsHelp == "" || p.SpotNotice == "" || p.Boundary == "" {
 			t.Errorf("provider %s is missing texts the page shows", p.Key)
 		}
 		for _, r := range p.Avoid {
@@ -374,5 +374,55 @@ func TestAWS(t *testing.T) {
 	s.Other = "172.20.5.0/24"
 	if s.Errors()["network"] == "" {
 		t.Error("a range the clusters use for Services should be an error")
+	}
+}
+
+func TestAzure(t *testing.T) {
+	s := flow.New(flow.ByKey("azure"))
+	if errs := s.Errors(); len(errs) != 0 {
+		t.Fatalf("defaults should be valid: %v", errs)
+	}
+	res, err := s.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := flow.Checks(res.Rows, s.Prov.SpotNotice); len(got) != 0 {
+		t.Errorf("defaults should pass the checks: %v", got)
+	}
+
+	// The slices of a block add up to the block.
+	for n, slices := range res.Slices {
+		total := 0
+		for _, sl := range slices[:len(slices)-1] { // the last one is the 2nd region
+			ips, err := strconv.Atoi(strings.ReplaceAll(sl.IPs, ",", ""))
+			if err != nil {
+				t.Fatal(err)
+			}
+			total += ips
+		}
+		if b := netip.MustParsePrefix(s.Suggested()[n]); total != 1<<(32-b.Bits()) {
+			t.Errorf("%s: slices hold %d IPs, the block is a /%d", n, total, b.Bits())
+		}
+	}
+
+	// Another size of the same family is fine, another family isn't.
+	*s.Pods["prod"] = "1000"
+	if res, err = s.Build(); err != nil {
+		t.Fatal(err)
+	}
+	if got := flow.Checks(res.Rows, s.Prov.SpotNotice); len(got) != 0 {
+		t.Errorf("a bigger machine of the same family = %v", got)
+	}
+	s.Machines["prod"] = "Dsv6"
+	if res, err = s.Build(); err != nil {
+		t.Fatal(err)
+	}
+	if got := flow.Checks(res.Rows, s.Prov.SpotNotice); len(got) != 1 || !strings.HasPrefix(got[0], "stg has HA but runs Standard_Das_v6 machines while prod runs Standard_Ds_v6") {
+		t.Errorf("different families = %v", got)
+	}
+
+	s.Other = "100.64.0.0/10"
+	if s.Errors()["network"] == "" {
+		t.Error("a range the clusters use for pods should be an error")
 	}
 }

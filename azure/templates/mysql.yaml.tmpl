@@ -1,0 +1,185 @@
+# MOCO MySQLCluster "mysql" for {{.Env.Name}}. Needs cert-manager and the MOCO operator
+# installed first. STEPS.md fills in BACKUP_CLIENT_ID and BACKUP_TENANT_ID.
+#
+# Apps connect to moco-mysql-primary.db.svc.cluster.local:3306 (primary) or moco-mysql-replica
+# (read-only replicas). Passwords are in the secret "moco-mysql" in namespace db:
+# WRITABLE_PASSWORD for user moco-writable, READONLY_PASSWORD for moco-readonly.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: db
+---
+# SSD for MySQL. Retain keeps the disk if the PVC is deleted by mistake;
+# WaitForFirstConsumer creates the disk in the zone the pod lands in.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: mysql-ssd
+provisioner: disk.csi.azure.com
+parameters:
+  skuName: Premium_LRS
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+---
+# Scratch disk for the backup job, deleted with it.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: mysql-backup
+provisioner: disk.csi.azure.com
+parameters:
+  skuName: StandardSSD_LRS
+volumeBindingMode: WaitForFirstConsumer
+---
+# The backup job runs as this account. Terraform ties it to the identity that may write to the
+# backup container, so there are no keys.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mysql-backup
+  namespace: db
+---
+# A full dump plus binlogs every night. The storage account deletes backups after {{if .Env.Prod}}30{{else}}7{{end}} days.
+apiVersion: moco.cybozu.com/v1beta2
+kind: BackupPolicy
+metadata:
+  name: daily
+  namespace: db
+spec:
+  schedule: "0 2 * * *"
+  concurrencyPolicy: Forbid
+  jobConfig:
+    serviceAccountName: mysql-backup
+    bucketConfig:
+      backendType: azure
+      bucketName: mysql-backups
+      endpointURL: https://{{.Env.BackupAccount}}.blob.core.windows.net/
+    # AKS signs pods in by a label, and MOCO can't label its backup jobs. So this mounts the
+    # token and sets the variables AKS would.
+    env:
+      - name: AZURE_CLIENT_ID
+        value: BACKUP_CLIENT_ID
+      - name: AZURE_TENANT_ID
+        value: BACKUP_TENANT_ID
+      - name: AZURE_AUTHORITY_HOST
+        value: https://login.microsoftonline.com/
+      - name: AZURE_FEDERATED_TOKEN_FILE
+        value: /var/run/secrets/azure/tokens/azure-identity-token
+    volumes:
+      - name: azure-identity-token
+        projected:
+          sources:
+            - serviceAccountToken:
+                audience: api://AzureADTokenExchange
+                expirationSeconds: 3600
+                path: azure-identity-token
+    volumeMounts:
+      - name: azure-identity-token
+        mountPath: /var/run/secrets/azure/tokens
+        readOnly: true
+    # The defaults (4 CPU, 4Gi) don't fit small app nodes.
+    cpu: 1
+    memory: 2Gi
+    # Scratch space for the dump before upload; deleted with the job.
+    workVolume:
+      ephemeral:
+        volumeClaimTemplate:
+          spec:
+            accessModes: [ReadWriteOnce]
+            storageClassName: mysql-backup
+            resources:
+              requests:
+                storage: {{.Env.DB.Storage}}
+---
+apiVersion: moco.cybozu.com/v1beta2
+kind: MySQLCluster
+metadata:
+  name: mysql
+  namespace: db
+spec:
+  replicas: {{.Env.DB.Instances}}
+  backupPolicyName: daily
+  podTemplate:
+    spec:
+      securityContext:
+        fsGroup: 10000 # mysqld runs as 10000 and must own the data disk
+        fsGroupChangePolicy: OnRootMismatch
+      nodeSelector:
+        workload: mysql
+      tolerations:
+        - key: dedicated
+          operator: Equal
+          value: mysql
+          effect: NoSchedule
+{{- if gt .Env.DB.Instances 1}}
+      affinity:
+        podAntiAffinity: # one instance per zone, so a zone outage costs one replica
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: mysql
+                  app.kubernetes.io/instance: mysql
+              topologyKey: topology.kubernetes.io/zone
+{{- end}}
+      containers:
+        - name: mysqld
+          image: ghcr.io/cybozu-go/moco/mysql:8.4.13
+          resources:
+            requests:
+              cpu: "{{.Env.DB.CPU}}"
+              memory: {{.Env.DB.Memory}}
+            limits:
+              memory: {{.Env.DB.Memory}}
+  volumeClaimTemplates:
+    - metadata:
+        name: mysql-data
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: mysql-ssd
+        resources:
+          requests:
+            storage: {{.Env.DB.Storage}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: db
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# Replication and cloning between instances, backups, the operator, and app traffic.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mysql
+  namespace: db
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: mysql
+      app.kubernetes.io/instance: mysql
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/created-by: moco # the other instances and the backup jobs
+      ports:
+        - port: 3306
+        - port: 33062
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: moco-system
+      ports:
+        - port: 33062 # admin connection
+        - port: 9080 # moco-agent
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: app # namespaces allowed to reach MySQL
+      ports:
+        - port: 3306

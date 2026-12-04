@@ -2,7 +2,7 @@
 
 Plans a Kubernetes platform for you. It asks which cloud, how many environments, which need HA, how many pods you expect, whether you want a database (Postgres or MySQL) and a public entrypoint. Then it suggests the address plan and node sizes and writes the Terraform, Kubernetes manifests and a `STEPS.md` with the exact commands for your names.
 
-It does Google Cloud (GKE) and AWS (EKS). Azure shows up in the picker as "coming soon".
+It does Google Cloud (GKE), AWS (EKS) and Azure (AKS).
 
 ![Planning an AWS platform in cplan, from picking the cloud to the downloaded zip](docs/demo.gif)
 
@@ -15,16 +15,16 @@ make deploy                # build with Cloud Build and deploy to Cloud Run (REG
 
 ## What it asks
 
-- **Cloud provider.** GCP or AWS. Switching keeps your answers, except the ones that differ per cloud (region, machines, ranges).
-- **Name prefix, environments, region.** Projects (accounts on AWS) become `<prefix>-<env>`, Terraform state lives in `<prefix>-tfstate`.
-- **Database:** Postgres or MySQL, managed (Cloud SQL or RDS) or in the cluster (CloudNativePG for Postgres, MOCO for MySQL), or none.
+- **Cloud provider.** GCP, AWS or Azure. Switching keeps your answers, except the ones that differ per cloud (region, machines, ranges).
+- **Name prefix, environments, region.** Projects (accounts on AWS, subscriptions on Azure) become `<prefix>-<env>`, Terraform state lives in `<prefix>-tfstate` (on Azure without the hyphens).
+- **Database:** Postgres or MySQL, managed (Cloud SQL, RDS or Flexible Server) or in the cluster (CloudNativePG for Postgres, MOCO for MySQL), or none.
 - **Public HTTPS entrypoint, per env:** load balancer, managed cert, Gateway (with a static IP on GCP). If any env has it, it also asks for a base domain.
-- **Shared VPC:** one host project (a network account on AWS), `<prefix>-net`, owns every env's network and the envs use it from their own projects. Needs an organization. Off by default.
+- **Shared VPC (GCP and AWS):** one host project (a network account on AWS), `<prefix>-net`, owns every env's network and the envs use it from their own projects. Needs an organization. Off by default. Azure doesn't ask: there each subscription owns its network, and you connect them by peering to a hub.
 - **Prod per env:** STABLE upgrades and at least 2 NAT IPs (GCP), 30-day DB backups, bigger in-cluster DB, `app.<domain>`. Ticked for an env named `prod`, but any name works.
 - **HA per env:** nodes across 3 zones, plus a managed database with a standby or 3 CloudNativePG/MOCO instances, one per zone.
-- **Typical pod size, then machine family and peak pods per env.** These decide node count and machine type, and the form shows the result as you type. Defaults: `e2` for dev and `n2d` for HA envs on GCP, `t3a` and `m6a` on AWS, so stg runs what prod runs.
+- **Typical pod size, then machine family and peak pods per env.** These decide node count and machine type, and the form shows the result as you type. Defaults: `e2` for dev and `n2d` for HA envs on GCP, `t3a` and `m6a` on AWS, `Dasv5` and `Dasv6` on Azure, so stg runs what prod runs.
 - **Ranges not to use:** common clashes (GCP auto-mode, kubeadm/k3s defaults) plus your own on-prem/VPN ranges.
-- **Block per env:** empty takes the suggested block, or type your own (`/12` to `/19`, on AWS `/16` to `/19`), e.g. one your network team gave you. It has to start on a multiple of its size (`10.10.32.0/19` works, `10.10.16.0/19` doesn't), and the `?` next to the field lists the valid starts per size. It's checked for overlaps and for room for the env's nodes.
+- **Block per env:** empty takes the suggested block, or type your own (`/12` to `/19`, on AWS `/16` to `/19`, on Azure `/16` to `/22`), e.g. one your network team gave you. It has to start on a multiple of its size (`10.10.32.0/19` works, `10.10.16.0/19` doesn't), and the `?` next to the field lists the valid starts per size. It's checked for overlaps and for room for the env's nodes.
 
 Every answer is checked as you type, and each question says why you'd want it and what we'd pick.
 
@@ -38,11 +38,14 @@ On GCP every block is cut up the same way: half for pods (each node takes 128 po
 
 On AWS pods and nodes share subnets, so each of the 3 zones gets a quarter of the block and the last quarter holds the public, database and control plane subnets. A `/16` is the most a VPC takes: that's 339 nodes with HA, 113 without.
 
+On Azure pods get their IPs from a range inside each cluster (`100.64.0.0/14`), so only nodes need room in the block and blocks are much smaller: from a `/22`, which fits 503 nodes. Half the block is for nodes, the other half holds the load balancer and database subnets and free space.
+
 ## Output
 
 ```
 STEPS.md                 address plan, sizing, then bootstrap (login, budgets, state) → apply → images → DNS → cluster → database → verify
-modules/gke-network/     one module shared by all envs (eks-network on AWS)
+modules/gke-network/     one module shared by all envs (eks-network on AWS, aks-network on Azure)
+subscriptions.json       Azure only: your subscription IDs, filled in during bootstrap
 envs/<env>/main.tf       backend, provider, sizes, CIDR for that env
 k8s/<env>/               Gateway + app wiring (HTTPS), postgres.yaml (CloudNativePG) or mysql.yaml (MOCO)
 network/main.tf          Shared VPC only: the host project or network account, applied before the envs
@@ -57,6 +60,7 @@ The `k8s/` manifests are examples. Change them to fit your tools: Helm charts, A
 plan/          shared by every cloud: answers, checks, address allocation, pod-based node sizing
 gcp/           GCP: address split, machine types, Terraform/manifest templates, STEPS.md
 aws/           the same for AWS
+azure/         the same for Azure
 flow/          what the web page drives: answers as typed, checks, address plan, sizing; providers.go lists the clouds
 web/           the browser frontend: one embedded page plus a small JSON API
 cmd/cplan/     wiring only: the -addr flag, then web.Serve
@@ -67,10 +71,10 @@ Adding a cloud means writing a package like `gcp/` (a `New(plan.Answers)` and a 
 ## Tests
 
 ```bash
-make test         # includes terraform fmt + validate on generated output, for both clouds (takes a few minutes)
-make test-short   # skip the terraform part (it downloads the google and aws providers)
+make test         # includes terraform fmt + validate on generated output, for all three clouds (takes a few minutes)
+make test-short   # skip the terraform part (it downloads the google, aws and azurerm providers)
 ```
 
-Not covered yet: Autopilot and EKS Auto Mode, multi-region, Memorystore/ElastiCache, Cloud Armor and AWS WAF rules.
+Not covered yet: Autopilot, EKS Auto Mode and AKS Automatic, multi-region, managed Redis, Cloud Armor and WAF rules.
 
-The AWS output passes `terraform validate`, but hasn't been applied to a real account yet. Try it on a dev env first.
+The AWS and Azure output passes `terraform validate`, but hasn't been applied to a real account yet. Try it on a dev env first.

@@ -1,15 +1,7 @@
 # Backlog
 
-What a new project usually needs next, beyond what cplan generates today (network, GKE or
-EKS, Postgres or MySQL, HTTPS entrypoint). Most important first.
-
-## 0. A real AWS apply
-
-The AWS output passes `terraform validate` and a simulated apply, but never ran in a real account.
-
-- A dev env with HTTPS and a database, then the same with Shared VPC.
-- Look closest at the load balancer controller with shared subnets: AWS has no docs for that pair.
-- Follow STEPS.md to the letter, teardown included, and fix what's off.
+What a new project usually needs next, beyond what cplan generates today (network, GKE,
+EKS or AKS, Postgres or MySQL, HTTPS entrypoint). Most important first.
 
 ## 1. CI/CD access
 
@@ -17,9 +9,10 @@ Let GitHub Actions (or another CI) deploy without long-lived keys.
 
 - GCP: Workload Identity Federation, a pool and provider that trusts the CI's OIDC tokens, bound
   to a deploy service account per env. AWS: an OIDC provider and a deploy role per env account.
+  Azure: an app registration per env with a federated credential.
   STEPS.md only mentions it today.
 - Without it, deploys run from someone's laptop with personal credentials.
-- The shared image registry in `<prefix>-ops` is set up by gcloud or aws commands in STEPS.md;
+- The shared image registry in `<prefix>-ops` is set up by gcloud, aws or az commands in STEPS.md;
   moving it into Terraform (an ops root) would fit here too.
 
 ## 2. Basic alerts
@@ -33,7 +26,7 @@ Let GitHub Actions (or another CI) deploy without long-lived keys.
 Today STEPS.md tells you to add two records per env by hand: one for the app and a CNAME that
 proves you own the name.
 
-- Cloud DNS on GCP, Route 53 on AWS.
+- Cloud DNS on GCP, Route 53 on AWS, Azure DNS on Azure (one CNAME, known after the apply).
 - Manage the zone, or a delegated subdomain, in Terraform.
 - Create the certificate record, and on GCP the A record. On AWS the load balancer's name only exists
   once the Gateway does, so that one needs ExternalDNS or stays manual.
@@ -61,17 +54,16 @@ IAM for people, not just workloads.
 Gaps compared to similar tools (Google's Cloud Foundation Fabric, the official GKE Terraform
 module, Cluster.dev). No order.
 
-- **Azure.** Already in the picker as "coming soon". It's a package like `gcp/` or `aws/`.
 - **Answer file.** Write the answers to `cplan.yaml` next to `STEPS.md`, and let cplan read it
   back (prefilled web page, or no questions at all) to add an env like `staging` later. Today it only
   writes into an empty folder. Allocation is already deterministic and each env can pin its
   block, so existing envs keep their ranges.
 - **Official GKE module.** Generate code that uses `terraform-google-modules/kubernetes-engine`
   instead of our own `gke-network`, so Google keeps the GKE details up to date.
-- **Autopilot and EKS Auto Mode.** Asked as a choice. They skip node sizing entirely.
+- **Autopilot, EKS Auto Mode and AKS Automatic.** Asked as a choice. They skip node sizing entirely.
 - **Multi-region.** The same-size block after each env is already kept free for a second region.
-- **Memorystore or ElastiCache** (Redis), next to the database choice.
-- **Cloud Armor and AWS WAF rules** on the public entrypoint (rate limiting, basic WAF).
+- **Memorystore, ElastiCache or Azure Managed Redis**, next to the database choice.
+- **Cloud Armor, AWS WAF and Azure WAF rules** on the public entrypoint (rate limiting, basic WAF).
 
 ## Done
 
@@ -152,3 +144,6 @@ module, Cluster.dev). No order.
 - **v0.22.0: AWS.** EKS with managed node groups, one account and VPC per env, RDS or CloudNativePG/MOCO,
   HTTPS through the AWS Load Balancer Controller's Gateway API, and Shared VPC with a network
   account that shares subnets. Same questions as GCP. New demo GIF.
+- **v0.23.0: Azure.** AKS with Cilium and overlay pod IPs, one subscription and network per env, Flexible
+  Server or CloudNativePG/MOCO, HTTPS through Application Gateway for Containers with a Let's Encrypt
+  certificate. Same questions as GCP and AWS, minus Shared VPC, which isn't how Azure networks are built.

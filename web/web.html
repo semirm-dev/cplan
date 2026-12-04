@@ -170,6 +170,11 @@ const FILE_ABOUT = {
   'modules/gke-network/main.tf': 'GKE cluster, node pools, KMS key; VPC, NAT, firewall, database, backups, HTTPS cert as chosen',
   'modules/gke-network/variables.tf': 'inputs each env sets',
   'modules/gke-network/outputs.tf': 'cluster name, NAT IPs and other values STEPS.md reads',
+  'subscriptions.json': 'your subscription IDs, filled in during bootstrap',
+  'modules/aks-network/': 'shared Terraform module, same code for every env',
+  'modules/aks-network/main.tf': 'AKS cluster, node pools, audit log; VNet, NAT, database, backups, load balancer as chosen',
+  'modules/aks-network/variables.tf': 'inputs each env sets',
+  'modules/aks-network/outputs.tf': 'cluster ID, NAT IP and other values STEPS.md reads',
   'modules/eks-network/': 'shared Terraform module, same code for every env',
   'modules/eks-network/main.tf': 'EKS cluster, node groups, add-ons, KMS key; VPC, NAT, database, backups, HTTPS cert as chosen',
   'modules/eks-network/variables.tf': 'inputs each env sets',
@@ -271,8 +276,8 @@ function renderStep() {
         ${why('domain')}
       </div>`,
     network: () => `
-      <label class="check"><input type="checkbox" data-k="sharedVpc" ${S.sharedVpc ? 'checked' : ''}> shared VPC (${esc(V.sharedHelp)})</label>
-      ${why('sharedVpc')}
+      ${V.sharedHelp && `<label class="check"><input type="checkbox" data-k="sharedVpc" ${S.sharedVpc ? 'checked' : ''}> shared VPC (${esc(V.sharedHelp)})</label>
+      ${why('sharedVpc')}`}
       <fieldset class="box" style="padding: 12px 16px; margin: 0">
         <legend class="hint" style="padding: 0 6px">don't use</legend>
         ${V.avoidOptions.map(r => `<label class="check"><input type="checkbox" data-list="avoid" value="${esc(r.CIDR)}" ${on('avoid', r.CIDR)}>${esc(r.CIDR.padEnd(15))} <span class="dim">${esc(r.Why)}</span></label>`).join('')}
@@ -421,7 +426,7 @@ function picker() {
   $('#use').textContent = `use /${vbits} for ${n}`;
 }
 const SLICE_COLOR = { nodes: 'var(--ink)', 'proxy-only': 'var(--muted)', 'private services': 'var(--rule)', Services: '#5d7a6a', pods: 'var(--accent)', free: 'var(--paper)',
-  'zone 1': 'var(--accent)', 'zone 2': 'var(--accent)', 'zone 3': 'var(--accent)', public: 'var(--ink)', database: '#5d7a6a', 'control plane': 'var(--muted)' };
+  'zone 1': 'var(--accent)', 'zone 2': 'var(--accent)', 'zone 3': 'var(--accent)', public: 'var(--ink)', database: '#5d7a6a', 'control plane': 'var(--muted)', 'small subnets': '#5d7a6a' };
 
 // startsHTML is the popup of where a block of each size may start: the part of the address
 // its size ends in is a multiple of the step, and every part after it is 0.

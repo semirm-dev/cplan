@@ -1,0 +1,91 @@
+# Subscription name, the start of names that are global across Azure.
+variable "name" {
+  type = string
+}
+
+variable "env" {
+  type = string
+}
+
+variable "region" {
+  type = string
+}
+
+# On every resource, so billing and inventory can filter by them.
+variable "tags" {
+  type = map(string)
+}
+
+# One block (/16 to /22) per env per region. The module cuts it up with cidrsubnet().
+variable "env_cidr" {
+  type = string
+}
+
+# Storage account for flow logs. Global: 3-24 lowercase letters and digits.
+variable "flow_logs_account" {
+  type = string
+}
+
+# true: nodes{{if .InCluster}} and 3 {{.Engine}} instances{{end}} in 3 zones{{if .FlexibleServer}}, and a standby database{{end}}. false: one zone, cheaper.
+variable "ha" {
+  type = bool
+}
+
+# true: production. The cluster has the uptime SLA, and {{if or .FlexibleServer .MOCO}}backups and {{end}}logs are kept longer.
+variable "prod" {
+  type = bool
+}
+
+# Upgrade one minor version at a time, the least important env first. AKS supports each for
+# about a year: https://learn.microsoft.com/azure/aks/supported-kubernetes-versions
+variable "kubernetes_version" {
+  type = string
+}
+
+# Where kubectl may connect from; empty is anywhere. Entra ID still decides who gets in. If you
+# set it, add the env's NAT IP as well: the nodes reach the API server through it.
+variable "kubectl_cidrs" {
+  type    = list(string)
+  default = []
+}
+{{- if .Ingress}}
+
+# true: a public load balancer for k8s/<env>/gateway.yaml.
+variable "https" {
+  type = bool
+}
+{{- end}}
+
+variable "node_machine_type" {
+  type = string
+}
+
+variable "node_spot" {
+  type = bool
+}
+
+# Across all zones, so multiples of 3 with HA.
+variable "node_min" {
+  type = number
+}
+
+variable "node_max" {
+  type = number
+}
+
+# 30 to 250. Doesn't change how many nodes fit: each takes a /24 of pod IPs either way.
+variable "max_pods_per_node" {
+  type = number
+}
+{{- if .InCluster}}
+
+# Machine type for the dedicated {{.Engine}} nodes. Prefer the E families: {{if .MySQL}}the InnoDB buffer pool loves memory{{else}}Postgres loves page cache{{end}}.
+variable "db_machine_type" {
+  type = string
+}
+
+# Storage account for database backups. Global: 3-24 lowercase letters and digits.
+variable "backup_account" {
+  type = string
+}
+{{- end}}

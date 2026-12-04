@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,6 +22,8 @@ var (
 		{"10.244.0.0/16", "flannel pods", false},
 		{"10.42.0.0/15", "k3s / RKE2", false},
 	}
+
+	azureSize = regexp.MustCompile(`^(Standard_[A-Z]+)\d+`)
 
 	DefaultPeakPods = map[string]string{"dev": "20", "stg": "50", "prod": "100"}
 )
@@ -408,8 +411,14 @@ func Checks(rows [][]string, spotNotice string) []string {
 	return out
 }
 
-// family is a machine type without its size: e2-standard for e2-standard-8, m6a for m6a.xlarge.
-func family(machine string) string { return machine[:max(strings.LastIndexAny(machine, "-."), 0)] }
+// family is a machine type without its size: e2-standard for e2-standard-8, m6a for m6a.xlarge,
+// Standard_Das_v5 for Standard_D4as_v5.
+func family(machine string) string {
+	if i := strings.LastIndexAny(machine, "-."); i >= 0 {
+		return machine[:i]
+	}
+	return azureSize.ReplaceAllString(machine, "$1")
+}
 
 func SplitList(s string) []string {
 	var out []string

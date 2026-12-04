@@ -86,6 +86,9 @@ func (s *State) Whys() map[string]Why {
 			"blocks. Type a size like /18 to let cplan place it, or a CIDR from 10.0.0.0/8 to pin it, e.g. one your network team assigned.\n\n" + s.Prov.SplitHelp},
 	}
 	maps.Copy(whys, s.Prov.Whys)
+	if s.Prov.SharedHelp == "" {
+		delete(whys, "sharedVpc")
+	}
 	return whys
 }
 
@@ -131,4 +134,46 @@ var awsWhys = map[string]Why{
 		"peering, Direct Connect), overlapping ranges can't reach each other, and fixing that means renumbering. " +
 		"Ticked ranges are never handed out.\n\nkind/kubeadm, flannel, k3s: only if you'll route to self-managed clusters.\n\n" +
 		"AWS default VPCs use 172.31.0.0/16, outside 10.0.0.0/8, so they never clash with this plan."},
+}
+
+// azureWhys are the fields that work differently on Azure; the common texts describe GCP.
+var azureWhys = map[string]Why{
+	"prefix": {"Name prefix", "Every environment gets its own Azure subscription, <prefix>-<env>: a hard boundary for " +
+		"access, quotas and mistakes. Terraform keeps its state in a storage account in the subscription <prefix>-ops.\n\n" +
+		"Storage account names are global across every customer of Azure and take no hyphens, so cplan builds them from the " +
+		"first 11 letters and digits. Pick something unique to your org: 3-20 lowercase letters, digits or hyphens."},
+	"envs": {"Environments", "Comma-separated, least important first. Terraform is applied in this order, " +
+		"so a change reaches dev before prod. Each env gets its own subscription, network and cluster.\n\n" +
+		"Most teams run dev,stg,prod and keep stg shaped like prod, so upgrades get tested there first."},
+	"https": {"Public HTTPS", "Creates a load balancer (Application Gateway for Containers), a free Let's Encrypt certificate that renews " +
+		"itself and a Gateway that redirects HTTP to HTTPS. The load balancer is billed per env and isn't in every region.\n\n" +
+		"On for anything people reach from the internet. Off for internal-only envs, or when another edge " +
+		"(a CDN, an existing load balancer) already takes the traffic. Many teams keep dev internal."},
+	"domain": {"Domain", "A prod env serves app.<domain>, every other env app.<env>.<domain>.\n\n" +
+		"After applying, you add one CNAME record per env that points at its load balancer, which has no fixed IP on Azure. The " +
+		"certificate is issued once that works. STEPS.md lists the records. Only envs with HTTPS on get a hostname."},
+	"prod": {"Prod", "Marks a production env. It keeps database backups for 30 days instead of 7 and logs for 90 instead " +
+		"of 30, gets the uptime SLA on its cluster and bigger in-cluster database machines. With HTTPS it serves app.<domain>.\n\n" +
+		"Tick it for every env that serves real users, whatever its name."},
+	"ha": {"HA", "Nodes spread over 3 zones, so a zone outage doesn't take the env down, and the cluster gets the uptime SLA. " +
+		"A managed database gets a standby in another zone; CloudNativePG or MOCO run 3 instances, one per zone.\n\n" +
+		"Costs roughly 2-3x the nodes and database, and 3 system nodes instead of 1. Off: the nodes run in one zone.\n\n" +
+		"Most teams: on for prod and stg (so stg tests what prod runs), off for dev."},
+	"spot": {"Spot", "Spare cloud capacity at up to 90% off. Azure can take a node back at any " +
+		"time with 30 seconds' warning; its pods restart on another node, so the app blips briefly. AKS only puts pods there " +
+		"that say they tolerate Spot: STEPS.md has the lines to add.\n\nMost teams: on for dev, off for prod. " +
+		"Run at least 2 replicas of anything that must stay up."},
+	"machines": {"Machines", "The machine family for the env's app nodes; cplan picks the size. Keep stg on " +
+		"prod's family, so it catches what prod would hit.\n\nMost teams: Dasv5 for dev, Dasv6 for stg and prod.\n\n" +
+		"Dasv5: AMD, the cheapest here, and still full speed all the time. Dasv6: the next AMD generation, faster per core for about 5% more. " +
+		"Fasv6: a full physical core per vCPU; strong for scale-out web and APIs. Dsv6: newer Intel. The newest families aren't in " +
+		"every region: STEPS.md has the command to check."},
+	"maxPods": {"Max pods per node", "The most pods one node may run, whatever their size. Most teams keep the default. It " +
+		"doesn't change how many nodes fit, but AKS sets aside 20 MB of memory per possible pod: 250 costs up to 5 GB a node. Raise it only for " +
+		"big machines running many small pods; about 10 go to system pods. Changing it later replaces the nodes."},
+	"avoid": {"Don't use", "10.x ranges other tools use by default. Once networks get connected (VPN, " +
+		"peering, ExpressRoute), overlapping ranges can't reach each other, and fixing that means renumbering. " +
+		"Ticked ranges are never handed out.\n\nkind/kubeadm, flannel, k3s: only if you'll route to self-managed clusters.\n\n" +
+		"Outside 10.0.0.0/8 the clusters use 100.64.0.0/14 for pods and 172.20.0.0/16 for Services. Both stay inside each " +
+		"cluster, but a network you connect can't use them."},
 }

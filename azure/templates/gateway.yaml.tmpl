@@ -1,0 +1,97 @@
+# Owned by the platform team. One public Gateway for the whole {{.Env.Name}} cluster, served by the
+# Application Gateway for Containers from Terraform. Needs its controller and cert-manager
+# first. STEPS.md fills in ALB_ID.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: infra
+---
+# Free certificates. Let's Encrypt checks that you own the name over plain HTTP, so the DNS
+# record has to exist first.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: letsencrypt-account
+    solvers:
+      - http01:
+          gatewayHTTPRoute:
+            parentRefs:
+              - group: gateway.networking.k8s.io
+                kind: Gateway
+                name: external
+                namespace: infra
+                sectionName: http
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: external-tls
+  namespace: infra
+  annotations:
+    # A self-signed one until Let's Encrypt answers, so the Gateway never waits for a missing secret.
+    cert-manager.io/issue-temporary-certificate: "true"
+spec:
+  secretName: external-tls
+  dnsNames:
+    - {{.Env.Hostname}}
+  issuerRef:
+    kind: ClusterIssuer
+    name: letsencrypt
+---
+# TLS 1.2+ only, the load balancer's default.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: external
+  namespace: infra
+  annotations:
+    alb.networking.azure.io/alb-id: ALB_ID
+spec:
+  gatewayClassName: azure-alb-external
+  addresses:
+    - type: alb.networking.azure.io/alb-frontend
+      value: public
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: {{.Env.Hostname}}
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: external-tls
+      allowedRoutes:
+        namespaces:
+          # Only namespaces labelled public-gateway=allowed can publish routes on the internet.
+          from: Selector
+          selector:
+            matchLabels:
+              public-gateway: allowed
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+# cert-manager's check has a more specific path, so it isn't redirected.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: http-to-https
+  namespace: infra
+spec:
+  parentRefs:
+    - name: external
+      sectionName: http
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301

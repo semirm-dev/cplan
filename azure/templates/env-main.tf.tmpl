@@ -1,0 +1,123 @@
+terraform {
+  required_version = ">= 1.11"
+  required_providers {
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = "~> 5.0"
+    }
+  }
+  backend "azurerm" {
+    storage_account_name = "{{.Plan.StateAccount}}"
+    container_name       = "tfstate"
+    key                  = "aks-network/{{.Env.Name}}.tfstate"
+    use_azuread_auth     = true
+    use_cli              = true
+  }
+}
+
+locals {
+  subscriptions = jsondecode(file("${path.module}/../../subscriptions.json"))
+}
+
+provider "azurerm" {
+  subscription_id     = local.subscriptions["{{.Env.Subscription}}"]
+  storage_use_azuread = true
+
+  # The Azure services used here. New subscriptions have them switched off.
+  resource_providers_to_register = [
+    "Microsoft.Compute",
+    "Microsoft.ContainerService",
+{{- if .Plan.FlexibleServer}}
+    "Microsoft.{{if .Plan.MySQL}}DBforMySQL{{else}}DBforPostgreSQL{{end}}",
+{{- end}}
+    "Microsoft.Insights",
+    "Microsoft.ManagedIdentity",
+    "Microsoft.Network",
+{{- if .Plan.Ingress}}
+    "Microsoft.NetworkFunction",
+{{- end}}
+    "Microsoft.OperationalInsights",
+{{- if .Plan.Ingress}}
+    "Microsoft.ServiceNetworking",
+{{- end}}
+    "Microsoft.Storage",
+  ]
+
+  features {}
+}
+
+module "aks_network" {
+  source = "../../modules/aks-network"
+
+  name               = "{{.Env.Subscription}}"
+  env                = "{{.Env.Name}}"
+  region             = "{{.Plan.Region}}"
+  env_cidr           = "{{.Env.CIDR.Env}}"
+  flow_logs_account  = "{{.Env.FlowLogsAccount}}"
+  ha                 = {{.Env.HA}}
+  prod               = {{.Env.Prod}}
+  kubernetes_version = "1.36"
+  node_machine_type  = "{{.Env.MachineType}}"
+  node_spot          = {{.Env.Spot}}
+  node_min           = {{.Env.NodeMin}}
+  node_max           = {{.Env.NodeMax}}
+  max_pods_per_node  = {{.Env.MaxPodsPerNode}}
+{{- if .Plan.Ingress}}
+  https              = {{ne .Env.Hostname ""}}
+{{- end}}
+{{- if .Plan.InCluster}}
+  db_machine_type    = "{{.Env.DB.MachineType}}"
+  backup_account     = "{{.Env.BackupAccount}}"
+{{- end}}
+
+  # Add team, cost-center, ... as your org needs.
+  tags = {
+    env        = "{{.Env.Name}}"
+    platform   = "{{.Plan.Prefix}}"
+    managed-by = "terraform"
+  }
+}
+
+output "cluster_id" {
+  value = module.aks_network.cluster_id
+}
+
+output "kubelet_object_id" {
+  value = module.aks_network.kubelet_object_id
+}
+
+output "nat_ip" {
+  value = module.aks_network.nat_ip
+}
+{{- if .Plan.FlexibleServer}}
+
+output "db_endpoint" {
+  value = module.aks_network.db_endpoint
+}
+{{- end}}
+{{- if .Env.Hostname}}
+
+output "gateway_fqdn" {
+  value = module.aks_network.gateway_fqdn
+}
+
+output "alb_id" {
+  value = module.aks_network.alb_id
+}
+
+output "alb_client_id" {
+  value = module.aks_network.alb_client_id
+}
+{{- end}}
+{{- if .Plan.InCluster}}
+
+output "backup_client_id" {
+  value = module.aks_network.backup_client_id
+}
+{{- if .Plan.MOCO}}
+
+output "tenant_id" {
+  value = module.aks_network.tenant_id
+}
+{{- end}}
+{{- end}}

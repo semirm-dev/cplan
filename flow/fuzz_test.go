@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"cplan/aws"
+	"cplan/azure"
 	"cplan/flow"
 	"cplan/gcp"
 	"cplan/plan"
@@ -42,8 +43,9 @@ func FuzzNetwork(f *testing.F) {
 	}
 
 	families := map[string][]string{
-		"gcp": {"e2-standard", "n2d-standard", "t2d-standard", "n4-standard", "", "m3-ultramem"},
-		"aws": {"t3a", "m6a", "m7a", "m7i", "", "e2-standard"},
+		"gcp":   {"e2-standard", "n2d-standard", "t2d-standard", "n4-standard", "", "m3-ultramem"},
+		"aws":   {"t3a", "m6a", "m7a", "m7i", "", "e2-standard"},
+		"azure": {"Dasv5", "Dasv6", "Fasv6", "Dsv6", "", "e2-standard"},
 	}
 	num := func(n int) string { // zero is an empty field
 		if n == 0 {
@@ -114,6 +116,14 @@ func FuzzNetwork(f *testing.F) {
 					t.Fatalf("Build passed, aws.New failed: %v", err)
 				}
 				checkAWSNetwork(t, p)
+				continue
+			}
+			if cloud == "azure" {
+				p, err := azure.New(a)
+				if err != nil {
+					t.Fatalf("Build passed, azure.New failed: %v", err)
+				}
+				checkAzureNetwork(t, p)
 				continue
 			}
 			p, err := gcp.New(a)
@@ -234,6 +244,49 @@ func checkAWSNetwork(t *testing.T, p aws.Plan) {
 		}
 		if ips := 1<<(32-c.Private[0].Bits()) - 5; vms*aws.NodeIPs > ips {
 			t.Fatalf("%s: %d nodes in a zone at peak, subnet %s has %d IPs", e.Name, vms, c.Private[0], ips)
+		}
+	}
+}
+
+func checkAzureNetwork(t *testing.T, p azure.Plan) {
+	t.Helper()
+	used := append([]netip.Prefix{plan.Hub, azure.PodsRange, azure.ServicesRange}, p.Reserved...)
+	for _, e := range p.Envs {
+		c := e.CIDR
+		for _, b := range []netip.Prefix{c.Env, c.NextRegion} {
+			if !private10.Contains(b.Addr()) || b.Masked() != b || b.Bits() < azure.LargestBlock || b.Bits() > azure.SmallestBlock {
+				t.Fatalf("%s: block %s not an aligned /%d-/%d in 10.0.0.0/8", e.Name, b, azure.LargestBlock, azure.SmallestBlock)
+			}
+			for _, u := range used {
+				if b.Overlaps(u) {
+					t.Fatalf("%s: block %s overlaps %s", e.Name, b, u)
+				}
+			}
+			used = append(used, b)
+		}
+
+		switch {
+		case e.NodeMin < 1 || e.NodeMin > e.NodeMax:
+			t.Fatalf("%s: nodes %d-%d", e.Name, e.NodeMin, e.NodeMax)
+		case e.NodeMin%e.Zones() != 0 || e.NodeMax%e.Zones() != 0:
+			t.Fatalf("%s: nodes %d-%d don't split over %d zones", e.Name, e.NodeMin, e.NodeMax, e.Zones())
+		case e.NodeMax*e.PodsPerNode < e.PeakPods:
+			t.Fatalf("%s: %d nodes × %d pods < peak %d", e.Name, e.NodeMax, e.PodsPerNode, e.PeakPods)
+		case e.MaxPodsPerNode < 30 || e.MaxPodsPerNode > 250:
+			t.Fatalf("%s: max pods per node %d", e.Name, e.MaxPodsPerNode)
+		}
+
+		// Every VM at peak: the system pool, app max, database nodes, and one upgrade node per pool.
+		// Each takes an IP from the subnet and a /24 of pod IPs.
+		vms := e.Zones() + 1 + e.NodeMax + e.Zones()
+		if p.InCluster() {
+			vms += e.DB.Instances + e.Zones()
+		}
+		if ips := 1<<(32-c.Nodes.Bits()) - 5; vms > ips {
+			t.Fatalf("%s: %d VMs at peak, nodes subnet %s has %d IPs", e.Name, vms, c.Nodes, ips)
+		}
+		if n := 1 << (24 - azure.PodsRange.Bits()); vms > n {
+			t.Fatalf("%s: %d VMs at peak, pod range %s holds %d", e.Name, vms, azure.PodsRange, n)
 		}
 	}
 }

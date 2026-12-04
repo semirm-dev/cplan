@@ -139,8 +139,8 @@ func TestWebPlan(t *testing.T) {
 	if rec := postJSON(h, "/api/plan", "{}", "text/plain"); rec.Code != http.StatusBadRequest {
 		t.Errorf("non-JSON body: %d, want 400", rec.Code)
 	}
-	if rec := postJSON(h, "/api/plan", `{"provider":"azure"}`, "application/json"); rec.Code != http.StatusBadRequest {
-		t.Errorf("coming-soon provider: %d, want 400", rec.Code)
+	if rec := postJSON(h, "/api/plan", `{"provider":"oracle"}`, "application/json"); rec.Code != http.StatusBadRequest {
+		t.Errorf("unknown provider: %d, want 400", rec.Code)
 	}
 }
 
@@ -183,6 +183,14 @@ func TestWebSwitchCloud(t *testing.T) {
 	}
 	if v.State.Pods["dev"] != "30" || !strings.Contains(v.Steps, "shop-qa") || !strings.Contains(v.Steps, "EKS") {
 		t.Errorf("aws lost what was typed: pods %v", v.State.Pods)
+	}
+	state, v = send(state, "azure")
+	if v.State.Region != "northeurope" || v.State.Machines["dev"] != "Dasv5" || v.State.Machines["qa"] != "Dasv6" || v.State.Pods["dev"] != "30" || !strings.Contains(v.Steps, "AKS") {
+		t.Errorf("azure: region %s, machines %v, pods %v", v.State.Region, v.State.Machines, v.State.Pods)
+	}
+	state["sharedVpc"] = true // ticked on another cloud; Azure doesn't offer it
+	if _, v = send(state, "azure"); v.Whys["sharedVpc"].Text != "" || strings.Contains(v.Steps, "chdir=network") {
+		t.Error("azure: Shared VPC should be gone")
 	}
 	_, v = send(state, "gcp")
 	if v.State.Region != "europe-west1" || v.State.Machines["qa"] != "n2d-standard" || len(v.State.Avoid) != 1 || v.State.Pods["qa"] != "40" {

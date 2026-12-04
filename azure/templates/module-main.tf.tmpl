@@ -1,0 +1,625 @@
+terraform {
+  required_providers {
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = "~> 5.0"
+    }
+{{- if .FlexibleServer}}
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.7"
+    }
+{{- end}}
+  }
+}
+
+# ---------------------------------------------------------------- VNet + subnets
+
+locals {
+  env_bits = tonumber(split("/", var.env_cidr)[1])
+
+  # Offsets are relative to env_cidr, of any size; the comments show a /22. Subnets span all zones.
+  cidr = {
+    nodes    = cidrsubnet(var.env_cidr, 1, 0)                                             # x.x.0.0/23
+    gateway  = cidrsubnet(var.env_cidr, 24 - local.env_bits, pow(2, 23 - local.env_bits)) # x.x.2.0/24, the load balancer takes exactly a /24
+    database = cidrsubnet(var.env_cidr, 4, 12)                                            # x.x.3.0/26
+  }
+}
+
+resource "azurerm_resource_group" "network" {
+  name     = "${var.env}-network"
+  location = var.region
+  tags     = var.tags
+}
+
+resource "azurerm_virtual_network" "vnet" {
+  name                = "${var.env}-vnet"
+  location            = var.region
+  resource_group_name = azurerm_resource_group.network.name
+  address_space       = [var.env_cidr]
+  tags                = var.tags
+}
+
+# Nodes only: pods have their own overlay range. No public IPs; they go out through NAT.
+resource "azurerm_subnet" "nodes" {
+  name                            = "nodes"
+  resource_group_name             = azurerm_resource_group.network.name
+  virtual_network_name            = azurerm_virtual_network.vnet.name
+  address_prefixes                = [local.cidr.nodes]
+  default_outbound_access_enabled = false
+
+  # Free, and keeps storage traffic (backups) off the NAT gateway, which bills per GB.
+  service_endpoint {
+    service = "Microsoft.Storage"
+  }
+}
+{{- if .Ingress}}
+
+# Application Gateway for Containers, nothing else.
+resource "azurerm_subnet" "gateway" {
+  name                 = "gateway"
+  resource_group_name  = azurerm_resource_group.network.name
+  virtual_network_name = azurerm_virtual_network.vnet.name
+  address_prefixes     = [local.cidr.gateway]
+
+  delegation {
+    name = "gateway"
+    service_delegation {
+      name    = "Microsoft.ServiceNetworking/trafficControllers"
+      actions = ["Microsoft.Network/virtualNetworks/subnets/join/action"]
+    }
+  }
+}
+{{- end}}
+{{- if .FlexibleServer}}
+
+# The {{.Engine}} server, nothing else.
+resource "azurerm_subnet" "database" {
+  name                 = "database"
+  resource_group_name  = azurerm_resource_group.network.name
+  virtual_network_name = azurerm_virtual_network.vnet.name
+  address_prefixes     = [local.cidr.database]
+
+  service_endpoint {
+    service = "Microsoft.Storage" # where the server writes its backups
+  }
+
+  delegation {
+    name = "database"
+    service_delegation {
+      name    = "Microsoft.{{if .MySQL}}DBforMySQL{{else}}DBforPostgreSQL{{end}}/flexibleServers"
+      actions = ["Microsoft.Network/virtualNetworks/subnets/join/action"]
+    }
+  }
+}
+{{- end}}
+
+# ---------------------------------------------------------------- NAT
+
+resource "azurerm_public_ip" "nat" {
+  name                = "${var.env}-nat"
+  location            = var.region
+  resource_group_name = azurerm_resource_group.network.name
+  allocation_method   = "Static"
+  sku                 = "StandardV2"
+  tags                = var.tags
+
+  lifecycle {
+    prevent_destroy = true # partners allowlist this; a new IP breaks their firewall rules
+  }
+}
+
+# StandardV2 runs in all zones, so one is enough with HA too.
+resource "azurerm_nat_gateway" "nat" {
+  name                = "${var.env}-nat"
+  location            = var.region
+  resource_group_name = azurerm_resource_group.network.name
+  sku_name            = "StandardV2"
+  tags                = var.tags
+}
+
+resource "azurerm_nat_gateway_public_ip_association" "nat" {
+  nat_gateway_id       = azurerm_nat_gateway.nat.id
+  public_ip_address_id = azurerm_public_ip.nat.id
+}
+
+resource "azurerm_subnet_nat_gateway_association" "nodes" {
+  subnet_id      = azurerm_subnet.nodes.id
+  nat_gateway_id = azurerm_nat_gateway.nat.id
+
+  depends_on = [azurerm_nat_gateway_public_ip_association.nat]
+}
+
+# ---------------------------------------------------------------- Flow logs
+
+# Who talked to whom, for investigations. Flow logs sign in with the account's keys, so those stay on.
+resource "azurerm_storage_account" "flow_logs" {
+  name                            = var.flow_logs_account
+  location                        = var.region
+  resource_group_name             = azurerm_resource_group.network.name
+  account_tier                    = "Standard"
+  account_replication_type        = "LRS"
+  allow_nested_items_to_be_public = false
+  tags                            = var.tags
+}
+
+# STEPS.md turns on the Network Watcher this hangs off; Azure allows one per region.
+resource "azurerm_network_watcher_flow_log" "vnet" {
+  name                 = "${var.env}-vnet"
+  network_watcher_name = "NetworkWatcher_${var.region}"
+  resource_group_name  = "NetworkWatcherRG"
+  target_resource_id   = azurerm_virtual_network.vnet.id
+  storage_account_id   = azurerm_storage_account.flow_logs.id
+  enabled              = true
+  tags                 = var.tags
+
+  retention_policy {
+    enabled = true
+    days    = var.prod ? 90 : 30
+  }
+}
+
+# ---------------------------------------------------------------- AKS
+
+locals {
+  cluster = "${var.env}-aks"
+  # Nodes run in 3 zones with HA and in the first one without.
+  zones = var.ha ? ["1", "2", "3"] : ["1"]
+}
+
+resource "azurerm_resource_group" "env" {
+  name     = var.env
+  location = var.region
+  tags     = var.tags
+}
+
+resource "azurerm_user_assigned_identity" "aks" {
+  name                = local.cluster
+  location            = var.region
+  resource_group_name = azurerm_resource_group.env.name
+  tags                = var.tags
+}
+
+# Lets the cluster put nodes in the subnet.
+resource "azurerm_role_assignment" "aks_nodes_subnet" {
+  scope                = azurerm_subnet.nodes.id
+  role_definition_name = "Network Contributor"
+  principal_id         = azurerm_user_assigned_identity.aks.principal_id
+  principal_type       = "ServicePrincipal"
+}
+
+resource "azurerm_kubernetes_cluster" "aks" {
+  name                = local.cluster
+  location            = var.region
+  resource_group_name = azurerm_resource_group.env.name
+  dns_prefix          = var.name
+  kubernetes_version  = var.kubernetes_version
+  sku_tier            = var.ha || var.prod ? "Standard" : "Free" # Standard has the uptime SLA
+  tags                = var.tags
+
+  # Who may use the cluster is set with Azure roles, see STEPS.md. No local admin account.
+  local_account_disabled = true
+  azure_active_directory_role_based_access_control {
+    azure_rbac_enabled = true
+    tenant_id          = azurerm_user_assigned_identity.aks.tenant_id
+  }
+
+  # Pods sign in to Azure as their service account, without keys.
+  oidc_issuer_enabled       = true
+  workload_identity_enabled = true
+
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.aks.id]
+  }
+
+  # System pods (CoreDNS, metrics). AKS wants at least 4 vCPUs here and no Spot. App pods are
+  # kept off it, except with Spot app nodes: there it's the only place for pods that don't
+  # tolerate Spot, like cert-manager and the operators.
+  default_node_pool {
+    name                         = "system"
+    vm_size                      = "Standard_D4as_v5"
+    node_count                   = length(local.zones)
+    zones                        = local.zones
+    vnet_subnet_id               = azurerm_subnet.nodes.id
+    max_pods                     = 110
+    orchestrator_version         = var.kubernetes_version
+    only_critical_addons_enabled = !var.node_spot
+    temporary_name_for_rotation  = "systemtmp"
+    tags                         = var.tags
+
+    upgrade_settings {
+      max_surge = "1"
+    }
+  }
+
+  # Pods get IPs from an overlay that only exists inside the cluster: a /24 per node.
+  network_profile {
+    network_plugin      = "azure"
+    network_plugin_mode = "overlay"
+    network_data_plane  = "cilium"
+    network_policy      = "cilium"
+    pod_cidr            = "{{podsRange}}"
+    service_cidr        = "{{servicesRange}}"
+    dns_service_ip      = "{{dnsIP}}"
+    outbound_type       = "userAssignedNATGateway"
+  }
+
+  node_provisioning_profile {
+    mode = "Manual" # the node pools below, not ones AKS picks
+  }
+
+  # kubectl without a VPN, gated by Entra ID and these ranges.
+  dynamic "api_server_access_profile" {
+    for_each = length(var.kubectl_cidrs) > 0 ? [1] : []
+    content {
+      authorized_ip_ranges = var.kubectl_cidrs
+    }
+  }
+
+  auto_scaler_profile {
+    balance_similar_node_groups = true # keeps the zones even
+  }
+
+  # Patches install themselves on Sundays; minor versions are yours to start.
+  automatic_upgrade_channel = "patch"
+  node_os_upgrade_channel   = "NodeImage"
+
+  maintenance_window_auto_upgrade {
+    frequency   = "Weekly"
+    interval    = 1
+    day_of_week = "Sunday"
+    start_time  = "03:00"
+    utc_offset  = "+00:00"
+    duration    = 4
+  }
+
+  maintenance_window_node_os {
+    frequency   = "Weekly"
+    interval    = 1
+    day_of_week = "Sunday"
+    start_time  = "03:00"
+    utc_offset  = "+00:00"
+    duration    = 4
+  }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+
+  depends_on = [
+    azurerm_role_assignment.aks_nodes_subnet,
+    azurerm_subnet_nat_gateway_association.nodes,
+  ]
+}
+
+# One pool per zone, so the autoscaler can add a node in the zone a pod's disk is in.
+resource "azurerm_kubernetes_cluster_node_pool" "app" {
+  count                       = length(local.zones)
+  name                        = "app${count.index + 1}"
+  kubernetes_cluster_id       = azurerm_kubernetes_cluster.aks.id
+  vm_size                     = var.node_machine_type
+  zones                       = [local.zones[count.index]]
+  vnet_subnet_id              = azurerm_subnet.nodes.id
+  max_pods                    = var.max_pods_per_node
+  orchestrator_version        = var.kubernetes_version
+  auto_scaling_enabled        = true
+  min_count                   = var.node_min / length(local.zones)
+  max_count                   = var.node_max / length(local.zones)
+  temporary_name_for_rotation = "app${count.index + 1}tmp"
+  tags                        = var.tags
+
+  # AKS puts this label and taint on Spot nodes by itself; left out, every plan would show a diff.
+  priority        = var.node_spot ? "Spot" : "Regular"
+  eviction_policy = var.node_spot ? "Delete" : null
+  spot_max_price  = var.node_spot ? -1 : null # up to the regular price
+  node_labels     = var.node_spot ? { "kubernetes.azure.com/scalesetpriority" = "spot" } : {}
+  node_taints     = var.node_spot ? ["kubernetes.azure.com/scalesetpriority=spot:NoSchedule"] : []
+
+  # Spot pools upgrade without extra nodes.
+  dynamic "upgrade_settings" {
+    for_each = var.node_spot ? [] : [1]
+    content {
+      max_surge = "1"
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [node_count] # the cluster autoscaler's job
+  }
+}
+{{- if .InCluster}}
+
+# Dedicated, tainted nodes so {{.Engine}} doesn't fight app pods for CPU, memory and disk I/O.
+# One per zone: 3 with HA (one per replica), 1 without.
+resource "azurerm_kubernetes_cluster_node_pool" "{{.Workload}}" {
+  count                       = length(local.zones)
+  name                        = "{{.DB}}${count.index + 1}"
+  kubernetes_cluster_id       = azurerm_kubernetes_cluster.aks.id
+  vm_size                     = var.db_machine_type
+  zones                       = [local.zones[count.index]]
+  vnet_subnet_id              = azurerm_subnet.nodes.id
+  max_pods                    = 110
+  orchestrator_version        = var.kubernetes_version
+  node_count                  = 1
+  node_labels                 = { workload = "{{.Workload}}" }
+  node_taints                 = ["dedicated={{.Workload}}:NoSchedule"]
+  temporary_name_for_rotation = "{{.DB}}${count.index + 1}tmp"
+  tags                        = var.tags
+
+  upgrade_settings {
+    max_surge = "1"
+  }
+}
+{{- end}}
+
+# ---------------------------------------------------------------- Audit log
+
+resource "azurerm_log_analytics_workspace" "aks" {
+  name                = local.cluster
+  location            = var.region
+  resource_group_name = azurerm_resource_group.env.name
+  sku                 = "PerGB2018"
+  retention_in_days   = var.prod ? 90 : 30
+  tags                = var.tags
+}
+
+# Who changed what in the cluster. kube-audit would add every read, and cost far more.
+resource "azurerm_monitor_diagnostic_setting" "aks" {
+  name                           = "audit"
+  target_resource_id             = azurerm_kubernetes_cluster.aks.id
+  log_analytics_workspace_id     = azurerm_log_analytics_workspace.aks.id
+  log_analytics_destination_type = "Dedicated"
+
+  enabled_log {
+    category = "kube-audit-admin"
+  }
+
+  enabled_log {
+    category = "guard" # sign-ins
+  }
+}
+{{- if .Ingress}}
+
+# ---------------------------------------------------------------- Load balancer
+
+# Application Gateway for Containers. It lives here rather than in the cluster, so its name
+# (your DNS record) survives deleting the Gateway.
+resource "azurerm_application_load_balancer" "gateway" {
+  count               = var.https ? 1 : 0
+  name                = "${var.env}-gateway"
+  location            = var.region
+  resource_group_name = azurerm_resource_group.env.name
+  tags                = var.tags
+}
+
+resource "azurerm_application_load_balancer_frontend" "gateway" {
+  count                        = var.https ? 1 : 0
+  name                         = "public"
+  application_load_balancer_id = azurerm_application_load_balancer.gateway[0].id
+  tags                         = var.tags
+
+  lifecycle {
+    prevent_destroy = true # a new one gets a new name, and the DNS record points at this one
+  }
+}
+
+resource "azurerm_application_load_balancer_subnet_association" "gateway" {
+  count                        = var.https ? 1 : 0
+  name                         = "${var.env}-gateway"
+  application_load_balancer_id = azurerm_application_load_balancer.gateway[0].id
+  subnet_id                    = azurerm_subnet.gateway.id
+  tags                         = var.tags
+}
+
+# The controller in the cluster configures the load balancer as this identity.
+resource "azurerm_user_assigned_identity" "alb" {
+  count               = var.https ? 1 : 0
+  name                = "${local.cluster}-alb"
+  location            = var.region
+  resource_group_name = azurerm_resource_group.env.name
+  tags                = var.tags
+}
+
+resource "azurerm_federated_identity_credential" "alb" {
+  count                     = var.https ? 1 : 0
+  name                      = "alb-controller"
+  user_assigned_identity_id = azurerm_user_assigned_identity.alb[0].id
+  audience                  = ["api://AzureADTokenExchange"]
+  issuer                    = azurerm_kubernetes_cluster.aks.oidc_issuer_url
+  subject                   = "system:serviceaccount:azure-alb-system:alb-controller-sa"
+}
+
+resource "azurerm_role_assignment" "alb" {
+  for_each = var.https ? {
+    "AppGw for Containers Configuration Manager" = azurerm_resource_group.env.id
+    "Network Contributor"                        = azurerm_subnet.gateway.id
+    "Reader"                                     = azurerm_kubernetes_cluster.aks.node_resource_group_id
+  } : {}
+  scope                = each.value
+  role_definition_name = each.key
+  principal_id         = azurerm_user_assigned_identity.alb[0].principal_id
+  principal_type       = "ServicePrincipal"
+}
+{{- end}}
+{{- if .FlexibleServer}}
+
+# ---------------------------------------------------------------- {{.Engine}} Flexible Server
+
+# The server's name only resolves inside the VNet.
+resource "azurerm_private_dns_zone" "{{.DB}}" {
+  name                = "${var.env}.private.{{if .MySQL}}mysql{{else}}postgres{{end}}.database.azure.com"
+  resource_group_name = azurerm_resource_group.env.name
+  tags                = var.tags
+}
+
+resource "azurerm_private_dns_zone_virtual_network_link" "{{.DB}}" {
+  name                = "${var.env}-vnet"
+  private_dns_zone_id = azurerm_private_dns_zone.{{.DB}}.id
+  virtual_network_id  = azurerm_virtual_network.vnet.id
+  tags                = var.tags
+}
+
+# Azure wants a password to create the server. This one is never stored anywhere, the state
+# included: STEPS.md sets a new one when you first need it.
+ephemeral "random_password" "{{.DB}}" {
+  length           = 32
+  override_special = "-_"
+  min_lower        = 1
+  min_upper        = 1
+  min_numeric      = 1
+}
+
+resource "azurerm_{{if .MySQL}}mysql{{else}}postgresql{{end}}_flexible_server" "{{.DB}}" {
+  name                = "${var.name}-{{.DB}}" # global, across every Azure customer
+  location            = var.region
+  resource_group_name = azurerm_resource_group.env.name
+  version             = "{{if .MySQL}}8.4{{else}}16{{end}}" # minor versions follow automatically
+  sku_name            = var.ha ? "GP_Standard_D2ads_v5" : "B_Standard_B2s"
+  zone                = "1"
+  tags                = var.tags
+
+  administrator_login               = "{{if .MySQL}}mysqladmin{{else}}pgadmin{{end}}"
+  administrator_password_wo         = ephemeral.random_password.{{.DB}}.result
+  administrator_password_wo_version = 1
+
+  delegated_subnet_id = azurerm_subnet.database.id
+  private_dns_zone_id = azurerm_private_dns_zone.{{.DB}}.id
+{{- if .MySQL}}
+
+  storage {
+    size_gb           = 64
+    auto_grow_enabled = true
+  }
+{{- else}}
+
+  public_network_access_enabled = false
+
+  storage_mb        = 65536
+  auto_grow_enabled = true
+{{- end}}
+
+  backup_retention_days = var.prod ? 30 : 7 # with point-in-time recovery
+
+  # A standby in another zone.
+  dynamic "high_availability" {
+    for_each = var.ha ? [1] : []
+    content {
+      mode                      = "ZoneRedundant"
+      standby_availability_zone = "2"
+    }
+  }
+
+  maintenance_window {
+    day_of_week  = 0 # Sunday
+    start_hour   = 3
+    start_minute = 0
+  }
+
+  lifecycle {
+    prevent_destroy = true
+    ignore_changes  = [zone, high_availability[0].standby_availability_zone] # they swap in a failover
+  }
+
+  depends_on = [azurerm_private_dns_zone_virtual_network_link.{{.DB}}]
+}
+
+# Stops a delete from the portal or CLI too, which would take the backups with it.
+resource "azurerm_management_lock" "{{.DB}}" {
+  name       = "no-delete"
+  scope      = azurerm_{{if .MySQL}}mysql{{else}}postgresql{{end}}_flexible_server.{{.DB}}.id
+  lock_level = "CanNotDelete"
+}
+{{- end}}
+{{- if .InCluster}}
+
+# ---------------------------------------------------------------- Backups
+{{- if .MOCO}}
+
+# Daily dumps + binlogs, written by MOCO's backup job. MOCO never deletes old backups, so the
+# account expires them.
+{{- else}}
+
+# Base backups + WAL archive, written by the Barman Cloud plugin. Retention is set in the
+# ObjectStore (k8s/<env>/postgres.yaml).
+{{- end}} The backup identity can delete blobs, so a compromised {{.Engine}} pod could
+# too: deleted and overwritten blobs stay restorable for 30 days.
+resource "azurerm_storage_account" "backups" {
+  name                            = var.backup_account
+  location                        = var.region
+  resource_group_name             = azurerm_resource_group.env.name
+  account_tier                    = "Standard"
+  account_replication_type        = "ZRS"
+  allow_nested_items_to_be_public = false
+  shared_access_key_enabled       = false # Entra ID only
+  tags                            = var.tags
+
+  blob_properties {
+    versioning_enabled = true
+
+    delete_retention_policy {
+      days = 30
+    }
+
+    container_delete_retention_policy {
+      days = 30
+    }
+  }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "azurerm_storage_container" "backups" {
+  name               = "{{.DB}}-backups"
+  storage_account_id = azurerm_storage_account.backups.id
+}
+
+resource "azurerm_storage_management_policy" "backups" {
+  storage_account_id = azurerm_storage_account.backups.id
+
+  rule {
+    name    = "expire"
+    enabled = true
+
+    filters {
+      blob_types = ["blockBlob"]
+    }
+
+    actions {
+{{- if .MOCO}}
+      base_blob {
+        delete_after_days_since_creation_greater_than = var.prod ? 30 : 7
+      }
+{{- end}}
+      version {
+        delete_after_days_since_creation = 30
+      }
+    }
+  }
+}
+
+resource "azurerm_user_assigned_identity" "backup" {
+  name                = "${local.cluster}-backup"
+  location            = var.region
+  resource_group_name = azurerm_resource_group.env.name
+  tags                = var.tags
+}
+
+# {{if .CNPG}}The service account CNPG creates for Cluster "pg"{{else}}The service account in k8s/<env>/mysql.yaml{{end}}.
+resource "azurerm_federated_identity_credential" "backup" {
+  name                      = "backup"
+  user_assigned_identity_id = azurerm_user_assigned_identity.backup.id
+  audience                  = ["api://AzureADTokenExchange"]
+  issuer                    = azurerm_kubernetes_cluster.aks.oidc_issuer_url
+  subject                   = "system:serviceaccount:db:{{if .CNPG}}pg{{else}}mysql-backup{{end}}"
+}
+
+resource "azurerm_role_assignment" "backup" {
+  scope                = azurerm_storage_container.backups.id
+  role_definition_name = "Storage Blob Data Contributor"
+  principal_id         = azurerm_user_assigned_identity.backup.principal_id
+  principal_type       = "ServicePrincipal"
+}
+{{- end}}

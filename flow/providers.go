@@ -5,6 +5,7 @@ import (
 	"net/netip"
 
 	"cplan/aws"
+	"cplan/azure"
 	"cplan/gcp"
 	"cplan/plan"
 )
@@ -27,7 +28,7 @@ const (
 var Providers = []Provider{
 	gcpProvider(),
 	awsProvider(),
-	{Key: "azure", Label: "Azure (AKS) - coming soon"},
+	azureProvider(),
 }
 
 // Provider is everything the questions and the summary need to know about one cloud.
@@ -54,8 +55,8 @@ type Provider struct {
 	MaxPodsChoice []int          // max pods per node a user can pick, smallest first; one means no choice
 	FitsHelp      string         // how many nodes a block fits and why, at the default max pods per node
 	SpotNotice    string         // how long before the cloud takes a Spot node back
-	Boundary      string         // what each env gets one of: "projects", "accounts"
-	SharedHelp    string         // what Shared VPC does, next to its checkbox
+	Boundary      string         // what each env gets one of: "projects", "accounts", "subscriptions"
+	SharedHelp    string         // what Shared VPC does, next to its checkbox; empty hides it
 	Whys          map[string]Why // explanations that differ from the common ones, by field
 	Build         func(plan.Answers) (Result, error)
 }
@@ -259,6 +260,68 @@ func awsProvider() Provider {
 				}
 				res.Slices[e.Name] = append(out, Slice{"free", "the rest", plan.Count(free), "new subnets later"},
 					Slice{"2nd region", c.NextRegion.String(), plan.IPs(c.NextRegion), "kept free, outside this block"})
+			}
+			return res, nil
+		},
+	}
+}
+
+func azureProvider() Provider {
+	return Provider{
+		Key:           "azure",
+		Label:         "Azure (AKS)",
+		DefaultRegion: azure.DefaultRegion,
+		RegionHelp:    "Closest to your users, with the services you need. All envs use the same one, so stg behaves like prod. e.g. northeurope, eastus2.",
+		CheckRegion:   azure.CheckRegion,
+		RegionInfo:    azure.RegionInfo,
+		ManagedDB:     "Flexible Server",
+		SplitHelp:     fmt.Sprintf("Suggested: the smallest block with room for %d times the nodes this env needs at peak. Pods don't count, they have their own range.", azure.Headroom),
+		SizingHelp: fmt.Sprintf("From that, cplan picks the smallest machine in your family that fits peak on %d nodes or fewer "+
+			"with 25%% spare, and the node range the autoscaler moves between. HA nodes come in threes, one per zone.", plan.MaxPoolNodes),
+		Families: []Option{
+			{"Dasv5", "Dasv5  AMD, cheapest; dev"},
+			{"Dasv6", "Dasv6  newer AMD, faster; balanced prod"},
+			{"Fasv6", "Fasv6  full core per vCPU; web/APIs"},
+			{"Dsv6", "Dsv6  newer Intel"},
+		},
+		HAFamily:      "Dasv6",
+		SizeNodes:     azure.SizeNodes,
+		Blocks:        azure.Blocks,
+		MaxNodes:      func(block, _ int, _ bool) int { return azure.MaxNodes(block) },
+		PeakNodes:     azure.PeakNodes,
+		Headroom:      azure.Headroom,
+		LargestBlock:  azure.LargestBlock,
+		SmallestBlock: azure.SmallestBlock,
+		MaxPods:       azure.MaxPodsPerNode,
+		MaxPodsChoice: []int{60, azure.MaxPodsPerNode, 250},
+		FitsHelp: fmt.Sprintf("fits nodes: each takes one IP from half the block, minus 5 that Azure keeps and %d for system nodes. "+
+			"Pods get theirs from %s, outside the block. A /22 fits 503; from a /21 up the limit is AKS's own, 1,000.", azure.SystemNodes, azure.PodsRange),
+		SpotNotice: "30 seconds",
+		Boundary:   "subscriptions",
+		Whys:       azureWhys,
+		Build: func(a plan.Answers) (Result, error) {
+			p, err := azure.New(a)
+			if err != nil {
+				return Result{}, err
+			}
+
+			files, err := azure.Render(p)
+			if err != nil {
+				return Result{}, err
+			}
+
+			headers, rows := p.Table()
+			res := Result{Files: files, Headers: headers, Rows: rows, Slices: map[string][]Slice{},
+				Note: fmt.Sprintf("state in storage account %s · pods in %s and Kubernetes Services in %s, inside each cluster", p.StateAccount, azure.PodsRange, azure.ServicesRange)}
+			for _, e := range p.Envs {
+				c := e.CIDR
+				// The load balancer's subnet is a /24 in any block, so it has no slice of its own:
+				// the page scales slices to other block sizes.
+				res.Slices[e.Name] = []Slice{
+					{"nodes", c.Nodes.String(), plan.IPs(c.Nodes), fmt.Sprintf("one per node, so %d app and database nodes; pods are in %s", e.BlockNodes(), azure.PodsRange)},
+					{"small subnets", c.Other.String(), plan.IPs(c.Other), fmt.Sprintf("load balancer %s, database %s, the rest free", c.Gateway, c.Database)},
+					{"2nd region", c.NextRegion.String(), plan.IPs(c.NextRegion), "kept free, outside this block"},
+				}
 			}
 			return res, nil
 		},
