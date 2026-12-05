@@ -157,3 +157,6 @@ module, Cluster.dev). No order.
 - **v0.27.0: the module is called `platform`.** `modules/gke-network`, `eks-network` and `aks-network` became
   `modules/platform` on every cloud, since it also holds the cluster, the database and HTTPS. The state path and
   the STEPS.md title follow. STEPS.md explains why each env has one state and how to split the database out later.
+- **v0.27.1: fixes from reviewing generated plans.** The GCP health check names its port the way GKE requires,
+  GCP node pools stop at 1,000 nodes per zone, malformed domains are rejected, and the AWS machine type check
+  looks at the zones Terraform uses.

@@ -178,6 +178,12 @@ func TestValidate(t *testing.T) {
 		t.Fatalf("valid answers rejected: %v", err)
 	}
 
+	for _, d := range []string{"a.io", "my-team.example.co.uk", strings.Repeat("a", 63) + ".com"} {
+		if err := plan.CheckDomain(d); err != nil {
+			t.Errorf("%s rejected: %v", d, err)
+		}
+	}
+
 	tests := map[string]func(*plan.Answers){
 		"short prefix":     func(a *plan.Answers) { a.Prefix = "ab" },
 		"trailing hyphen":  func(a *plan.Answers) { a.Prefix = "acme-" },
@@ -185,6 +191,9 @@ func TestValidate(t *testing.T) {
 		"uppercase env":    func(a *plan.Answers) { a.Envs[0].Name = "Dev" },
 		"duplicate env":    func(a *plan.Answers) { a.Envs[1].Name = "dev" },
 		"https no domain":  func(a *plan.Answers) { a.Domain = "" },
+		"hyphen first":     func(a *plan.Answers) { a.Domain = "-a.example.com" },
+		"hyphen last":      func(a *plan.Answers) { a.Domain = "a-.example.com" },
+		"long label":       func(a *plan.Answers) { a.Domain = strings.Repeat("a", 64) + ".com" },
 		"unknown database": func(a *plan.Answers) { a.Database = "mysql" },
 		"unknown pod size": func(a *plan.Answers) { a.PodSize = "huge" },
 	}

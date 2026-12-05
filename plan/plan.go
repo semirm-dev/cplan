@@ -58,7 +58,7 @@ var (
 
 	prefixPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{1,18}[a-z0-9]$`)
 	envPattern    = regexp.MustCompile(`^[a-z][a-z0-9]{1,7}$`)
-	domainPattern = regexp.MustCompile(`^([a-z0-9-]+\.)+[a-z]{2,}$`)
+	domainPattern = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
 )
 
 // Answers is what the user tells us about the setup they want.

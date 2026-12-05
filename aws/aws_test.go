@@ -346,3 +346,27 @@ func terraform(t *testing.T, cache, dir string, args ...string) {
 		t.Fatalf("terraform %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
 }
+
+// The machine type check has to look at the zones network.tf.tmpl picks.
+func TestStepsMachineTypeZones(t *testing.T) {
+	a := answers()
+	a.Database = plan.DatabaseNone
+	files := render(t, a)
+	steps, module := string(files["STEPS.md"]), string(files["modules/platform/main.tf"])
+	for _, zone := range []string{"use1-az3", "cac1-az3"} {
+		if !strings.Contains(steps, zone) || !strings.Contains(module, zone) {
+			t.Errorf("%s isn't left out in both STEPS.md and the module", zone)
+		}
+	}
+	if !strings.Contains(steps, "for P in acme-dev acme-stg acme-prod; do") {
+		t.Error("machine types aren't checked in each env account")
+	}
+	if !strings.Contains(steps, "keeps its network and cluster in one Terraform state") {
+		t.Error("state sentence is off without a database")
+	}
+
+	a.SharedVPC = true
+	if steps := string(render(t, a)["STEPS.md"]); !strings.Contains(steps, "for P in acme-net; do") {
+		t.Error("with Shared VPC the network account picks the zones")
+	}
+}

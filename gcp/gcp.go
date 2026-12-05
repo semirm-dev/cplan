@@ -29,6 +29,10 @@ const (
 
 	// Headroom is how many times the peak node count a suggested block's pod range holds.
 	Headroom = 8
+
+	// maxZoneNodes is the most nodes a GKE node pool takes per zone, from
+	// https://docs.cloud.google.com/kubernetes-engine/quotas.
+	maxZoneNodes = 1000
 )
 
 var (
@@ -348,7 +352,7 @@ func SizeNodes(peakPods int, size plan.PodSize, ha bool, family string, maxPods 
 		m.CPU, m.Mem = Allocatable(float64(cpu), float64(4*cpu))
 		machines = append(machines, m)
 	}
-	return plan.SizeNodes(peakPods, size, ha, machines, maxPods, MaxNodes(LargestBlock, maxPods))
+	return plan.SizeNodes(peakPods, size, ha, machines, maxPods, min(MaxNodes(LargestBlock, maxPods), maxZoneNodes*zones(ha)))
 }
 
 // appPool is env e's app node pool: sized from its peak, then the user's node min and max.
@@ -391,14 +395,17 @@ func PeakNodes(a plan.Answers, e plan.EnvAnswer) (app, db, upgrade int, err erro
 // extraNodes is env e's in-cluster database nodes and the nodes surge upgrades add:
 // max_surge = 1 per pool, counted per zone in case GKE surges every zone at once.
 func extraNodes(d plan.Database, e plan.EnvAnswer) (db, upgrade int) {
-	zones := 1
-	if e.HA {
-		zones = 3
-	}
 	if d == plan.DatabaseCNPG || d == plan.DatabaseMOCO {
-		return dbSize(e.Name, e.Prod, e.HA).Instances, 2 * zones
+		return dbSize(e.Name, e.Prod, e.HA).Instances, 2 * zones(e.HA)
 	}
-	return 0, zones
+	return 0, zones(e.HA)
+}
+
+func zones(ha bool) int {
+	if ha {
+		return 3
+	}
+	return 1
 }
 
 // Blocks gives each env its pinned block, or the smallest one whose pod range holds
@@ -408,6 +415,9 @@ func Blocks(a plan.Answers) ([]netip.Prefix, error) {
 	for i, e := range envs {
 		nodes, need := 1, 1 // the pods answer shows its own error
 		if app, db, upgrade, err := PeakNodes(a, e); err == nil {
+			if most := maxZoneNodes * zones(e.HA); app > most {
+				return nil, fmt.Errorf("%s: node max %d is more than a GKE node pool takes: %d per zone, so %d", e.Name, app, maxZoneNodes, most)
+			}
 			nodes, need = app+db, app+db+upgrade
 		}
 		bits, what := e.Bits, fmt.Sprintf("/%d", e.Bits) // the user picked a size, or a whole block

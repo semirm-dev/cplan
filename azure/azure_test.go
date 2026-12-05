@@ -368,3 +368,27 @@ func terraform(t *testing.T, cache, dir string, args ...string) {
 		t.Fatalf("terraform %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
 }
+
+func TestStepsLists(t *testing.T) {
+	for _, tt := range []struct {
+		db    plan.Database
+		https bool
+		want  string
+	}{
+		{plan.DatabaseNone, false, "the cluster and the NAT IP have"},
+		{plan.DatabaseNone, true, "the cluster, the NAT IP and the load balancer's frontend have"},
+		{plan.DatabaseManaged, false, "the cluster, the NAT IP and the database have"},
+		{plan.DatabaseCNPG, true, "the cluster, the NAT IP, the load balancer's frontend and the backup account have"},
+	} {
+		a := answers()
+		a.Database = tt.db
+		setHTTPS(&a, tt.https)
+		steps := string(render(t, a)["STEPS.md"])
+		if !strings.Contains(steps, tt.want) {
+			t.Errorf("%s, https %v: STEPS.md lacks %q", tt.db, tt.https, tt.want)
+		}
+		if tt.db != plan.DatabaseManaged && !strings.Contains(steps, "keeps its network and cluster in one Terraform state") {
+			t.Errorf("%s: state sentence is off", tt.db)
+		}
+	}
+}

@@ -877,3 +877,43 @@ func TestHardening(t *testing.T) {
 		}
 	}
 }
+
+// GKE's HealthCheckPolicy rejects a port without portSpecification.
+func TestHealthCheckPort(t *testing.T) {
+	app := string(render(t, answers())["k8s/prod/app.yaml"])
+	if !strings.Contains(app, "portSpecification: USE_FIXED_PORT\n        port: 8080\n") {
+		t.Errorf("health check doesn't fix its port:\n%s", app)
+	}
+}
+
+func TestPoolNodesPerZone(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		ha       bool
+		peakPods int
+		nodeMax  int
+		ok       bool
+	}{
+		{"zonal at the limit", false, 100, 1000, true},
+		{"zonal over", false, 100, 1001, false},
+		{"HA at the limit", true, 100, 3000, true},
+		{"HA over", true, 100, 3003, false},
+		{"sized from pods, over", false, 100000, 0, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			a := answers()
+			a.Envs = []plan.EnvAnswer{{Name: "big", Machines: "e2-standard", HA: tt.ha, PeakPods: tt.peakPods, NodeMax: tt.nodeMax}}
+			if _, err := gcp.New(a); (err == nil) != tt.ok {
+				t.Errorf("err = %v, want ok %v", err, tt.ok)
+			}
+		})
+	}
+}
+
+func TestStepsStateSentence(t *testing.T) {
+	a := answers()
+	a.Database = plan.DatabaseNone
+	if steps := string(render(t, a)["STEPS.md"]); !strings.Contains(steps, "keeps its network and cluster in one Terraform state") {
+		t.Error("state sentence is off without a database")
+	}
+}

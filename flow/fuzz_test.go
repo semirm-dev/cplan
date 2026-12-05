@@ -185,6 +185,8 @@ func checkNetwork(t *testing.T, p gcp.Plan) {
 			t.Fatalf("%s: HA nodes %d-%d not in threes", e.Name, e.NodeMin, e.NodeMax)
 		case e.NodeMax*e.PodsPerNode < e.PeakPods:
 			t.Fatalf("%s: %d nodes × %d pods < peak %d", e.Name, e.NodeMax, e.PodsPerNode, e.PeakPods)
+		case e.HA && e.NodeMax > 3000 || !e.HA && e.NodeMax > 1000:
+			t.Fatalf("%s: %d nodes, a GKE node pool takes 1000 per zone", e.Name, e.NodeMax)
 		case e.MaxPodsPerNode < 32 || e.MaxPodsPerNode > 256:
 			t.Fatalf("%s: max pods per node %d", e.Name, e.MaxPodsPerNode)
 		}

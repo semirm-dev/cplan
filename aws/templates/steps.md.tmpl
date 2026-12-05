@@ -130,12 +130,17 @@ aws service-quotas get-service-quota --service-code ec2 --quota-code L-0263D0A3 
 {{- end}}
 ```
 
-**Machine types.** Not every region has every type in every zone. This should list each type in at least 3 zones; if one is missing, pick another family:
+**Machine types.** Not every region has every type in every zone, and Terraform uses the first 3 zones EKS supports. {{if .SharedVPC}}This{{else}}Zone names can differ per account, so this checks each one. It{{end}} should list each type 3 times{{if not .SharedVPC}} per account{{end}}; if a zone is missing, pick another family (envs without HA only need the first zone):
 
 ```bash
-aws ec2 describe-instance-type-offerings --location-type availability-zone --region {{.Region}} --profile {{(index .Envs 0).Account}} \
-  --filters Name=instance-type,Values={{range $i, $e := .Envs}}{{if $i}},{{end}}{{$e.MachineType}}{{if $.InCluster}},{{$e.DB.MachineType}}{{end}}{{end}} \
-  --query 'InstanceTypeOfferings[].[InstanceType,Location]' --output text | sort -u
+for P in {{if .SharedVPC}}{{.NetworkAccount}}{{else}}{{range $i, $e := .Envs}}{{if $i}} {{end}}{{$e.Account}}{{end}}{{end}}; do
+  ZONES=$(aws ec2 describe-availability-zones --region {{.Region}} --profile $P --filters Name=zone-type,Values=availability-zone Name=state,Values=available \
+    --query 'AvailabilityZones[?!contains(`["use1-az3","cac1-az3"]`, ZoneId)].[ZoneName]' --output text | sort | head -3 | paste -sd, -)
+  echo "$P: $ZONES"
+  aws ec2 describe-instance-type-offerings --location-type availability-zone --region {{.Region}} --profile $P \
+    --filters Name=location,Values=$ZONES Name=instance-type,Values={{range $i, $e := .Envs}}{{if $i}},{{end}}{{$e.MachineType}}{{if $.InCluster}},{{$e.DB.MachineType}}{{end}}{{end}} \
+    --query 'InstanceTypeOfferings[].[InstanceType,Location]' --output text | sort -u
+done
 ```
 
 ## {{step}}. Apply each environment
@@ -406,7 +411,7 @@ curl -s https://{{.Hostname}}/healthz
 - **Node images don't update by themselves either.** EKS releases patched ones every few weeks. Roll them out with `aws eks update-nodegroup-version --cluster-name <env>-eks --nodegroup-name app-1` (and the other groups), dev first.
 - Kubernetes Secrets are encrypted with the KMS key `<env>-eks-secrets` (rotated yearly). Don't disable or delete it: every Secret in the cluster becomes unreadable.
 - Every env uses the same local `modules/platform`, so a module change hits all envs at their next apply. Once you're live, pin each env to a tagged version (`source = "git::https://...//modules/platform?ref=v1.2.0"`) and promote changes dev → prod.
-- Each env keeps its {{if .SharedVPC}}cluster{{if .RDS}} and database{{end}}{{else}}network, cluster{{if .RDS}} and database{{end}}{{end}} in one Terraform state: one apply, and no values to pass between states. Split it only when you have a reason, such as another team owning a part or slow plans.{{if .RDS}} Start with the database: it holds the data and rarely changes, while the cluster changes often.
+- Each env keeps its {{if .SharedVPC}}cluster{{if .RDS}} and database{{end}}{{else}}network{{if .RDS}}, cluster and database{{else}} and cluster{{end}}{{end}} in one Terraform state: one apply, and no values to pass between states. Split it only when you have a reason, such as another team owning a part or slow plans.{{if .RDS}} Start with the database: it holds the data and rarely changes, while the cluster changes often.
 - **Splitting the database out later**, without recreating it. Try it on your least important env first, with the module pinned per env as above:
   1. Move the RDS section of `modules/platform/main.tf` and its outputs to a new root, `envs/<env>/database/main.tf`, with its own backend `key`. Pass in what it needs from the env: the VPC, the database subnets and the cluster's security group.
   2. In the module, leave a `removed` block with `lifecycle { destroy = false }` for each resource you moved. Apply the env: the plan must say they are no longer managed, not destroyed.
