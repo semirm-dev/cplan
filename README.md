@@ -45,10 +45,11 @@ On Azure pods get their IPs from a range inside each cluster (`100.64.0.0/14`), 
 ## Output
 
 ```
-STEPS.md                 address plan, sizing, then bootstrap (login, budgets, state) → apply → images → DNS → cluster → database → verify
-modules/platform/        one module shared by all envs: cluster, network, database, HTTPS
+STEPS.md                 address plan, sizing, then bootstrap (login, budgets, state, image registry) → apply → DNS → cluster → database → verify
+modules/platform/        one module shared by all envs, a file per concern: cluster, network, database, HTTPS
 subscriptions.json       Azure only: your subscription IDs, filled in during bootstrap
 envs/<env>/main.tf       backend, provider, sizes, CIDR for that env
+kms/<env>/main.tf        GCP only: the key that encrypts the env's Secrets, applied once and never destroyed
 k8s/<env>/               Gateway + app wiring (HTTPS), postgres.yaml (CloudNativePG) or mysql.yaml (MOCO)
 network/main.tf          Shared VPC only: the host project or network account, applied before the envs
 modules/shared-vpc/      Shared VPC only: one env's network, shared with that env
