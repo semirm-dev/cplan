@@ -64,7 +64,7 @@ resource "aws_eks_cluster" "eks" {
   version                       = var.kubernetes_version
   deletion_protection           = true
   bootstrap_self_managed_addons = false # the add-ons below are managed by EKS instead
-  enabled_cluster_log_types     = ["audit", "authenticator"]
+  enabled_cluster_log_types     = ["api", "audit", "authenticator"]
 
   # Who may use the cluster is set with EKS access entries (IAM), not the aws-auth ConfigMap.
   # Whoever runs the first apply becomes cluster admin.

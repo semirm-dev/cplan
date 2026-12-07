@@ -72,6 +72,18 @@ resource "google_container_cluster" "gke" {
     channel = "CHANNEL_STANDARD"
   }
 
+  # GKE's defaults today, pinned so a change in them doesn't silently drop app logs or Prometheus.
+  logging_config {
+    enable_components = ["SYSTEM_COMPONENTS", "WORKLOADS"]
+  }
+
+  # No enable_components: listing them would turn off the metric packages GKE adds by default (kube state, JobSet).
+  monitoring_config {
+    managed_prometheus {
+      enabled = true
+    }
+  }
+
   release_channel {
     channel = var.prod ? "STABLE" : "REGULAR"
   }

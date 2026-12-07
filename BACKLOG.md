@@ -169,3 +169,5 @@ module, Cluster.dev). No order.
   rebuilt. GCP and Azure envs grant their nodes registry pull access in Terraform, so the registry is created at
   bootstrap; Azure's `subscriptions.json` now holds the ops subscription too. New demo GIF.
 - **v0.28.1: AWS creates its image registry at bootstrap**, like GCP and Azure, before the first env apply.
+- **v0.28.2: logging pinned for production.** EKS also sends API server logs to CloudWatch. GKE pins workload
+  logs and managed Prometheus on, and leaves its default metric packages alone.
