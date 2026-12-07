@@ -314,6 +314,10 @@ resource "aws_eks_node_group" "app" {
     aws_iam_role_policy_attachment.node,
     aws_eks_addon.vpc_cni,
     aws_eks_addon.before_nodes,
+{{- if not .SharedVPC}}
+    aws_route.private, # nodes need the NAT route to pull images and join
+    aws_route_table_association.private,
+{{- end}}
   ]
 }
 {{- if .InCluster}}
@@ -363,6 +367,10 @@ resource "aws_eks_node_group" "{{.Workload}}" {
     aws_iam_role_policy_attachment.node,
     aws_eks_addon.vpc_cni,
     aws_eks_addon.before_nodes,
+{{- if not .SharedVPC}}
+    aws_route.private, # nodes need the NAT route to pull images and join
+    aws_route_table_association.private,
+{{- end}}
   ]
 }
 {{- end}}
