@@ -29,7 +29,6 @@ resource "google_project_service" "apis" {
     "compute.googleapis.com",
     "container.googleapis.com",
     "iam.googleapis.com",
-    "cloudkms.googleapis.com",
 {{- if .CloudSQL}}
     "servicenetworking.googleapis.com",
     "sqladmin.googleapis.com",
@@ -114,26 +113,14 @@ data "google_project" "this" {
   project_id = var.project_id
 }
 
-resource "google_kms_key_ring" "gke" {
-  name     = "${var.env}-gke"
-  location = var.region
-
-  depends_on = [google_project_service.apis]
-}
-
-# Encrypts Kubernetes Secrets in etcd with a key you control (application-layer secrets encryption).
-resource "google_kms_crypto_key" "gke_secrets" {
-  name            = "gke-secrets"
-  key_ring        = google_kms_key_ring.gke.id
-  rotation_period = "7776000s" # 90 days
-
-  lifecycle {
-    prevent_destroy = true # without this key every Secret in the cluster is unreadable
-  }
+# Lives in its own root, kms/<env>, so this one can be destroyed and rebuilt (GCP never deletes key rings).
+data "google_kms_crypto_key" "gke_secrets" {
+  name     = "gke-secrets"
+  key_ring = "projects/${var.project_id}/locations/${var.region}/keyRings/${var.env}-gke"
 }
 
 resource "google_kms_crypto_key_iam_member" "gke_secrets" {
-  crypto_key_id = google_kms_crypto_key.gke_secrets.id
+  crypto_key_id = data.google_kms_crypto_key.gke_secrets.id
   role          = "roles/cloudkms.cryptoKeyEncrypterDecrypter"
   member        = "serviceAccount:service-${data.google_project.this.number}@container-engine-robot.iam.gserviceaccount.com"
 
@@ -198,7 +185,7 @@ resource "google_container_cluster" "gke" {
 
   database_encryption {
     state    = "ENCRYPTED"
-    key_name = google_kms_crypto_key.gke_secrets.id
+    key_name = data.google_kms_crypto_key.gke_secrets.id
   }
 
   workload_identity_config {

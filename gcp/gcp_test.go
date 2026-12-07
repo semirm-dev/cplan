@@ -97,8 +97,8 @@ func TestRenderComponents(t *testing.T) {
 			[]string{"google_sql_database_instance", "pg_backups", `"postgres"`, "objectAdmin", "servicenetworking"},
 			[]string{"mysql.yaml"}},
 		{"nothing extra", plan.DatabaseNone, false,
-			[]string{"database_encryption", "cloudkms.googleapis.com"},
-			[]string{"google_sql_database_instance", "certificate_manager", "pg_backups", "allow_iap_ssh"},
+			[]string{"database_encryption", `data "google_kms_crypto_key"`},
+			[]string{"google_sql_database_instance", "certificate_manager", "pg_backups", "allow_iap_ssh", `resource "google_kms_key_ring"`},
 			nil},
 	}
 
@@ -191,7 +191,7 @@ func TestTerraformValidate(t *testing.T) {
 			}
 
 			terraform(t, cache, dir, "fmt", "-check", "-recursive", "-diff")
-			roots := []string{"envs/dev", "envs/prod"}
+			roots := []string{"envs/dev", "envs/prod", "kms/dev", "kms/prod"}
 			if a.SharedVPC {
 				roots = append(roots, "network")
 			}
@@ -860,8 +860,8 @@ func TestProdFlagNotName(t *testing.T) {
 func TestHardening(t *testing.T) {
 	files := render(t, answers())
 	main, gw, steps := string(files["modules/platform/main.tf"]), string(files["k8s/prod/gateway.yaml"]), string(files["STEPS.md"])
-	if strings.Count(main, "prevent_destroy = true") != 3 { // KMS key, NAT IPs, ingress IP
-		t.Error("KMS key, NAT IPs and ingress IP should all have prevent_destroy")
+	if strings.Count(main, "prevent_destroy = true") != 2 { // NAT IPs, ingress IP; the KMS key is in kms/<env>
+		t.Error("NAT IPs and ingress IP should both have prevent_destroy")
 	}
 	if !strings.Contains(main, `min_tls_version = "TLS_1_2"`) || !strings.Contains(gw, "sslPolicy: prod-tls12") {
 		t.Error("Gateway should use a TLS 1.2+ SSL policy")
@@ -915,5 +915,27 @@ func TestStepsStateSentence(t *testing.T) {
 	a.Database = plan.DatabaseNone
 	if steps := string(render(t, a)["STEPS.md"]); !strings.Contains(steps, "keeps its network and cluster in one Terraform state") {
 		t.Error("state sentence is off without a database")
+	}
+}
+
+func TestRenderKMSRoot(t *testing.T) {
+	files := render(t, answers())
+
+	kms := string(files["kms/prod/main.tf"])
+	for _, s := range []string{`prefix = "kms/prod"`, `name     = "prod-gke"`, "prevent_destroy = true", "cloudkms.googleapis.com"} {
+		if !strings.Contains(kms, s) {
+			t.Errorf("kms/prod/main.tf missing %s", s)
+		}
+	}
+	if module := string(files["modules/platform/main.tf"]); !strings.Contains(module, "keyRings/${var.env}-gke") {
+		t.Error("module doesn't look up the key ring kms/<env> creates")
+	}
+
+	steps := string(files["STEPS.md"])
+	if strings.Index(steps, "terraform -chdir=kms/dev apply") > strings.Index(steps, "terraform -chdir=envs/dev apply") {
+		t.Error("STEPS.md applies envs/dev before kms/dev")
+	}
+	if strings.Contains(steps, "use a new key ring name") {
+		t.Error("STEPS.md still has the old key ring teardown workaround")
 	}
 }

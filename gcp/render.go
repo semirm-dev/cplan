@@ -40,7 +40,10 @@ func Render(p Plan) (map[string][]byte, error) {
 	}
 	for _, e := range p.Envs {
 		d := envData{Plan: p, Env: e}
-		jobs = append(jobs, job{"envs/" + e.Name + "/main.tf", "env-main.tf.tmpl", d})
+		jobs = append(jobs,
+			job{"kms/" + e.Name + "/main.tf", "kms-main.tf.tmpl", d},
+			job{"envs/" + e.Name + "/main.tf", "env-main.tf.tmpl", d},
+		)
 		if e.Hostname != "" {
 			jobs = append(jobs,
 				job{"k8s/" + e.Name + "/gateway.yaml", "gateway.yaml.tmpl", d},
