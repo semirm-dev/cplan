@@ -130,6 +130,25 @@ aws service-quotas get-service-quota --service-code ec2 --quota-code L-0263D0A3 
 {{- end}}
 ```
 
+**Container images.** One registry in `{{.Prefix}}-ops` serves every env, so the image you tested in stg is the exact one prod runs. ECR has one repository per image; repeat this for each. The policy lets every account in your organization pull:
+
+```bash
+ORG=$(aws organizations describe-organization --query Organization.Id --output text --profile {{.Prefix}}-ops)
+aws ecr create-repository --repository-name apps/web --image-tag-mutability IMMUTABLE \
+  --image-scanning-configuration scanOnPush=true --region {{.Region}} --profile {{.Prefix}}-ops
+aws ecr set-repository-policy --repository-name apps/web --region {{.Region}} --profile {{.Prefix}}-ops --policy-text '{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Principal": "*",
+    "Action": ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"],
+    "Condition": {"StringEquals": {"aws:PrincipalOrgID": "'"$ORG"'"}}
+  }]
+}'
+```
+
+Images are then `<{{.Prefix}}-ops account ID>.dkr.ecr.{{.Region}}.amazonaws.com/apps/web:<tag>`.
+
 **Machine types.** Not every region has every type in every zone, and Terraform uses the first 3 zones EKS supports. {{if .SharedVPC}}This{{else}}Zone names can differ per account, so this checks each one. It{{end}} should list each type 3 times{{if not .SharedVPC}} per account{{end}}; if a zone is missing, pick another family (envs without HA only need the first zone):
 
 ```bash
@@ -165,25 +184,6 @@ terraform -chdir=envs/{{.Name}} apply tfplan
 Commit the `.terraform.lock.hcl` that `init` writes in each root, so everyone runs the same provider versions.
 
 Every new account comes with a default VPC that has public subnets. Nothing here uses it, so delete it in each account (VPC console → Your VPCs → Delete).
-
-**Container images.** One registry in `{{.Prefix}}-ops` serves every env, so the image you tested in stg is the exact one prod runs. ECR has one repository per image; repeat this for each. The policy lets every account in your organization pull:
-
-```bash
-ORG=$(aws organizations describe-organization --query Organization.Id --output text --profile {{.Prefix}}-ops)
-aws ecr create-repository --repository-name apps/web --image-tag-mutability IMMUTABLE \
-  --image-scanning-configuration scanOnPush=true --region {{.Region}} --profile {{.Prefix}}-ops
-aws ecr set-repository-policy --repository-name apps/web --region {{.Region}} --profile {{.Prefix}}-ops --policy-text '{
-  "Version": "2012-10-17",
-  "Statement": [{
-    "Effect": "Allow",
-    "Principal": "*",
-    "Action": ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"],
-    "Condition": {"StringEquals": {"aws:PrincipalOrgID": "'"$ORG"'"}}
-  }]
-}'
-```
-
-Images are then `<{{.Prefix}}-ops account ID>.dkr.ecr.{{.Region}}.amazonaws.com/apps/web:<tag>`.
 {{- if .Ingress}}
 
 ## {{step}}. Certificates

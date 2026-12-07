@@ -383,3 +383,10 @@ func moduleTF(files map[string][]byte) []byte {
 	}
 	return b
 }
+
+func TestRegistryCreatedAtBootstrap(t *testing.T) {
+	steps := string(render(t, answers())["STEPS.md"])
+	if i := strings.Index(steps, "aws ecr create-repository"); i < 0 || i > strings.Index(steps, "## 2. Apply each environment") {
+		t.Error("STEPS.md doesn't create the registry during bootstrap, before the envs")
+	}
+}
