@@ -12,8 +12,8 @@ Let GitHub Actions (or another CI) deploy without long-lived keys.
   Azure: an app registration per env with a federated credential.
   STEPS.md only mentions it today.
 - Without it, deploys run from someone's laptop with personal credentials.
-- The shared image registry in `<prefix>-ops` is set up by gcloud, aws or az commands in STEPS.md;
-  moving it into Terraform (an ops root) would fit here too.
+- The shared image registry in `<prefix>-ops` is created by gcloud, aws or az commands in STEPS.md
+  (each env grants its own pull access in Terraform); a bootstrap root that creates it would fit here too.
 
 ## 2. Basic alerts
 
@@ -160,3 +160,8 @@ module, Cluster.dev). No order.
 - **v0.27.1: fixes from reviewing generated plans.** The GCP health check names its port the way GKE requires,
   GCP node pools stop at 1,000 nodes per zone, malformed domains are rejected, and the AWS machine type check
   looks at the zones Terraform uses.
+- **v0.28.0: Terraform split by concern, and the GKE key in its own root.** `modules/platform/main.tf` became
+  one file per concern on every cloud (`network.tf`, `cluster.tf`, `rds.tf`, `backups.tf`, ...), and a feature
+  that's off gets no file. GCP's Secrets key lives in `kms/<env>`, applied once, so an env can be destroyed and
+  rebuilt. GCP and Azure envs grant their nodes registry pull access in Terraform, so the registry is created at
+  bootstrap; Azure's `subscriptions.json` now holds the ops subscription too. New demo GIF.
