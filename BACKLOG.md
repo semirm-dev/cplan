@@ -171,3 +171,6 @@ module, Cluster.dev). No order.
 - **v0.28.1: AWS creates its image registry at bootstrap**, like GCP and Azure, before the first env apply.
 - **v0.28.2: logging pinned for production.** EKS also sends API server logs to CloudWatch. GKE pins workload
   logs and managed Prometheus on, and leaves its default metric packages alone.
+- **v0.29.0: `tfdep` checks `depends_on`.** A new binary in each release finds resources that start before the
+  IAM grants or GCP APIs they need. cplan's tests run it on every generated plan, and STEPS.md tells you to run
+  it after editing the Terraform. It found GKE node pools not waiting for registry pull access, now fixed.
