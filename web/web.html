@@ -216,7 +216,20 @@ const FILE_ABOUT = {
   'STEPS.md': 'the plan and what to run, in order',
   '.gitignore': 'keeps Terraform state and plan files out of git',
   'modules/platform/': 'shared Terraform module, same code for every env',
-  'modules/platform/main.tf': 'Kubernetes cluster and nodes; network, NAT, database, backups, HTTPS as chosen',
+  'modules/platform/main.tf': 'provider versions and shared locals',
+  'modules/platform/network.tf': 'VPC or VNet, subnets, NAT, flow logs',
+  'modules/platform/kms.tf': "finds the env's key in kms/ and lets GKE use it",
+  'modules/platform/cluster.tf': 'GKE cluster and its node pools',
+  'modules/platform/eks.tf': 'EKS cluster and the key that encrypts its Secrets',
+  'modules/platform/addons.tf': 'EKS add-ons: VPC CNI, CoreDNS, EBS CSI driver',
+  'modules/platform/nodes.tf': 'node groups and their launch template',
+  'modules/platform/pod-identity.tf': 'IAM roles pods get through Pod Identity',
+  'modules/platform/aks.tf': 'AKS cluster, node pools and audit log',
+  'modules/platform/cloudsql.tf': 'Cloud SQL instance, private IP only',
+  'modules/platform/rds.tf': 'RDS instance, its subnet group and security group',
+  'modules/platform/flexible-server.tf': 'Flexible Server, its private DNS zone and delete lock',
+  'modules/platform/backups.tf': 'backup storage and the identity the database writes with',
+  'modules/platform/ingress.tf': 'what public HTTPS needs outside the cluster: certificate, IP or load balancer',
   'modules/platform/variables.tf': 'inputs each env sets',
   'modules/platform/outputs.tf': 'cluster, NAT IPs and other values STEPS.md reads',
   'subscriptions.json': 'your subscription IDs, filled in during bootstrap',
@@ -227,6 +240,8 @@ const FILE_ABOUT = {
   'modules/shared-vpc/main.tf': 'VPC, subnets, NAT, and what lets the env use them',
   'envs/<env>/': 'one Terraform root per env, applied on its own',
   'envs/<env>/main.tf': 'state backend, provider, sizes and address ranges',
+  'kms/<env>/': "the key that encrypts each env's Secrets: applied once, never destroyed",
+  'kms/<env>/main.tf': 'key ring and key, applied before envs/<env>',
   'k8s/<env>/': 'Kubernetes manifests, applied with kubectl after Terraform',
   'k8s/<env>/gateway.yaml': 'public HTTPS Gateway (TLS 1.2+), redirects HTTP to HTTPS',
   'k8s/<env>/app.yaml': 'placeholder route and health check for your app; edit it',
@@ -490,7 +505,7 @@ function startsHTML() {
 function filesText() {
   const seen = new Set(), w = Math.max(...V.files.map(f => f.length)) + 4;
   return V.files.map(f => {
-    const key = f.replace(/^(envs|k8s)\/[^/]+\//, '$1/<env>/'), dir = key.slice(0, key.lastIndexOf('/') + 1);
+    const key = f.replace(/^(envs|k8s|kms)\/[^/]+\//, '$1/<env>/'), dir = key.slice(0, key.lastIndexOf('/') + 1);
     const head = dir && !seen.has(dir) ? (seen.add(dir), `\n<strong>${esc(dir)}</strong>  <span class="dim">${esc(FILE_ABOUT[dir])}</span>\n`) : '';
     return `${head}  ${esc(f.padEnd(w))}<span class="dim">${esc(FILE_ABOUT[key])}</span>`;
   }).join('\n');

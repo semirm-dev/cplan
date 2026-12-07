@@ -5,12 +5,10 @@ resource "google_service_account" "gke_nodes" {
   depends_on = [google_project_service.apis]
 }
 
+# Logging, monitoring and the rest nodes need. Image pulls are granted on the registry in {{.Prefix}}-ops (STEPS.md).
 resource "google_project_iam_member" "gke_nodes" {
-  for_each = toset([
-    "roles/container.defaultNodeServiceAccount",
-  ])
   project = var.project_id
-  role    = each.value
+  role    = "roles/container.defaultNodeServiceAccount"
   member  = "serviceAccount:${google_service_account.gke_nodes.email}"
 }
 
@@ -24,6 +22,7 @@ resource "google_container_cluster" "gke" {
   default_max_pods_per_node = var.max_pods_per_node
   datapath_provider         = "ADVANCED_DATAPATH" # Dataplane V2, enforces NetworkPolicy
 
+  # Deprecated in google provider 8.x. Its replacement, initial_node_count = 0, needs provider 8.x and GKE 1.36.4-gke.1469000+.
   remove_default_node_pool = true
   initial_node_count       = 1
   deletion_protection      = true

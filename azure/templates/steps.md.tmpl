@@ -58,7 +58,7 @@ Not used by this plan: `10.0.0.0/16` (hub / VPN transit){{range .Reserved}}, `{{
 | App nodes per env | the max above | `node_max` in `envs/<env>/main.tf` (autoscaler ceiling) | raise `node_max`, up to the max nodes of the block; multiples of 3 with HA |
 | App pods per node | the pods/node above | CPU and memory of the machine type vs. {{.PodSize}} pod requests | bigger machine type |
 | Pods per node, any size | {{range $i, $e := .Envs}}{{if $i}}, {{end}}{{$e.Name}} {{$e.MaxPodsPerNode}}{{end}} (about 10 go to system pods) | `max_pods_per_node` in `envs/<env>/main.tf` | up to 250; Terraform replaces the nodes |
-| Nodes per cluster | 1,000 | `{{podsRange}}`, a `/24` per node | a bigger `pod_cidr` in the module; AKS can grow it in place, never shrink it |
+| Nodes per cluster | 1,000 | `{{podsRange}}`, a `/24` per node | a bigger `pod_cidr` in `modules/platform/aks.tf`; AKS can grow it in place, never shrink it |
 
 ## {{step}}. One-time bootstrap
 
@@ -267,7 +267,7 @@ az {{if $.MySQL}}mysql{{else}}postgres{{end}} flexible-server update --name {{.S
 {{- end}}
 ```
 
-The admin user is `{{if .MySQL}}mysqladmin{{else}}pgadmin{{end}}`. Server names are global: if one is taken, change `name` in the module's server resource and here.
+The admin user is `{{if .MySQL}}mysqladmin{{else}}pgadmin{{end}}`. Server names are global: if one is taken, change `name` in `modules/platform/flexible-server.tf` and here.
 {{- end}}
 
 ## {{step}}. Verify
