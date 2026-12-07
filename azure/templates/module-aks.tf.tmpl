@@ -1,0 +1,217 @@
+locals {
+  cluster = "${var.env}-aks"
+  # Nodes run in 3 zones with HA and in the first one without.
+  zones = var.ha ? ["1", "2", "3"] : ["1"]
+}
+
+resource "azurerm_user_assigned_identity" "aks" {
+  name                = local.cluster
+  location            = var.region
+  resource_group_name = azurerm_resource_group.env.name
+  tags                = var.tags
+}
+
+# Lets the cluster put nodes in the subnet.
+resource "azurerm_role_assignment" "aks_nodes_subnet" {
+  scope                = azurerm_subnet.nodes.id
+  role_definition_name = "Network Contributor"
+  principal_id         = azurerm_user_assigned_identity.aks.principal_id
+  principal_type       = "ServicePrincipal"
+}
+
+resource "azurerm_kubernetes_cluster" "aks" {
+  name                = local.cluster
+  location            = var.region
+  resource_group_name = azurerm_resource_group.env.name
+  dns_prefix          = var.name
+  kubernetes_version  = var.kubernetes_version
+  sku_tier            = var.ha || var.prod ? "Standard" : "Free" # Standard has the uptime SLA
+
+  # Who may use the cluster is set with Azure roles, see STEPS.md. No local admin account.
+  local_account_disabled = true
+
+  # Pods sign in to Azure as their service account, without keys.
+  oidc_issuer_enabled       = true
+  workload_identity_enabled = true
+
+  # Patches install themselves on Sundays; minor versions are yours to start.
+  automatic_upgrade_channel = "patch"
+  node_os_upgrade_channel   = "NodeImage"
+
+  azure_active_directory_role_based_access_control {
+    azure_rbac_enabled = true
+    tenant_id          = azurerm_user_assigned_identity.aks.tenant_id
+  }
+
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.aks.id]
+  }
+
+  # System pods (CoreDNS, metrics). AKS wants at least 4 vCPUs here and no Spot. App pods are
+  # kept off it, except with Spot app nodes: there it's the only place for pods that don't
+  # tolerate Spot, like cert-manager and the operators.
+  default_node_pool {
+    name                         = "system"
+    vm_size                      = "Standard_D4as_v5"
+    node_count                   = length(local.zones)
+    zones                        = local.zones
+    vnet_subnet_id               = azurerm_subnet.nodes.id
+    max_pods                     = 110
+    orchestrator_version         = var.kubernetes_version
+    only_critical_addons_enabled = !var.node_spot
+    temporary_name_for_rotation  = "systemtmp"
+
+    upgrade_settings {
+      max_surge = "1"
+    }
+
+    tags = var.tags
+  }
+
+  # Pods get IPs from an overlay that only exists inside the cluster: a /24 per node.
+  network_profile {
+    network_plugin      = "azure"
+    network_plugin_mode = "overlay"
+    network_data_plane  = "cilium"
+    network_policy      = "cilium"
+    pod_cidr            = "{{podsRange}}"
+    service_cidr        = "{{servicesRange}}"
+    dns_service_ip      = "{{dnsIP}}"
+    outbound_type       = "userAssignedNATGateway"
+  }
+
+  node_provisioning_profile {
+    mode = "Manual" # the node pools below, not ones AKS picks
+  }
+
+  # kubectl without a VPN, gated by Entra ID and these ranges.
+  dynamic "api_server_access_profile" {
+    for_each = length(var.kubectl_cidrs) > 0 ? [1] : []
+    content {
+      authorized_ip_ranges = var.kubectl_cidrs
+    }
+  }
+
+  auto_scaler_profile {
+    balance_similar_node_groups = true # keeps the zones even
+  }
+
+  maintenance_window_auto_upgrade {
+    frequency   = "Weekly"
+    interval    = 1
+    day_of_week = "Sunday"
+    start_time  = "03:00"
+    utc_offset  = "+00:00"
+    duration    = 4
+  }
+
+  maintenance_window_node_os {
+    frequency   = "Weekly"
+    interval    = 1
+    day_of_week = "Sunday"
+    start_time  = "03:00"
+    utc_offset  = "+00:00"
+    duration    = 4
+  }
+
+  tags = var.tags
+
+  lifecycle {
+    prevent_destroy = true
+  }
+
+  depends_on = [
+    azurerm_role_assignment.aks_nodes_subnet,
+    azurerm_subnet_nat_gateway_association.nodes,
+  ]
+}
+
+# One pool per zone, so the autoscaler can add a node in the zone a pod's disk is in.
+resource "azurerm_kubernetes_cluster_node_pool" "app" {
+  count                       = length(local.zones)
+  name                        = "app${count.index + 1}"
+  kubernetes_cluster_id       = azurerm_kubernetes_cluster.aks.id
+  vm_size                     = var.node_machine_type
+  zones                       = [local.zones[count.index]]
+  vnet_subnet_id              = azurerm_subnet.nodes.id
+  max_pods                    = var.max_pods_per_node
+  orchestrator_version        = var.kubernetes_version
+  auto_scaling_enabled        = true
+  min_count                   = var.node_min / length(local.zones)
+  max_count                   = var.node_max / length(local.zones)
+  temporary_name_for_rotation = "app${count.index + 1}tmp"
+
+  # AKS puts this label and taint on Spot nodes by itself; left out, every plan would show a diff.
+  priority        = var.node_spot ? "Spot" : "Regular"
+  eviction_policy = var.node_spot ? "Delete" : null
+  spot_max_price  = var.node_spot ? -1 : null # up to the regular price
+  node_labels     = var.node_spot ? { "kubernetes.azure.com/scalesetpriority" = "spot" } : {}
+  node_taints     = var.node_spot ? ["kubernetes.azure.com/scalesetpriority=spot:NoSchedule"] : []
+
+  # Spot pools upgrade without extra nodes.
+  dynamic "upgrade_settings" {
+    for_each = var.node_spot ? [] : [1]
+    content {
+      max_surge = "1"
+    }
+  }
+
+  tags = var.tags
+
+  lifecycle {
+    ignore_changes = [node_count] # the cluster autoscaler's job
+  }
+}
+{{- if .InCluster}}
+
+# Dedicated, tainted nodes so {{.Engine}} doesn't fight app pods for CPU, memory and disk I/O.
+# One per zone: 3 with HA (one per replica), 1 without.
+resource "azurerm_kubernetes_cluster_node_pool" "{{.Workload}}" {
+  count                       = length(local.zones)
+  name                        = "{{.DB}}${count.index + 1}"
+  kubernetes_cluster_id       = azurerm_kubernetes_cluster.aks.id
+  vm_size                     = var.db_machine_type
+  zones                       = [local.zones[count.index]]
+  vnet_subnet_id              = azurerm_subnet.nodes.id
+  max_pods                    = 110
+  orchestrator_version        = var.kubernetes_version
+  node_count                  = 1
+  node_labels                 = { workload = "{{.Workload}}" }
+  node_taints                 = ["dedicated={{.Workload}}:NoSchedule"]
+  temporary_name_for_rotation = "{{.DB}}${count.index + 1}tmp"
+
+  upgrade_settings {
+    max_surge = "1"
+  }
+
+  tags = var.tags
+}
+{{- end}}
+
+# ---------------------------------------------------------------- Audit log
+
+resource "azurerm_log_analytics_workspace" "aks" {
+  name                = local.cluster
+  location            = var.region
+  resource_group_name = azurerm_resource_group.env.name
+  sku                 = "PerGB2018"
+  retention_in_days   = var.prod ? 90 : 30
+  tags                = var.tags
+}
+
+# Who changed what in the cluster. kube-audit would add every read, and cost far more.
+resource "azurerm_monitor_diagnostic_setting" "aks" {
+  name                           = "audit"
+  target_resource_id             = azurerm_kubernetes_cluster.aks.id
+  log_analytics_workspace_id     = azurerm_log_analytics_workspace.aks.id
+  log_analytics_destination_type = "Dedicated"
+
+  enabled_log {
+    category = "kube-audit-admin"
+  }
+
+  enabled_log {
+    category = "guard" # sign-ins
+  }
+}

@@ -1,0 +1,91 @@
+# Pod Identity: a pod running as the named service account gets the role, without keys.
+locals {
+  pod_roles = {
+    ebs-csi            = null # associated by the add-on above
+    cluster-autoscaler = { namespace = "kube-system", service_account = "cluster-autoscaler" }
+{{- if .Ingress}}
+    lbc                = { namespace = "kube-system", service_account = "aws-load-balancer-controller" }
+{{- end}}
+{{- if .CNPG}}
+    pg-backup          = { namespace = "db", service_account = "pg" } # created by CNPG for Cluster "pg"
+{{- end}}
+{{- if .MOCO}}
+    mysql-backup       = { namespace = "db", service_account = "mysql-backup" } # in k8s/<env>/mysql.yaml
+{{- end}}
+  }
+}
+
+data "aws_iam_policy_document" "pod_assume" {
+  statement {
+    actions = ["sts:AssumeRole", "sts:TagSession"]
+    principals {
+      type        = "Service"
+      identifiers = ["pods.eks.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "pod" {
+  for_each           = local.pod_roles
+  name               = "${local.cluster}-${each.key}"
+  assume_role_policy = data.aws_iam_policy_document.pod_assume.json
+}
+
+resource "aws_eks_pod_identity_association" "pod" {
+  for_each        = { for k, v in local.pod_roles : k => v if v != null }
+  cluster_name    = aws_eks_cluster.eks.name
+  namespace       = each.value.namespace
+  service_account = each.value.service_account
+  role_arn        = aws_iam_role.pod[each.key].arn
+}
+
+resource "aws_iam_role_policy_attachment" "ebs_csi" {
+  role       = aws_iam_role.pod["ebs-csi"].name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonEBSCSIDriverPolicyV2"
+}
+
+data "aws_iam_policy_document" "cluster_autoscaler" {
+  statement {
+    actions = [
+      "autoscaling:DescribeAutoScalingGroups",
+      "autoscaling:DescribeAutoScalingInstances",
+      "autoscaling:DescribeLaunchConfigurations",
+      "autoscaling:DescribeScalingActivities",
+      "ec2:DescribeImages",
+      "ec2:DescribeInstanceTypes",
+      "ec2:DescribeLaunchTemplateVersions",
+      "ec2:GetInstanceTypesFromInstanceRequirements",
+      "eks:DescribeNodegroup",
+    ]
+    resources = ["*"]
+  }
+  statement {
+    actions   = ["autoscaling:SetDesiredCapacity", "autoscaling:TerminateInstanceInAutoScalingGroup"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/k8s.io/cluster-autoscaler/${local.cluster}"
+      values   = ["owned"] # EKS tags its node groups' scaling groups with this
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "cluster_autoscaler" {
+  name   = "cluster-autoscaler"
+  role   = aws_iam_role.pod["cluster-autoscaler"].name
+  policy = data.aws_iam_policy_document.cluster_autoscaler.json
+}
+{{- if .Ingress}}
+
+# The controller's own policy for v3.7.1, from its repo (docs/install/iam_policy.json). Take the
+# new one when you upgrade it.
+resource "aws_iam_policy" "lbc" {
+  name   = "${local.cluster}-lbc"
+  policy = file("${path.module}/lbc-policy.json")
+}
+
+resource "aws_iam_role_policy_attachment" "lbc" {
+  role       = aws_iam_role.pod["lbc"].name
+  policy_arn = aws_iam_policy.lbc.arn
+}
+{{- end}}

@@ -28,7 +28,6 @@ func Render(p Plan) (map[string][]byte, error) {
 	jobs := []job{
 		{"STEPS.md", "steps.md.tmpl", p},
 		{".gitignore", "gitignore.tmpl", p},
-		{"modules/platform/main.tf", "module-main.tf.tmpl", p},
 		{"modules/platform/variables.tf", "module-variables.tf.tmpl", p},
 		{"modules/platform/outputs.tf", "module-outputs.tf.tmpl", p},
 	}
@@ -40,6 +39,15 @@ func Render(p Plan) (map[string][]byte, error) {
 			job{"network/main.tf", "network-account-main.tf.tmpl", p},
 			job{"modules/shared-vpc/main.tf", "shared-vpc-main.tf.tmpl", p},
 		)
+	}
+	// One file per concern; a feature that's off gets no file.
+	for name, on := range map[string]bool{
+		"main": true, "network": !p.SharedVPC, "eks": true, "addons": true, "nodes": true, "pod-identity": true,
+		"ingress": p.Ingress(), "rds": p.RDS(), "backups": p.InCluster(),
+	} {
+		if on {
+			jobs = append(jobs, job{"modules/platform/" + name + ".tf", "module-" + name + ".tf.tmpl", p})
+		}
 	}
 	for _, e := range p.Envs {
 		d := envData{Plan: p, Env: e}

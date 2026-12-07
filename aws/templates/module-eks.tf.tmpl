@@ -1,0 +1,104 @@
+locals {
+  cluster = "${var.env}-eks"
+  # Nodes run in 3 zones with HA and in the first one without.
+  node_zones = var.ha ? 3 : 1
+}
+
+# Encrypts Kubernetes Secrets in etcd with a key you control.
+resource "aws_kms_key" "eks_secrets" {
+  description         = "Kubernetes Secrets of ${local.cluster}"
+  enable_key_rotation = true
+
+  lifecycle {
+    prevent_destroy = true # without this key every Secret in the cluster is unreadable
+  }
+}
+
+resource "aws_kms_alias" "eks_secrets" {
+  name          = "alias/${local.cluster}-secrets"
+  target_key_id = aws_kms_key.eks_secrets.id
+}
+
+data "aws_iam_policy_document" "eks_assume" {
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["eks.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "eks" {
+  name               = local.cluster
+  assume_role_policy = data.aws_iam_policy_document.eks_assume.json
+}
+
+resource "aws_iam_role_policy_attachment" "eks" {
+  role       = aws_iam_role.eks.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonEKSClusterPolicy"
+}
+
+data "aws_iam_policy_document" "eks_secrets" {
+  statement {
+    actions   = ["kms:Encrypt", "kms:Decrypt", "kms:ListGrants", "kms:DescribeKey"]
+    resources = [aws_kms_key.eks_secrets.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "eks_secrets" {
+  name   = "secrets-encryption"
+  role   = aws_iam_role.eks.name
+  policy = data.aws_iam_policy_document.eks_secrets.json
+}
+
+# EKS would create this itself, but then keep the logs forever.
+resource "aws_cloudwatch_log_group" "eks" {
+  name              = "/aws/eks/${local.cluster}/cluster"
+  retention_in_days = var.prod ? 90 : 30
+}
+
+resource "aws_eks_cluster" "eks" {
+  name                          = local.cluster
+  role_arn                      = aws_iam_role.eks.arn
+  version                       = var.kubernetes_version
+  deletion_protection           = true
+  bootstrap_self_managed_addons = false # the add-ons below are managed by EKS instead
+  enabled_cluster_log_types     = ["audit", "authenticator"]
+
+  # Who may use the cluster is set with EKS access entries (IAM), not the aws-auth ConfigMap.
+  # Whoever runs the first apply becomes cluster admin.
+  access_config {
+    authentication_mode                         = "API"
+    bootstrap_cluster_creator_admin_permissions = true
+  }
+
+  vpc_config {
+    subnet_ids              = local.control_plane_subnets
+    endpoint_private_access = true # nodes stay inside the VPC
+    endpoint_public_access  = true # kubectl without a VPN, gated by IAM and the ranges below
+    public_access_cidrs     = var.kubectl_cidrs
+  }
+
+  kubernetes_network_config {
+    service_ipv4_cidr = "{{servicesRange}}" # outside the VPC, never routed
+  }
+
+  encryption_config {
+    resources = ["secrets"]
+    provider {
+      key_arn = aws_kms_key.eks_secrets.arn
+    }
+  }
+
+  # At the end of standard support EKS upgrades the cluster instead of charging 6x for extended support.
+  upgrade_policy {
+    support_type = "STANDARD"
+  }
+
+  depends_on = [
+    aws_iam_role_policy_attachment.eks,
+    aws_iam_role_policy.eks_secrets,
+    aws_cloudwatch_log_group.eks,
+  ]
+}

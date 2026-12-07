@@ -109,7 +109,7 @@ func TestRenderComponents(t *testing.T) {
 			setHTTPS(&a, tt.ingress)
 			files := render(t, a)
 
-			module := files["modules/platform/main.tf"]
+			module := moduleTF(files)
 			for _, s := range tt.want {
 				if !bytes.Contains(module, []byte(s)) {
 					t.Errorf("module missing %s", s)
@@ -414,7 +414,7 @@ func checkInvariants(t *testing.T, a plan.Answers, p gcp.Plan) {
 // GKE rejects maintenance policies with less than 48h of availability in any 32-day window.
 // The window recurs on 2 days a week (prod weekends, others Tue/Wed); any 32 days hold at least 8 of them.
 func TestMaintenanceWindowAllows48Hours(t *testing.T) {
-	module := string(render(t, answers())["modules/platform/main.tf"])
+	module := string(moduleTF(render(t, answers())))
 
 	times := regexp.MustCompile(`(?:start|end)_time\s*=\s*"(\d{4}-[^"]+)"`).FindAllStringSubmatch(module, -1)
 	if len(times) != 2 || !strings.Contains(module, `var.prod ? "FREQ=WEEKLY;BYDAY=SA,SU" : "FREQ=WEEKLY;BYDAY=TU,WE"`) {
@@ -689,7 +689,7 @@ func TestRenderSharedVPC(t *testing.T) {
 				}
 			}
 
-			module := string(files["modules/platform/main.tf"])
+			module := string(moduleTF(files))
 			for _, s := range []string{"google_compute_network\"", "google_compute_subnetwork\"", "google_compute_router", "google_compute_firewall", "google_service_networking_connection"} {
 				if strings.Contains(module, s) {
 					t.Errorf("platform module still contains %s", s)
@@ -705,7 +705,7 @@ func TestRenderSharedVPC(t *testing.T) {
 	if _, ok := files["network/main.tf"]; ok {
 		t.Error("network/main.tf rendered without Shared VPC")
 	}
-	if !bytes.Contains(files["modules/platform/main.tf"], []byte(`google_compute_network" "vpc"`)) {
+	if !bytes.Contains(moduleTF(files), []byte(`google_compute_network" "vpc"`)) {
 		t.Error("platform module lost its VPC without Shared VPC")
 	}
 }
@@ -835,7 +835,7 @@ func TestProdFlagNotName(t *testing.T) {
 	a.Envs[1].Name, a.Envs[1].Prod = "prod", false // named prod, but not marked
 	files := render(t, a)
 
-	main := string(files["modules/platform/main.tf"])
+	main := string(moduleTF(files))
 	if !strings.Contains(main, `channel = var.prod ? "STABLE" : "REGULAR"`) || strings.Contains(main, `"prod"`) {
 		t.Error("module should key prod behavior on var.prod, not the env name")
 	}
@@ -859,7 +859,7 @@ func TestProdFlagNotName(t *testing.T) {
 
 func TestHardening(t *testing.T) {
 	files := render(t, answers())
-	main, gw, steps := string(files["modules/platform/main.tf"]), string(files["k8s/prod/gateway.yaml"]), string(files["STEPS.md"])
+	main, gw, steps := string(moduleTF(files)), string(files["k8s/prod/gateway.yaml"]), string(files["STEPS.md"])
 	if strings.Count(main, "prevent_destroy = true") != 2 { // NAT IPs, ingress IP; the KMS key is in kms/<env>
 		t.Error("NAT IPs and ingress IP should both have prevent_destroy")
 	}
@@ -927,7 +927,7 @@ func TestRenderKMSRoot(t *testing.T) {
 			t.Errorf("kms/prod/main.tf missing %s", s)
 		}
 	}
-	if module := string(files["modules/platform/main.tf"]); !strings.Contains(module, "keyRings/${var.env}-gke") {
+	if module := string(moduleTF(files)); !strings.Contains(module, "keyRings/${var.env}-gke") {
 		t.Error("module doesn't look up the key ring kms/<env> creates")
 	}
 
@@ -938,4 +938,16 @@ func TestRenderKMSRoot(t *testing.T) {
 	if strings.Contains(steps, "use a new key ring name") {
 		t.Error("STEPS.md still has the old key ring teardown workaround")
 	}
+}
+
+// moduleTF joins the platform module's resource files, which are split by concern.
+func moduleTF(files map[string][]byte) []byte {
+	var b []byte
+	for path, f := range files {
+		dir, name := filepath.Split(path)
+		if dir == "modules/platform/" && filepath.Ext(name) == ".tf" && name != "variables.tf" && name != "outputs.tf" {
+			b = append(b, f...)
+		}
+	}
+	return b
 }

@@ -1,0 +1,154 @@
+data "aws_iam_policy_document" "node_assume" {
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["ec2.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "node" {
+  name               = "${local.cluster}-node"
+  assume_role_policy = data.aws_iam_policy_document.node_assume.json
+}
+
+resource "aws_iam_role_policy_attachment" "node" {
+  for_each = toset([
+    "AmazonEKSWorkerNodePolicy",
+    "AmazonEKS_CNI_Policy",
+    "AmazonEC2ContainerRegistryPullOnly",
+  ])
+  role       = aws_iam_role.node.name
+  policy_arn = "arn:aws:iam::aws:policy/${each.value}"
+}
+
+# No image here, so EKS picks its own and its max pods per node. A hop limit of 1 keeps pods
+# away from the node's credentials; they get their own through Pod Identity.
+resource "aws_launch_template" "node" {
+  name                   = "${local.cluster}-node"
+  update_default_version = true
+
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 1
+  }
+
+  block_device_mappings {
+    device_name = "/dev/xvda"
+    ebs {
+      volume_type = "gp3"
+      volume_size = 100
+      encrypted   = true
+    }
+  }
+
+  dynamic "tag_specifications" {
+    for_each = toset(["instance", "volume"])
+    content {
+      resource_type = tag_specifications.value
+      tags          = { Name = "${local.cluster}-node", env = var.env } # the provider's default tags don't reach these
+    }
+  }
+}
+
+# One group per zone, so the autoscaler can add a node in the zone a pod's disk is in.
+resource "aws_eks_node_group" "app" {
+  count           = local.node_zones
+  node_group_name = "app-${count.index + 1}"
+  cluster_name    = aws_eks_cluster.eks.name
+  node_role_arn   = aws_iam_role.node.arn
+  subnet_ids      = [local.private_subnets[count.index]]
+  version         = aws_eks_cluster.eks.version
+  ami_type        = "AL2023_x86_64_STANDARD"
+  instance_types  = var.node_machine_types
+  capacity_type   = var.node_spot ? "SPOT" : "ON_DEMAND"
+
+  launch_template {
+    id      = aws_launch_template.node.id
+    version = aws_launch_template.node.latest_version
+  }
+
+  scaling_config {
+    min_size     = var.node_min / local.node_zones
+    max_size     = var.node_max / local.node_zones
+    desired_size = var.node_min / local.node_zones
+  }
+
+  update_config {
+    max_unavailable = 1
+  }
+
+  node_repair_config {
+    enabled = true
+  }
+
+  lifecycle {
+    ignore_changes = [scaling_config[0].desired_size] # the cluster autoscaler's job
+  }
+
+  depends_on = [
+    aws_iam_role_policy_attachment.node,
+    aws_eks_addon.vpc_cni,
+    aws_eks_addon.before_nodes,
+{{- if not .SharedVPC}}
+    aws_route.private, # nodes need the NAT route to pull images and join
+    aws_route_table_association.private,
+{{- end}}
+  ]
+}
+{{- if .InCluster}}
+
+# Dedicated, tainted nodes so {{.Engine}} doesn't fight app pods for CPU, memory and disk I/O.
+# One per zone: 3 with HA (one per replica), 1 without.
+resource "aws_eks_node_group" "{{.Workload}}" {
+  count           = local.node_zones
+  node_group_name = "{{.Workload}}-${count.index + 1}"
+  cluster_name    = aws_eks_cluster.eks.name
+  node_role_arn   = aws_iam_role.node.arn
+  subnet_ids      = [local.private_subnets[count.index]]
+  version         = aws_eks_cluster.eks.version
+  ami_type        = "AL2023_x86_64_STANDARD"
+  instance_types  = [var.db_machine_type]
+
+  launch_template {
+    id      = aws_launch_template.node.id
+    version = aws_launch_template.node.latest_version
+  }
+
+  scaling_config {
+    min_size     = 1
+    max_size     = 1
+    desired_size = 1
+  }
+
+  update_config {
+    max_unavailable = 1
+  }
+
+  node_repair_config {
+    enabled = true
+  }
+
+  taint {
+    key    = "dedicated"
+    value  = "{{.Workload}}"
+    effect = "NO_SCHEDULE"
+  }
+
+  labels = {
+    workload = "{{.Workload}}"
+  }
+
+  depends_on = [
+    aws_iam_role_policy_attachment.node,
+    aws_eks_addon.vpc_cni,
+    aws_eks_addon.before_nodes,
+{{- if not .SharedVPC}}
+    aws_route.private, # nodes need the NAT route to pull images and join
+    aws_route_table_association.private,
+{{- end}}
+  ]
+}
+{{- end}}

@@ -176,7 +176,7 @@ func TestRenderComponents(t *testing.T) {
 			setHTTPS(&a, tt.https)
 			files := render(t, a)
 
-			module := files["modules/platform/main.tf"]
+			module := moduleTF(files)
 			for _, s := range tt.want {
 				if !bytes.Contains(module, []byte(s)) {
 					t.Errorf("module missing %s", s)
@@ -208,7 +208,7 @@ func TestSharedVPC(t *testing.T) {
 	a.SharedVPC = true
 	files := render(t, a)
 
-	network, shared, module := string(files["network/main.tf"]), string(files["modules/shared-vpc/main.tf"]), string(files["modules/platform/main.tf"])
+	network, shared, module := string(files["network/main.tf"]), string(files["modules/shared-vpc/main.tf"]), string(moduleTF(files))
 	for _, s := range []string{`profile = "acme-net"`, "account_id = data.aws_caller_identity.dev.account_id", "account_id = data.aws_caller_identity.prod.account_id"} {
 		if !strings.Contains(network, s) {
 			t.Errorf("network/main.tf missing %s", s)
@@ -352,7 +352,7 @@ func TestStepsMachineTypeZones(t *testing.T) {
 	a := answers()
 	a.Database = plan.DatabaseNone
 	files := render(t, a)
-	steps, module := string(files["STEPS.md"]), string(files["modules/platform/main.tf"])
+	steps, module := string(files["STEPS.md"]), string(moduleTF(files))
 	for _, zone := range []string{"use1-az3", "cac1-az3"} {
 		if !strings.Contains(steps, zone) || !strings.Contains(module, zone) {
 			t.Errorf("%s isn't left out in both STEPS.md and the module", zone)
@@ -369,4 +369,16 @@ func TestStepsMachineTypeZones(t *testing.T) {
 	if steps := string(render(t, a)["STEPS.md"]); !strings.Contains(steps, "for P in acme-net; do") {
 		t.Error("with Shared VPC the network account picks the zones")
 	}
+}
+
+// moduleTF joins the platform module's resource files, which are split by concern.
+func moduleTF(files map[string][]byte) []byte {
+	var b []byte
+	for path, f := range files {
+		dir, name := filepath.Split(path)
+		if dir == "modules/platform/" && filepath.Ext(name) == ".tf" && name != "variables.tf" && name != "outputs.tf" {
+			b = append(b, f...)
+		}
+	}
+	return b
 }

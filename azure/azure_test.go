@@ -202,7 +202,7 @@ func TestRenderComponents(t *testing.T) {
 			setHTTPS(&a, tt.https)
 			files := render(t, a)
 
-			module := files["modules/platform/main.tf"]
+			module := moduleTF(files)
 			for _, s := range tt.want {
 				if !bytes.Contains(module, []byte(s)) {
 					t.Errorf("module missing %s", s)
@@ -261,7 +261,7 @@ func TestPlaceholders(t *testing.T) {
 func TestSpot(t *testing.T) {
 	a := answers()
 	files := render(t, a)
-	if !strings.Contains(string(files["STEPS.md"]), "app pods in dev need this") || !strings.Contains(string(files["modules/platform/main.tf"]), "only_critical_addons_enabled = !var.node_spot") {
+	if !strings.Contains(string(files["STEPS.md"]), "app pods in dev need this") || !strings.Contains(string(moduleTF(files)), "only_critical_addons_enabled = !var.node_spot") {
 		t.Error("Spot envs need a toleration and an open system pool")
 	}
 	a.Envs[0].Spot = false
@@ -391,4 +391,16 @@ func TestStepsLists(t *testing.T) {
 			t.Errorf("%s: state sentence is off", tt.db)
 		}
 	}
+}
+
+// moduleTF joins the platform module's resource files, which are split by concern.
+func moduleTF(files map[string][]byte) []byte {
+	var b []byte
+	for path, f := range files {
+		dir, name := filepath.Split(path)
+		if dir == "modules/platform/" && filepath.Ext(name) == ".tf" && name != "variables.tf" && name != "outputs.tf" {
+			b = append(b, f...)
+		}
+	}
+	return b
 }
