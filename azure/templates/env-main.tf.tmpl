@@ -55,6 +55,7 @@ module "platform" {
   name               = "{{.Env.Subscription}}"
   region             = "{{.Plan.Region}}"
   env_cidr           = "{{.Env.CIDR.Env}}"
+  registry_id        = "/subscriptions/${local.subscriptions["{{.Plan.Prefix}}-ops"]}/resourceGroups/ops/providers/Microsoft.ContainerRegistry/registries/{{.Plan.Registry}}"
   flow_logs_account  = "{{.Env.FlowLogsAccount}}"
   ha                 = {{.Env.HA}}
   prod               = {{.Env.Prod}}
@@ -82,10 +83,6 @@ module "platform" {
 
 output "cluster_id" {
   value = module.platform.cluster_id
-}
-
-output "kubelet_object_id" {
-  value = module.platform.kubelet_object_id
 }
 
 output "nat_ip" {

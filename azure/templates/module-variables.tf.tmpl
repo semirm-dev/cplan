@@ -16,6 +16,11 @@ variable "env_cidr" {
   type = string
 }
 
+# The container registry in the ops subscription the nodes pull from.
+variable "registry_id" {
+  type = string
+}
+
 # Storage account for flow logs. Global: 3-24 lowercase letters and digits.
 variable "flow_logs_account" {
   type = string

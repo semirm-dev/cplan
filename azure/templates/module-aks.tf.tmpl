@@ -127,6 +127,14 @@ resource "azurerm_kubernetes_cluster" "aks" {
   ]
 }
 
+# Nodes pull images from the one registry every env shares, created at bootstrap.
+resource "azurerm_role_assignment" "acr_pull" {
+  scope                = var.registry_id
+  role_definition_name = "AcrPull"
+  principal_id         = azurerm_kubernetes_cluster.aks.kubelet_identity[0].object_id
+  principal_type       = "ServicePrincipal"
+}
+
 # One pool per zone, so the autoscaler can add a node in the zone a pod's disk is in.
 resource "azurerm_kubernetes_cluster_node_pool" "app" {
   count                       = length(local.zones)

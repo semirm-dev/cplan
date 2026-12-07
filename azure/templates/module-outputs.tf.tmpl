@@ -2,11 +2,6 @@ output "cluster_id" {
   value = azurerm_kubernetes_cluster.aks.id
 }
 
-# The nodes pull images as this identity.
-output "kubelet_object_id" {
-  value = azurerm_kubernetes_cluster.aks.kubelet_identity[0].object_id
-}
-
 # Give this to partners who need to allowlist your egress.
 output "nat_ip" {
   value = azurerm_public_ip.nat.ip_address

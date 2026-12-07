@@ -5,11 +5,19 @@ resource "google_service_account" "gke_nodes" {
   depends_on = [google_project_service.apis]
 }
 
-# Logging, monitoring and the rest nodes need. Image pulls are granted on the registry in {{.Prefix}}-ops (STEPS.md).
 resource "google_project_iam_member" "gke_nodes" {
   project = var.project_id
   role    = "roles/container.defaultNodeServiceAccount"
   member  = "serviceAccount:${google_service_account.gke_nodes.email}"
+}
+
+# Nodes pull images from the one repository every env shares, created at bootstrap.
+resource "google_artifact_registry_repository_iam_member" "gke_nodes" {
+  project    = "{{.Prefix}}-ops"
+  location   = var.region
+  repository = "apps"
+  role       = "roles/artifactregistry.reader"
+  member     = "serviceAccount:${google_service_account.gke_nodes.email}"
 }
 
 resource "google_container_cluster" "gke" {

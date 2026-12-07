@@ -871,7 +871,7 @@ func TestHardening(t *testing.T) {
 		t.Error("app.yaml should let pods in the namespace reach each other")
 	}
 	for _, s := range []string{"gcloud auth application-default login", "--public-access-prevention", ".terraform.lock.hcl", "?ref=v1.2.0",
-		"gcloud billing budgets create", "--filter-projects=projects/acme-prod", "--member=serviceAccount:prod-gke-nodes@acme-prod.iam.gserviceaccount.com",
+		"gcloud billing budgets create", "--filter-projects=projects/acme-prod",
 		"Workload Identity Federation", "flow_sampling", "prod runs `e2` machines"} {
 		if !strings.Contains(steps, s) {
 			t.Errorf("STEPS.md missing %q", s)
@@ -951,4 +951,18 @@ func moduleTF(files map[string][]byte) []byte {
 		}
 	}
 	return b
+}
+
+func TestRegistryPullGrantedByTerraform(t *testing.T) {
+	files := render(t, answers())
+	if m := moduleTF(files); !bytes.Contains(m, []byte(`google_artifact_registry_repository_iam_member" "gke_nodes"`)) || !bytes.Contains(m, []byte(`project    = "acme-ops"`)) {
+		t.Error("module doesn't let the nodes read the shared registry")
+	}
+	steps := string(files["STEPS.md"])
+	if strings.Contains(steps, "add-iam-policy-binding apps") {
+		t.Error("STEPS.md still grants registry access by hand")
+	}
+	if strings.Index(steps, "repositories create apps") > strings.Index(steps, "terraform -chdir=envs/dev apply") {
+		t.Error("STEPS.md creates the registry after the first env apply needs it")
+	}
 }

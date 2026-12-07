@@ -405,3 +405,20 @@ func moduleTF(files map[string][]byte) []byte {
 	}
 	return b
 }
+
+func TestRegistryPullGrantedByTerraform(t *testing.T) {
+	files := render(t, answers())
+	if !bytes.Contains(moduleTF(files), []byte(`role_definition_name = "AcrPull"`)) {
+		t.Error("module doesn't let the nodes pull from the shared registry")
+	}
+	if !bytes.Contains(files["subscriptions.json"], []byte(`"acme-ops"`)) || !bytes.Contains(files["envs/prod/main.tf"], []byte(`local.subscriptions["acme-ops"]`)) {
+		t.Error("the ops subscription ID isn't recorded or used for the registry")
+	}
+	steps := string(files["STEPS.md"])
+	if strings.Contains(steps, "kubelet_object_id") {
+		t.Error("STEPS.md still grants AcrPull by hand")
+	}
+	if strings.Index(steps, "az acr create") > strings.Index(steps, "terraform -chdir=envs/dev apply") {
+		t.Error("STEPS.md creates the registry after the first env apply needs it")
+	}
+}

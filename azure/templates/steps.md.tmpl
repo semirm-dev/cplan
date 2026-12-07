@@ -77,8 +77,8 @@ Azure calls a subscription by its ID, so write the IDs down once. Run everything
 
 ```bash
 az login
-az account list --output json --query '{
-{{- range $i, $e := .Envs}}{{if $i}}, {{end}}"{{$e.Subscription}}": [?name==`"{{$e.Subscription}}"`].id | [0]{{end}}}' > subscriptions.json
+az account list --output json --query '{"{{.Prefix}}-ops": [?name==`"{{.Prefix}}-ops"`].id | [0]
+{{- range .Envs}}, "{{.Subscription}}": [?name==`"{{.Subscription}}"`].id | [0]{{end}}}' > subscriptions.json
 cat subscriptions.json   # check: an ID for each, no null
 ```
 
@@ -98,6 +98,14 @@ az storage container-rm create --name tfstate --storage-account {{.StateAccount}
 az role assignment create --role "Storage Blob Data Contributor" --assignee "$(az ad signed-in-user show --query id --output tsv)" \
   --scope "$(az storage account show --name {{.StateAccount}} --resource-group ops --subscription {{.Prefix}}-ops --query id --output tsv)"
 ```
+
+**Container images.** One registry in `{{.Prefix}}-ops` serves every env, so the image you tested in stg is the exact one prod runs. Each env's apply lets its nodes pull from it. Its name is global too:
+
+```bash
+az acr create --name {{.Registry}} --resource-group ops --location {{.Region}} --sku Standard --admin-enabled false --subscription {{.Prefix}}-ops
+```
+
+Images are then `{{.Registry}}.azurecr.io/web:<tag>`. Whoever applies an env needs to hand out roles on this registry (Owner, User Access Administrator or Role Based Access Control Administrator), since that apply grants the pull access; as Owner you can.
 
 **Network Watcher**, which writes the flow logs. Azure allows one per region and subscription, so it's not in Terraform:
 
@@ -133,18 +141,6 @@ terraform -chdir=envs/{{.Name}} apply tfplan
 {{end}}
 Commit the `.terraform.lock.hcl` that `init` writes in each root, so everyone runs the same provider versions.
 
-**Container images.** One registry in `{{.Prefix}}-ops` serves every env, so the image you tested in stg is the exact one prod runs. Its name is global too:
-
-```bash
-az acr create --name {{.Registry}} --resource-group ops --location {{.Region}} --sku Standard --admin-enabled false --subscription {{.Prefix}}-ops
-ACR=$(az acr show --name {{.Registry}} --subscription {{.Prefix}}-ops --query id --output tsv)
-{{- range .Envs}}
-az role assignment create --role AcrPull --scope "$ACR" --assignee-principal-type ServicePrincipal \
-  --assignee-object-id "$(terraform -chdir=envs/{{.Name}} output -raw kubelet_object_id)"
-{{- end}}
-```
-
-Images are then `{{.Registry}}.azurecr.io/web:<tag>`.
 {{- if .Ingress}}
 
 ## {{step}}. DNS

@@ -117,6 +117,15 @@ gcloud storage buckets create gs://{{.StateBucket}} --project={{.Prefix}}-ops --
 gcloud storage buckets update gs://{{.StateBucket}} --versioning
 ```
 
+**Container images.** One Docker repository in `{{.Prefix}}-ops` serves every env, so the image you tested in stg is the exact one prod runs. Each env's apply gives its nodes read access to it:
+
+```bash
+gcloud services enable artifactregistry.googleapis.com --project={{.Prefix}}-ops
+gcloud artifacts repositories create apps --project={{.Prefix}}-ops --location={{.Region}} --repository-format=docker
+```
+
+Images are then `{{.Region}}-docker.pkg.dev/{{.Prefix}}-ops/apps/<image>:<tag>`. Whoever applies an env needs `roles/artifactregistry.admin` on this repository, since that apply grants the read access; as project owner you have it.
+
 If you have an org, also set the org policies `compute.skipDefaultNetworkCreation` and `compute.vmExternalIpAccess` (deny).
 
 ## {{step}}. Apply each environment
@@ -155,18 +164,6 @@ gcloud compute firewall-rules list --project=$P --filter=network:default --forma
 gcloud compute networks delete default --project=$P --quiet
 ```
 
-**Container images.** One Docker repository in `{{.Prefix}}-ops` serves every env, so the image you tested in stg is the exact one prod runs. Each env's node service account gets read access:
-
-```bash
-gcloud services enable artifactregistry.googleapis.com --project={{.Prefix}}-ops
-gcloud artifacts repositories create apps --project={{.Prefix}}-ops --location={{.Region}} --repository-format=docker
-{{- range .Envs}}
-gcloud artifacts repositories add-iam-policy-binding apps --project={{$.Prefix}}-ops --location={{$.Region}} \
-  --member=serviceAccount:{{.Name}}-gke-nodes@{{.Project}}.iam.gserviceaccount.com --role=roles/artifactregistry.reader
-{{- end}}
-```
-
-Images are then `{{.Region}}-docker.pkg.dev/{{.Prefix}}-ops/apps/<image>:<tag>`.
 {{- if .Ingress}}
 
 ## {{step}}. DNS
