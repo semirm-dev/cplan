@@ -12,6 +12,7 @@ import (
 
 	"cplan/aws"
 	"cplan/plan"
+	"cplan/tfdep"
 )
 
 func answers() plan.Answers {
@@ -248,6 +249,11 @@ func TestSteps(t *testing.T) {
 			t.Errorf("step missing: %q", title)
 		}
 	}
+	for _, want := range []string{"\n## Before you apply a change", "https://github.com/semirm-dev/cplan/releases/latest)", "```sh\ntfdep .\n```"} {
+		if !strings.Contains(steps, want) {
+			t.Errorf("tfdep section missing: %q", want)
+		}
+	}
 }
 
 // Nothing Google-specific may leak from the gcp templates these started from.
@@ -269,6 +275,37 @@ func TestNoGCPLeftovers(t *testing.T) {
 	}
 }
 
+// variants are the answer combinations the Terraform tests render.
+var variants = map[string]func(*plan.Answers){
+	"rds+https":       func(a *plan.Answers) {},
+	"rds-mysql":       func(a *plan.Answers) { a.Database = plan.DatabaseManagedMySQL; setHTTPS(a, false) },
+	"cnpg":            func(a *plan.Answers) { a.Database = plan.DatabaseCNPG; setHTTPS(a, false) },
+	"moco+https":      func(a *plan.Answers) { a.Database = plan.DatabaseMOCO },
+	"minimal":         func(a *plan.Answers) { a.Database = plan.DatabaseNone; setHTTPS(a, false) },
+	"https-prod-only": func(a *plan.Answers) { a.Envs[0].HTTPS, a.Envs[1].HTTPS = false, false },
+	"shared":          func(a *plan.Answers) { a.SharedVPC = true },
+	"shared-minimal":  func(a *plan.Answers) { a.Database, a.SharedVPC = plan.DatabaseNone, true; setHTTPS(a, false) },
+	"shared-moco":     func(a *plan.Answers) { a.Database, a.SharedVPC = plan.DatabaseMOCO, true },
+}
+
+// TestDependsOn checks that no rendered resource starts before the IAM grants or
+// APIs it needs. It reads the files only, so it runs with -short too.
+func TestDependsOn(t *testing.T) {
+	for name, mutate := range variants {
+		t.Run(name, func(t *testing.T) {
+			a := answers()
+			mutate(&a)
+			findings, err := tfdep.Check(render(t, a))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range findings {
+				t.Error(f)
+			}
+		})
+	}
+}
+
 // TestTerraformValidate runs the real terraform binary on the output. It downloads
 // the aws provider once, so it's skipped with -short or without terraform.
 func TestTerraformValidate(t *testing.T) {
@@ -280,18 +317,6 @@ func TestTerraformValidate(t *testing.T) {
 	}
 
 	cache := t.TempDir()
-	variants := map[string]func(*plan.Answers){
-		"rds+https":       func(a *plan.Answers) {},
-		"rds-mysql":       func(a *plan.Answers) { a.Database = plan.DatabaseManagedMySQL; setHTTPS(a, false) },
-		"cnpg":            func(a *plan.Answers) { a.Database = plan.DatabaseCNPG; setHTTPS(a, false) },
-		"moco+https":      func(a *plan.Answers) { a.Database = plan.DatabaseMOCO },
-		"minimal":         func(a *plan.Answers) { a.Database = plan.DatabaseNone; setHTTPS(a, false) },
-		"https-prod-only": func(a *plan.Answers) { a.Envs[0].HTTPS, a.Envs[1].HTTPS = false, false },
-		"shared":          func(a *plan.Answers) { a.SharedVPC = true },
-		"shared-minimal":  func(a *plan.Answers) { a.Database, a.SharedVPC = plan.DatabaseNone, true; setHTTPS(a, false) },
-		"shared-moco":     func(a *plan.Answers) { a.Database, a.SharedVPC = plan.DatabaseMOCO, true },
-	}
-
 	for name, mutate := range variants {
 		t.Run(name, func(t *testing.T) {
 			a := answers()

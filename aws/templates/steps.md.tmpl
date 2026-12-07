@@ -450,3 +450,11 @@ curl -s https://{{.Hostname}}/healthz
 - The StorageClass uses `reclaimPolicy: Retain`, so deleting the database leaves its disks behind. Clean them up on purpose with `kubectl get pv` and `aws ec2 describe-volumes`.
 {{- end}}
 - **Tearing an env down:** {{if .Ingress}}delete the Gateway first (`kubectl delete gateway -n infra external`) and wait until its load balancer is gone, since Terraform doesn't know about it and can't delete the network under it. Then set{{else}}set{{end}} `deletion_protection = false` on the cluster{{if .RDS}} and the database{{end}} in the module, apply, and run `terraform destroy`. The KMS key and the NAT IPs have `prevent_destroy`: `terraform state rm` them to keep them, or remove the lifecycle block to let them go. The flow logs bucket can't be deleted while it holds logs: empty it first (S3 console → Empty), and again if the destroy still stops on it, since the last logs arrive late.{{if .InCluster}} The backup bucket refuses to be deleted while it holds backups; empty it first if you really mean it.{{end}}
+
+## Before you apply a change
+
+After you edit the Terraform, check that every resource waits for the IAM grants and APIs it needs. A missing `depends_on` passes `plan` and often `apply`, and fails on a fresh env. Download `tfdep` for your OS from [the latest cplan release](https://github.com/semirm-dev/cplan/releases/latest), then run:
+
+```sh
+tfdep .
+```

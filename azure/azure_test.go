@@ -13,6 +13,7 @@ import (
 
 	"cplan/azure"
 	"cplan/plan"
+	"cplan/tfdep"
 )
 
 func answers() plan.Answers {
@@ -279,6 +280,11 @@ func TestSteps(t *testing.T) {
 			t.Errorf("step missing: %q", title)
 		}
 	}
+	for _, want := range []string{"\n## Before you apply a change", "https://github.com/semirm-dev/cplan/releases/latest)", "```sh\ntfdep .\n```"} {
+		if !strings.Contains(steps, want) {
+			t.Errorf("tfdep section missing: %q", want)
+		}
+	}
 }
 
 // Nothing from the AWS templates these started from, or from GCP, may leak.
@@ -298,6 +304,34 @@ func TestNoOtherClouds(t *testing.T) {
 	}
 }
 
+// variants are the answer combinations the Terraform tests render.
+var variants = map[string]func(*plan.Answers){
+	"managed+https":   func(a *plan.Answers) {},
+	"managed-mysql":   func(a *plan.Answers) { a.Database = plan.DatabaseManagedMySQL; setHTTPS(a, false) },
+	"cnpg":            func(a *plan.Answers) { a.Database = plan.DatabaseCNPG; setHTTPS(a, false) },
+	"moco+https":      func(a *plan.Answers) { a.Database = plan.DatabaseMOCO },
+	"minimal":         func(a *plan.Answers) { a.Database = plan.DatabaseNone; setHTTPS(a, false) },
+	"https-prod-only": func(a *plan.Answers) { a.Envs[0].HTTPS, a.Envs[1].HTTPS = false, false },
+}
+
+// TestDependsOn checks that no rendered resource starts before the IAM grants or
+// APIs it needs. It reads the files only, so it runs with -short too.
+func TestDependsOn(t *testing.T) {
+	for name, mutate := range variants {
+		t.Run(name, func(t *testing.T) {
+			a := answers()
+			mutate(&a)
+			findings, err := tfdep.Check(render(t, a))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range findings {
+				t.Error(f)
+			}
+		})
+	}
+}
+
 // TestTerraformValidate runs the real terraform binary on the output. It downloads
 // the azurerm provider once, so it's skipped with -short or without terraform.
 func TestTerraformValidate(t *testing.T) {
@@ -309,15 +343,6 @@ func TestTerraformValidate(t *testing.T) {
 	}
 
 	cache := t.TempDir()
-	variants := map[string]func(*plan.Answers){
-		"managed+https":   func(a *plan.Answers) {},
-		"managed-mysql":   func(a *plan.Answers) { a.Database = plan.DatabaseManagedMySQL; setHTTPS(a, false) },
-		"cnpg":            func(a *plan.Answers) { a.Database = plan.DatabaseCNPG; setHTTPS(a, false) },
-		"moco+https":      func(a *plan.Answers) { a.Database = plan.DatabaseMOCO },
-		"minimal":         func(a *plan.Answers) { a.Database = plan.DatabaseNone; setHTTPS(a, false) },
-		"https-prod-only": func(a *plan.Answers) { a.Envs[0].HTTPS, a.Envs[1].HTTPS = false, false },
-	}
-
 	for name, mutate := range variants {
 		t.Run(name, func(t *testing.T) {
 			a := answers()

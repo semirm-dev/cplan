@@ -15,6 +15,7 @@ import (
 
 	"cplan/gcp"
 	"cplan/plan"
+	"cplan/tfdep"
 )
 
 func answers() plan.Answers {
@@ -144,6 +145,47 @@ func TestStepsAreNumberedInOrder(t *testing.T) {
 			t.Errorf("step %d missing: %q", i+1, title)
 		}
 	}
+	for _, want := range []string{"\n## Before you apply a change", "https://github.com/semirm-dev/cplan/releases/latest)", "```sh\ntfdep .\n```"} {
+		if !strings.Contains(steps, want) {
+			t.Errorf("tfdep section missing: %q", want)
+		}
+	}
+}
+
+// variants are the answer combinations the Terraform tests render.
+var variants = map[string]func(*plan.Answers){
+	"cloudsql+https":  func(a *plan.Answers) {},
+	"cnpg":            func(a *plan.Answers) { a.Database = plan.DatabaseCNPG; setHTTPS(a, false) },
+	"minimal":         func(a *plan.Answers) { a.Database = plan.DatabaseNone; setHTTPS(a, false) },
+	"https-prod-only": func(a *plan.Answers) { a.Envs[0].HTTPS, a.Envs[1].HTTPS = false, false },
+	"shared":          func(a *plan.Answers) { a.SharedVPC = true },
+	"cloudsql-mysql":  func(a *plan.Answers) { a.Database = plan.DatabaseManagedMySQL },
+	"moco":            func(a *plan.Answers) { a.Database = plan.DatabaseMOCO; setHTTPS(a, false) },
+	"shared-minimal":  func(a *plan.Answers) { a.Database, a.SharedVPC = plan.DatabaseNone, true; setHTTPS(a, false) },
+	"node-overrides": func(a *plan.Answers) {
+		a.Database = plan.DatabaseCNPG
+		a.Envs[0].NodeMin, a.Envs[0].NodeMax, a.Envs[0].MaxPods = 1, 10, 32
+		a.Envs[2].NodeMax, a.Envs[2].MaxPods = 9, 110
+	},
+	"shared-max-pods": func(a *plan.Answers) { a.SharedVPC = true; a.Envs[2].MaxPods = 110 },
+}
+
+// TestDependsOn checks that no rendered resource starts before the IAM grants or
+// APIs it needs. It reads the files only, so it runs with -short too.
+func TestDependsOn(t *testing.T) {
+	for name, mutate := range variants {
+		t.Run(name, func(t *testing.T) {
+			a := answers()
+			mutate(&a)
+			findings, err := tfdep.Check(render(t, a))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range findings {
+				t.Error(f)
+			}
+		})
+	}
 }
 
 // TestTerraformValidate runs the real terraform binary on the output. It downloads
@@ -157,23 +199,6 @@ func TestTerraformValidate(t *testing.T) {
 	}
 
 	cache := t.TempDir()
-	variants := map[string]func(*plan.Answers){
-		"cloudsql+https":  func(a *plan.Answers) {},
-		"cnpg":            func(a *plan.Answers) { a.Database = plan.DatabaseCNPG; setHTTPS(a, false) },
-		"minimal":         func(a *plan.Answers) { a.Database = plan.DatabaseNone; setHTTPS(a, false) },
-		"https-prod-only": func(a *plan.Answers) { a.Envs[0].HTTPS, a.Envs[1].HTTPS = false, false },
-		"shared":          func(a *plan.Answers) { a.SharedVPC = true },
-		"cloudsql-mysql":  func(a *plan.Answers) { a.Database = plan.DatabaseManagedMySQL },
-		"moco":            func(a *plan.Answers) { a.Database = plan.DatabaseMOCO; setHTTPS(a, false) },
-		"shared-minimal":  func(a *plan.Answers) { a.Database, a.SharedVPC = plan.DatabaseNone, true; setHTTPS(a, false) },
-		"node-overrides": func(a *plan.Answers) {
-			a.Database = plan.DatabaseCNPG
-			a.Envs[0].NodeMin, a.Envs[0].NodeMax, a.Envs[0].MaxPods = 1, 10, 32
-			a.Envs[2].NodeMax, a.Envs[2].MaxPods = 9, 110
-		},
-		"shared-max-pods": func(a *plan.Answers) { a.SharedVPC = true; a.Envs[2].MaxPods = 110 },
-	}
-
 	for name, mutate := range variants {
 		t.Run(name, func(t *testing.T) {
 			a := answers()

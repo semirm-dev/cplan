@@ -383,3 +383,11 @@ gcloud compute firewall-rules create $ENV-allow-cp-webhooks --project={{if .Shar
 ```
 
 If `SRC` comes back empty, your cluster has no separate control-plane rule. Apply the manifests below anyway: if they go through, you don't need the rule. If they time out, get the range from `gcloud container clusters describe $ENV-gke --location=<location> --project=$P --format='yaml(privateClusterConfig)'`.{{end}}
+
+## Before you apply a change
+
+After you edit the Terraform, check that every resource waits for the IAM grants and APIs it needs. A missing `depends_on` passes `plan` and often `apply`, and fails on a fresh env. Download `tfdep` for your OS from [the latest cplan release](https://github.com/semirm-dev/cplan/releases/latest), then run:
+
+```sh
+tfdep .
+```

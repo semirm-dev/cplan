@@ -142,7 +142,7 @@ resource "google_container_node_pool" "default" {
     }
   }
 
-  depends_on = [google_project_iam_member.gke_nodes]
+  depends_on = [google_project_iam_member.gke_nodes, google_artifact_registry_repository_iam_member.gke_nodes]
 }
 {{- if .InCluster}}
 
@@ -194,6 +194,6 @@ resource "google_container_node_pool" "{{.Workload}}" {
     }
   }
 
-  depends_on = [google_project_iam_member.gke_nodes]
+  depends_on = [google_project_iam_member.gke_nodes, google_artifact_registry_repository_iam_member.gke_nodes]
 }
 {{- end}}

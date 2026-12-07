@@ -379,3 +379,11 @@ curl -s https://{{.Hostname}}/healthz
 - The StorageClass uses `reclaimPolicy: Retain`, so deleting the database leaves its disks behind. Clean them up on purpose with `kubectl get pv` and `az disk list`.
 {{- end}}
 - **Tearing an env down:** the cluster{{if or .FlexibleServer .InCluster}}, the NAT IP{{if .Ingress}}, the load balancer's frontend{{end}} and the {{if .InCluster}}backup account{{else}}database{{end}}{{else if .Ingress}}, the NAT IP and the load balancer's frontend{{else}} and the NAT IP{{end}} have `prevent_destroy`, so `terraform destroy` refuses on purpose. Remove those lifecycle lines from the module first, on a branch: every env shares it. {{if .Ingress}}Delete the Gateway before that (`kubectl delete gateway -n infra external`), so the controller lets go of the load balancer. {{end}}Cancelling the subscription afterwards catches anything left behind.
+
+## Before you apply a change
+
+After you edit the Terraform, check that every resource waits for the IAM grants and APIs it needs. A missing `depends_on` passes `plan` and often `apply`, and fails on a fresh env. Download `tfdep` for your OS from [the latest cplan release](https://github.com/semirm-dev/cplan/releases/latest), then run:
+
+```sh
+tfdep .
+```
