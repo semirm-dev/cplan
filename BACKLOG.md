@@ -12,8 +12,9 @@ Let GitHub Actions (or another CI) deploy without long-lived keys.
   Azure: an app registration per env with a federated credential.
   STEPS.md only mentions it today.
 - Without it, deploys run from someone's laptop with personal credentials.
-- The shared image registry in `<prefix>-ops` is created by gcloud, aws or az commands in STEPS.md
-  (each env grants its own pull access in Terraform); a bootstrap root that creates it would fit here too.
+- Bootstrap (projects, state bucket, image registry) is gcloud, aws or az commands in STEPS.md. A
+  `bootstrap/` Terraform root, applied once with local state and then moved into the bucket it creates,
+  would also create the CI identity above.
 
 ## 2. Basic alerts
 
@@ -64,6 +65,8 @@ module, Cluster.dev). No order.
 - **Multi-region.** The same-size block after each env is already kept free for a second region.
 - **Memorystore, ElastiCache or Azure Managed Redis**, next to the database choice.
 - **Cloud Armor, AWS WAF and Azure WAF rules** on the public entrypoint (rate limiting, basic WAF).
+- **Google provider 8.x.** GCP pins `~> 7.0`. 8.x deprecates `remove_default_node_pool`; its replacement,
+  `initial_node_count = 0`, needs GKE 1.36.4-gke.1469000 or newer.
 
 ## Done
 
@@ -165,3 +168,4 @@ module, Cluster.dev). No order.
   that's off gets no file. GCP's Secrets key lives in `kms/<env>`, applied once, so an env can be destroyed and
   rebuilt. GCP and Azure envs grant their nodes registry pull access in Terraform, so the registry is created at
   bootstrap; Azure's `subscriptions.json` now holds the ops subscription too. New demo GIF.
+- **v0.28.1: AWS creates its image registry at bootstrap**, like GCP and Azure, before the first env apply.
