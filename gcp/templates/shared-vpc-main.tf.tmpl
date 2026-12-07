@@ -9,18 +9,13 @@ terraform {
   }
 }
 
-# The env project that attaches to this network.
-variable "service_project" {
-  type = string
-}
-
 variable "env" {
   type = string
 }
 
-# true: production. Samples more flow logs.
-variable "prod" {
-  type = bool
+# The env project that attaches to this network.
+variable "service_project" {
+  type = string
 }
 
 variable "region" {
@@ -30,6 +25,11 @@ variable "region" {
 # One block (/12 to /19) per env per region. The module cuts it up with cidrsubnet().
 variable "env_cidr" {
   type = string
+}
+
+# true: production. Samples more flow logs.
+variable "prod" {
+  type = bool
 }
 
 variable "nat_ip_count" {

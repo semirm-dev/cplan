@@ -64,6 +64,7 @@ resource "azurerm_subnet" "gateway" {
 
   delegation {
     name = "gateway"
+
     service_delegation {
       name    = "Microsoft.ServiceNetworking/trafficControllers"
       actions = ["Microsoft.Network/virtualNetworks/subnets/join/action"]
@@ -86,6 +87,7 @@ resource "azurerm_subnet" "database" {
 
   delegation {
     name = "database"
+
     service_delegation {
       name    = "Microsoft.{{if .MySQL}}DBforMySQL{{else}}DBforPostgreSQL{{end}}/flexibleServers"
       actions = ["Microsoft.Network/virtualNetworks/subnets/join/action"]
@@ -151,12 +153,13 @@ resource "azurerm_network_watcher_flow_log" "vnet" {
   target_resource_id   = azurerm_virtual_network.vnet.id
   storage_account_id   = azurerm_storage_account.flow_logs.id
   enabled              = true
-  tags                 = var.tags
 
   retention_policy {
     enabled = true
     days    = var.prod ? 90 : 30
   }
+
+  tags = var.tags
 }
 
 # ---------------------------------------------------------------- AKS
@@ -195,18 +198,22 @@ resource "azurerm_kubernetes_cluster" "aks" {
   dns_prefix          = var.name
   kubernetes_version  = var.kubernetes_version
   sku_tier            = var.ha || var.prod ? "Standard" : "Free" # Standard has the uptime SLA
-  tags                = var.tags
 
   # Who may use the cluster is set with Azure roles, see STEPS.md. No local admin account.
   local_account_disabled = true
-  azure_active_directory_role_based_access_control {
-    azure_rbac_enabled = true
-    tenant_id          = azurerm_user_assigned_identity.aks.tenant_id
-  }
 
   # Pods sign in to Azure as their service account, without keys.
   oidc_issuer_enabled       = true
   workload_identity_enabled = true
+
+  # Patches install themselves on Sundays; minor versions are yours to start.
+  automatic_upgrade_channel = "patch"
+  node_os_upgrade_channel   = "NodeImage"
+
+  azure_active_directory_role_based_access_control {
+    azure_rbac_enabled = true
+    tenant_id          = azurerm_user_assigned_identity.aks.tenant_id
+  }
 
   identity {
     type         = "UserAssigned"
@@ -226,11 +233,12 @@ resource "azurerm_kubernetes_cluster" "aks" {
     orchestrator_version         = var.kubernetes_version
     only_critical_addons_enabled = !var.node_spot
     temporary_name_for_rotation  = "systemtmp"
-    tags                         = var.tags
 
     upgrade_settings {
       max_surge = "1"
     }
+
+    tags = var.tags
   }
 
   # Pods get IPs from an overlay that only exists inside the cluster: a /24 per node.
@@ -261,10 +269,6 @@ resource "azurerm_kubernetes_cluster" "aks" {
     balance_similar_node_groups = true # keeps the zones even
   }
 
-  # Patches install themselves on Sundays; minor versions are yours to start.
-  automatic_upgrade_channel = "patch"
-  node_os_upgrade_channel   = "NodeImage"
-
   maintenance_window_auto_upgrade {
     frequency   = "Weekly"
     interval    = 1
@@ -282,6 +286,8 @@ resource "azurerm_kubernetes_cluster" "aks" {
     utc_offset  = "+00:00"
     duration    = 4
   }
+
+  tags = var.tags
 
   lifecycle {
     prevent_destroy = true
@@ -307,7 +313,6 @@ resource "azurerm_kubernetes_cluster_node_pool" "app" {
   min_count                   = var.node_min / length(local.zones)
   max_count                   = var.node_max / length(local.zones)
   temporary_name_for_rotation = "app${count.index + 1}tmp"
-  tags                        = var.tags
 
   # AKS puts this label and taint on Spot nodes by itself; left out, every plan would show a diff.
   priority        = var.node_spot ? "Spot" : "Regular"
@@ -323,6 +328,8 @@ resource "azurerm_kubernetes_cluster_node_pool" "app" {
       max_surge = "1"
     }
   }
+
+  tags = var.tags
 
   lifecycle {
     ignore_changes = [node_count] # the cluster autoscaler's job
@@ -345,11 +352,12 @@ resource "azurerm_kubernetes_cluster_node_pool" "{{.Workload}}" {
   node_labels                 = { workload = "{{.Workload}}" }
   node_taints                 = ["dedicated={{.Workload}}:NoSchedule"]
   temporary_name_for_rotation = "{{.DB}}${count.index + 1}tmp"
-  tags                        = var.tags
 
   upgrade_settings {
     max_surge = "1"
   }
+
+  tags = var.tags
 }
 {{- end}}
 
@@ -477,7 +485,6 @@ resource "azurerm_{{if .MySQL}}mysql{{else}}postgresql{{end}}_flexible_server" "
   version             = "{{if .MySQL}}8.4{{else}}16{{end}}" # minor versions follow automatically
   sku_name            = var.ha ? "GP_Standard_D2ads_v5" : "B_Standard_B2s"
   zone                = "1"
-  tags                = var.tags
 
   administrator_login               = "{{if .MySQL}}mysqladmin{{else}}pgadmin{{end}}"
   administrator_password_wo         = ephemeral.random_password.{{.DB}}.result
@@ -516,6 +523,8 @@ resource "azurerm_{{if .MySQL}}mysql{{else}}postgresql{{end}}_flexible_server" "
     start_minute = 0
   }
 
+  tags = var.tags
+
   lifecycle {
     prevent_destroy = true
     ignore_changes  = [zone, high_availability[0].standby_availability_zone] # they swap in a failover
@@ -552,7 +561,6 @@ resource "azurerm_storage_account" "backups" {
   account_replication_type        = "ZRS"
   allow_nested_items_to_be_public = false
   shared_access_key_enabled       = false # Entra ID only
-  tags                            = var.tags
 
   blob_properties {
     versioning_enabled = true
@@ -565,6 +573,8 @@ resource "azurerm_storage_account" "backups" {
       days = 30
     }
   }
+
+  tags = var.tags
 
   lifecycle {
     prevent_destroy = true

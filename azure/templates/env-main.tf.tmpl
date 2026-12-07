@@ -49,8 +49,8 @@ provider "azurerm" {
 module "platform" {
   source = "../../modules/platform"
 
-  name               = "{{.Env.Subscription}}"
   env                = "{{.Env.Name}}"
+  name               = "{{.Env.Subscription}}"
   region             = "{{.Plan.Region}}"
   env_cidr           = "{{.Env.CIDR.Env}}"
   flow_logs_account  = "{{.Env.FlowLogsAccount}}"

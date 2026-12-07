@@ -1,3 +1,7 @@
+variable "env" {
+  type = string
+}
+
 variable "project_id" {
   type = string
 }
@@ -8,10 +12,6 @@ variable "host_project" {
   type = string
 }
 {{- end}}
-
-variable "env" {
-  type = string
-}
 
 variable "region" {
   type = string
@@ -36,14 +36,6 @@ variable "ha" {
 variable "prod" {
   type = bool
 }
-{{- if .Ingress}}
-
-# Public hostname served by the load balancer; null for an env without HTTPS.
-variable "domain" {
-  type    = string
-  default = null
-}
-{{- end}}
 {{- if not .SharedVPC}}
 
 variable "nat_ip_count" {
@@ -76,6 +68,14 @@ variable "node_max" {
 variable "max_pods_per_node" {
   type = number
 }
+{{- if .Ingress}}
+
+# Public hostname served by the load balancer; null for an env without HTTPS.
+variable "domain" {
+  type    = string
+  default = null
+}
+{{- end}}
 {{- if .InCluster}}
 
 # Machine type for the dedicated {{.Engine}} node pool. Prefer highmem: {{if .MySQL}}the InnoDB buffer pool loves memory{{else}}Postgres loves page cache{{end}}.

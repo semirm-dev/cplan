@@ -162,15 +162,20 @@ resource "google_container_cluster" "gke" {
   name     = "${var.env}-gke"
   location = var.location
 
-  network         = local.network
-  subnetwork      = local.subnetwork
-  networking_mode = "VPC_NATIVE"
+  network                   = local.network
+  subnetwork                = local.subnetwork
+  networking_mode           = "VPC_NATIVE"
+  default_max_pods_per_node = var.max_pods_per_node
+  datapath_provider         = "ADVANCED_DATAPATH" # Dataplane V2, enforces NetworkPolicy
+
+  remove_default_node_pool = true
+  initial_node_count       = 1
+  deletion_protection      = true
 
   ip_allocation_policy {
     cluster_secondary_range_name  = "pods"
     services_secondary_range_name = "services"
   }
-  default_max_pods_per_node = var.max_pods_per_node
 
   private_cluster_config {
     enable_private_nodes    = true
@@ -190,8 +195,6 @@ resource "google_container_cluster" "gke" {
       display_name = "vpc-nodes"
     }
   }
-
-  datapath_provider = "ADVANCED_DATAPATH" # Dataplane V2, enforces NetworkPolicy
 
   database_encryption {
     state    = "ENCRYPTED"
@@ -218,10 +221,6 @@ resource "google_container_cluster" "gke" {
       recurrence = var.prod ? "FREQ=WEEKLY;BYDAY=SA,SU" : "FREQ=WEEKLY;BYDAY=TU,WE"
     }
   }
-
-  remove_default_node_pool = true
-  initial_node_count       = 1
-  deletion_protection      = true
 
   depends_on = [google_project_service.apis, google_kms_crypto_key_iam_member.gke_secrets]
 }
@@ -302,10 +301,6 @@ resource "google_container_node_pool" "{{.Workload}}" {
     oauth_scopes    = ["https://www.googleapis.com/auth/cloud-platform"]
     tags            = [local.node_tag]
 
-    labels = {
-      workload = "{{.Workload}}"
-    }
-
     taint {
       key    = "dedicated"
       value  = "{{.Workload}}"
@@ -319,6 +314,10 @@ resource "google_container_node_pool" "{{.Workload}}" {
     shielded_instance_config {
       enable_secure_boot          = true
       enable_integrity_monitoring = true
+    }
+
+    labels = {
+      workload = "{{.Workload}}"
     }
   }
 
@@ -447,6 +446,7 @@ resource "google_certificate_manager_certificate" "app" {
   count = var.domain == null ? 0 : 1
 
   name = "${var.env}-app-cert"
+
   managed {
     domains            = [var.domain]
     dns_authorizations = [google_certificate_manager_dns_authorization.app[0].id]

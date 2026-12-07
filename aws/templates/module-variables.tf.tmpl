@@ -1,9 +1,9 @@
-# Account name, the start of bucket names.
-variable "account" {
+variable "env" {
   type = string
 }
 
-variable "env" {
+# Account name, the start of bucket names.
+variable "account" {
   type = string
 }
 {{- if not .SharedVPC}}
@@ -40,14 +40,6 @@ variable "kubectl_cidrs" {
   type    = list(string)
   default = ["0.0.0.0/0"]
 }
-{{- if .Ingress}}
-
-# Public hostname served by the load balancer; null for an env without HTTPS.
-variable "domain" {
-  type    = string
-  default = null
-}
-{{- end}}
 
 # More than one only with Spot, all the same size: the autoscaler assumes equal nodes.
 variable "node_machine_types" {
@@ -66,6 +58,14 @@ variable "node_min" {
 variable "node_max" {
   type = number
 }
+{{- if .Ingress}}
+
+# Public hostname served by the load balancer; null for an env without HTTPS.
+variable "domain" {
+  type    = string
+  default = null
+}
+{{- end}}
 {{- if .InCluster}}
 
 # Machine type for the dedicated {{.Engine}} nodes. Prefer the r families: {{if .MySQL}}the InnoDB buffer pool loves memory{{else}}Postgres loves page cache{{end}}.

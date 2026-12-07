@@ -45,11 +45,11 @@ resource "google_compute_shared_vpc_host_project" "host" {
 module "{{.Name}}" {
   source = "../modules/shared-vpc"
 
-  service_project = "{{.Project}}"
   env             = "{{.Name}}"
-  prod            = {{.Prod}}
+  service_project = "{{.Project}}"
   region          = "{{$.Region}}"
   env_cidr        = "{{.CIDR.Env}}"
+  prod            = {{.Prod}}
   nat_ip_count    = {{.NATIPs}}
 
   depends_on = [google_compute_shared_vpc_host_project.host]

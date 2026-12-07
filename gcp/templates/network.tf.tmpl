@@ -14,8 +14,8 @@
 
 resource "google_compute_network" "vpc" {
   name                    = "${var.env}-vpc"
-  auto_create_subnetworks = false
   routing_mode            = "REGIONAL" # switch to GLOBAL for a second region or hybrid connectivity
+  auto_create_subnetworks = false
 {{- if not .SharedVPC}}
 
   depends_on = [google_project_service.apis]
@@ -79,22 +79,21 @@ resource "google_compute_address" "nat" {
 }
 
 resource "google_compute_router_nat" "nat" {
-  name                               = "${var.env}-nat-${var.region}"
-  router                             = google_compute_router.router.name
-  region                             = var.region
-  nat_ip_allocate_option             = "MANUAL_ONLY"
-  nat_ips                            = google_compute_address.nat[*].self_link
-  source_subnetwork_ip_ranges_to_nat = "LIST_OF_SUBNETWORKS"
+  name                                = "${var.env}-nat-${var.region}"
+  region                              = var.region
+  router                              = google_compute_router.router.name
+  nat_ip_allocate_option              = "MANUAL_ONLY"
+  nat_ips                             = google_compute_address.nat[*].self_link
+  source_subnetwork_ip_ranges_to_nat  = "LIST_OF_SUBNETWORKS"
+  enable_dynamic_port_allocation      = true
+  enable_endpoint_independent_mapping = false # must be off with dynamic port allocation
+  min_ports_per_vm                    = 64
+  max_ports_per_vm                    = 4096
 
   subnetwork {
     name                    = google_compute_subnetwork.gke.id
     source_ip_ranges_to_nat = ["ALL_IP_RANGES"]
   }
-
-  enable_dynamic_port_allocation      = true
-  enable_endpoint_independent_mapping = false # must be off with dynamic port allocation
-  min_ports_per_vm                    = 64
-  max_ports_per_vm                    = 4096
 
   log_config {
     enable = true
@@ -151,11 +150,11 @@ resource "google_compute_firewall" "deny_all_ingress" {
 
 resource "google_compute_global_address" "psa" {
   name          = "${var.env}-psa-range"
+  network       = google_compute_network.vpc.id
   purpose       = "VPC_PEERING"
   address_type  = "INTERNAL"
   address       = cidrhost(local.cidr.psa, 0)
   prefix_length = tonumber(split("/", local.cidr.psa)[1])
-  network       = google_compute_network.vpc.id
 }
 
 resource "google_service_networking_connection" "psa" {

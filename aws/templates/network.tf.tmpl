@@ -36,9 +36,9 @@ resource "aws_vpc" "vpc" {
 # Nodes and pods. No public IPs; they go out through NAT.
 resource "aws_subnet" "private" {
   count             = 3
+  availability_zone = local.zones[count.index]
   vpc_id            = aws_vpc.vpc.id
   cidr_block        = local.cidr.private[count.index]
-  availability_zone = local.zones[count.index]
 
   tags = {
     Name                              = "${var.env}-private-${local.zones[count.index]}"
@@ -49,9 +49,9 @@ resource "aws_subnet" "private" {
 # Load balancers and NAT gateways only.
 resource "aws_subnet" "public" {
   count             = 3
+  availability_zone = local.zones[count.index]
   vpc_id            = aws_vpc.vpc.id
   cidr_block        = local.cidr.public[count.index]
-  availability_zone = local.zones[count.index]
 
   tags = {
     Name                     = "${var.env}-public-${local.zones[count.index]}"
@@ -63,9 +63,9 @@ resource "aws_subnet" "public" {
 # a cluster upgrade needs. No route table of their own: the VPC's main one only routes locally.
 resource "aws_subnet" "control_plane" {
   count             = 3
+  availability_zone = local.zones[count.index]
   vpc_id            = aws_vpc.vpc.id
   cidr_block        = local.cidr.control_plane[count.index]
-  availability_zone = local.zones[count.index]
 
   tags = { Name = "${var.env}-control-plane-${local.zones[count.index]}" }
 }
@@ -74,9 +74,9 @@ resource "aws_subnet" "control_plane" {
 # RDS. Only routed inside the VPC, like the control plane subnets.
 resource "aws_subnet" "database" {
   count             = 3
+  availability_zone = local.zones[count.index]
   vpc_id            = aws_vpc.vpc.id
   cidr_block        = local.cidr.database[count.index]
-  availability_zone = local.zones[count.index]
 
   tags = { Name = "${var.env}-database-${local.zones[count.index]}" }
 }

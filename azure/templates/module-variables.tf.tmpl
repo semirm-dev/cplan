@@ -1,19 +1,14 @@
+variable "env" {
+  type = string
+}
+
 # Subscription name, the start of names that are global across Azure.
 variable "name" {
   type = string
 }
 
-variable "env" {
-  type = string
-}
-
 variable "region" {
   type = string
-}
-
-# On every resource, so billing and inventory can filter by them.
-variable "tags" {
-  type = map(string)
 }
 
 # One block (/16 to /22) per env per region. The module cuts it up with cidrsubnet().
@@ -48,13 +43,6 @@ variable "kubectl_cidrs" {
   type    = list(string)
   default = []
 }
-{{- if .Ingress}}
-
-# true: a public load balancer for k8s/<env>/gateway.yaml.
-variable "https" {
-  type = bool
-}
-{{- end}}
 
 variable "node_machine_type" {
   type = string
@@ -77,6 +65,13 @@ variable "node_max" {
 variable "max_pods_per_node" {
   type = number
 }
+{{- if .Ingress}}
+
+# true: a public load balancer for k8s/<env>/gateway.yaml.
+variable "https" {
+  type = bool
+}
+{{- end}}
 {{- if .InCluster}}
 
 # Machine type for the dedicated {{.Engine}} nodes. Prefer the E families: {{if .MySQL}}the InnoDB buffer pool loves memory{{else}}Postgres loves page cache{{end}}.
@@ -89,3 +84,8 @@ variable "backup_account" {
   type = string
 }
 {{- end}}
+
+# On every resource, so billing and inventory can filter by them.
+variable "tags" {
+  type = map(string)
+}

@@ -9,6 +9,10 @@ terraform {
   }
 }
 
+variable "env" {
+  type = string
+}
+
 # The env's account, which gets to use the subnets.
 variable "account_id" {
   type = string
@@ -16,10 +20,6 @@ variable "account_id" {
 
 # The start of bucket names.
 variable "account" {
-  type = string
-}
-
-variable "env" {
   type = string
 }
 

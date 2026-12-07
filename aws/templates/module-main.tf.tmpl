@@ -176,8 +176,8 @@ data "aws_eks_addon_version" "this" {
 # Before the nodes: they need a network to become Ready, and EKS reads the prefix setting
 # when it works out how many pods a node may run.
 resource "aws_eks_addon" "vpc_cni" {
-  cluster_name                = aws_eks_cluster.eks.name
   addon_name                  = "vpc-cni"
+  cluster_name                = aws_eks_cluster.eks.name
   addon_version               = data.aws_eks_addon_version.this["vpc-cni"].version
   resolve_conflicts_on_update = "OVERWRITE"
 
@@ -189,15 +189,15 @@ resource "aws_eks_addon" "vpc_cni" {
 
 resource "aws_eks_addon" "before_nodes" {
   for_each                    = toset(["kube-proxy", "eks-pod-identity-agent"])
-  cluster_name                = aws_eks_cluster.eks.name
   addon_name                  = each.value
+  cluster_name                = aws_eks_cluster.eks.name
   addon_version               = data.aws_eks_addon_version.this[each.value].version
   resolve_conflicts_on_update = "OVERWRITE"
 }
 
 resource "aws_eks_addon" "coredns" {
-  cluster_name                = aws_eks_cluster.eks.name
   addon_name                  = "coredns"
+  cluster_name                = aws_eks_cluster.eks.name
   addon_version               = data.aws_eks_addon_version.this["coredns"].version
   resolve_conflicts_on_update = "OVERWRITE"
 
@@ -205,8 +205,8 @@ resource "aws_eks_addon" "coredns" {
 }
 
 resource "aws_eks_addon" "ebs_csi" {
-  cluster_name                = aws_eks_cluster.eks.name
   addon_name                  = "aws-ebs-csi-driver"
+  cluster_name                = aws_eks_cluster.eks.name
   addon_version               = data.aws_eks_addon_version.this["aws-ebs-csi-driver"].version
   resolve_conflicts_on_update = "OVERWRITE"
 
@@ -278,8 +278,8 @@ resource "aws_launch_template" "node" {
 # One group per zone, so the autoscaler can add a node in the zone a pod's disk is in.
 resource "aws_eks_node_group" "app" {
   count           = local.node_zones
-  cluster_name    = aws_eks_cluster.eks.name
   node_group_name = "app-${count.index + 1}"
+  cluster_name    = aws_eks_cluster.eks.name
   node_role_arn   = aws_iam_role.node.arn
   subnet_ids      = [local.private_subnets[count.index]]
   version         = aws_eks_cluster.eks.version
@@ -322,8 +322,8 @@ resource "aws_eks_node_group" "app" {
 # One per zone: 3 with HA (one per replica), 1 without.
 resource "aws_eks_node_group" "{{.Workload}}" {
   count           = local.node_zones
-  cluster_name    = aws_eks_cluster.eks.name
   node_group_name = "{{.Workload}}-${count.index + 1}"
+  cluster_name    = aws_eks_cluster.eks.name
   node_role_arn   = aws_iam_role.node.arn
   subnet_ids      = [local.private_subnets[count.index]]
   version         = aws_eks_cluster.eks.version
@@ -349,14 +349,14 @@ resource "aws_eks_node_group" "{{.Workload}}" {
     enabled = true
   }
 
-  labels = {
-    workload = "{{.Workload}}"
-  }
-
   taint {
     key    = "dedicated"
     value  = "{{.Workload}}"
     effect = "NO_SCHEDULE"
+  }
+
+  labels = {
+    workload = "{{.Workload}}"
   }
 
   depends_on = [
@@ -574,6 +574,7 @@ resource "aws_s3_bucket_public_access_block" "{{.DB}}_backups" {
 
 resource "aws_s3_bucket_versioning" "{{.DB}}_backups" {
   bucket = aws_s3_bucket.{{.DB}}_backups.id
+
   versioning_configuration {
     status = "Enabled" # an overwrite or delete keeps the old object
   }

@@ -28,11 +28,11 @@ provider "google" {
 module "platform" {
   source = "../../modules/platform"
 
+  env               = "{{.Env.Name}}"
   project_id        = "{{.Env.Project}}"
 {{- if .Plan.SharedVPC}}
   host_project      = "{{.Plan.HostProject}}"
 {{- end}}
-  env               = "{{.Env.Name}}"
   region            = "{{.Plan.Region}}"
   location          = "{{.Env.Location}}"
   env_cidr          = "{{.Env.CIDR.Env}}"
