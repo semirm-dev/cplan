@@ -93,7 +93,7 @@ resource "google_container_cluster" "gke" {
     }
   }
 
-  depends_on = [google_project_service.apis, google_kms_crypto_key_iam_member.gke_secrets]
+  depends_on = [google_kms_crypto_key_iam_member.gke_secrets]
 }
 
 resource "google_container_node_pool" "default" {
