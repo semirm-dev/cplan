@@ -180,3 +180,4 @@ module, Cluster.dev). No order.
   for the key's grant. Grants and resources in different modules are still not checked.
 - **v0.30.1: GKE's authorized networks no longer list the node range** (`vpc-nodes`).
 - **v0.30.2: every generated Terraform variable has a `description`**, and the GKE node pool shows how to spread nodes over chosen zones (`node_locations`).
+- **v0.30.3: the GKE `node_locations` note gives the right default** (the cluster's zones: all for HA, one otherwise).
