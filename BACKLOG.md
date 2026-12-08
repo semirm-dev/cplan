@@ -186,3 +186,4 @@ module, Cluster.dev). No order.
 - **v0.30.3: the GKE `node_locations` note gives the right default** (the cluster's zones: all for HA, one otherwise).
 - **v0.30.4: the README says where non-HA envs run** (the region's first zone) and how to pick another on GCP.
 - **v0.30.5: the GKE cluster drops a redundant `depends_on`** on the APIs; it already waits for them through the KMS grant.
+- **v0.30.6: the GCP `ha` variable says what it does** (Cloud SQL availability and tier; the cluster's zones come from `location`).
