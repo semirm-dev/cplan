@@ -31,7 +31,7 @@ variable "env_cidr" {
 }
 
 variable "ha" {
-  description = "true: regional cluster{{if .CloudSQL}} and regional Cloud SQL{{end}}{{if .InCluster}} and 3 {{.Engine}} nodes, one per zone{{end}}. false: zonal, cheaper."
+  description = "true: HA env.{{if .CloudSQL}} Regional Cloud SQL with a standby and a bigger tier.{{end}} The cluster's zones come from location."
   type        = bool
 }
 
