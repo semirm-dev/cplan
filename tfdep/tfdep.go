@@ -34,12 +34,36 @@ var identities = map[string]bool{
 // consumers run as an identity from the moment they're created, through these fields
 // (nested block names, then the attribute).
 var consumers = map[string][]string{
-	"google_container_node_pool": {"node_config.service_account"},
-	"google_container_cluster":   {"node_config.service_account"},
-	"aws_eks_node_group":         {"node_role_arn"},
-	"aws_eks_cluster":            {"role_arn"},
-	"aws_eks_addon":              {"pod_identity_association.role_arn"},
-	"azurerm_kubernetes_cluster": {"identity.identity_ids", "kubelet_identity.user_assigned_identity_id"},
+	"google_container_node_pool":              {"node_config.service_account"},
+	"google_container_cluster":                {"node_config.service_account", "cluster_autoscaling.auto_provisioning_defaults.service_account"},
+	"google_cloud_run_v2_service":             {"template.service_account"},
+	"google_cloud_run_v2_job":                 {"template.template.service_account"},
+	"google_cloudfunctions2_function":         {"service_config.service_account_email"},
+	"google_compute_instance":                 {"service_account.email"},
+	"google_compute_instance_template":        {"service_account.email"},
+	"google_compute_region_instance_template": {"service_account.email"},
+	"aws_eks_node_group":                      {"node_role_arn"},
+	"aws_eks_cluster":                         {"role_arn"},
+	"aws_eks_addon":                           {"pod_identity_association.role_arn", "service_account_role_arn"},
+	"aws_eks_fargate_profile":                 {"pod_execution_role_arn"},
+	"aws_lambda_function":                     {"role"},
+	"aws_db_instance":                         {"monitoring_role_arn"},
+	"azurerm_kubernetes_cluster":              {"identity.identity_ids", "kubelet_identity.user_assigned_identity_id"},
+	"azurerm_container_app":                   {"identity.identity_ids", "registry.identity"},
+	"azurerm_postgresql_flexible_server":      {"identity.identity_ids"},
+}
+
+// keyUsers encrypt with a KMS key from the moment they're created, through these
+// fields, as a service agent that only a grant on the key lets in.
+var keyUsers = map[string][]string{
+	"google_container_cluster":            {"database_encryption.key_name", "node_config.boot_disk_kms_key"},
+	"google_container_node_pool":          {"node_config.boot_disk_kms_key"},
+	"google_sql_database_instance":        {"encryption_key_name"},
+	"google_storage_bucket":               {"encryption.default_kms_key_name"},
+	"google_pubsub_topic":                 {"kms_key_name"},
+	"google_artifact_registry_repository": {"kms_key_name"},
+	"google_bigquery_dataset":             {"default_encryption_configuration.kms_key_name"},
+	"google_compute_disk":                 {"disk_encryption_key.kms_key_self_link"},
 }
 
 // grantField is the field of a grant that names the identity it grants to, or "".
@@ -51,8 +75,12 @@ func grantField(typ string) string {
 		return "members"
 	case typ == "aws_iam_role_policy_attachment", typ == "aws_iam_role_policy":
 		return "role"
+	case typ == "aws_iam_policy_attachment":
+		return "roles"
 	case typ == "azurerm_role_assignment":
 		return "principal_id"
+	case typ == "azurerm_key_vault_access_policy":
+		return "object_id"
 	}
 	return ""
 }
@@ -153,16 +181,28 @@ func (m *module) runsAs() []Finding {
 				if !identities[ident.typ] {
 					continue
 				}
-				for _, g := range grants {
-					if !m.grants(g, ident) || m.reaches(c.id(), g.id()) || m.reaches(g.id(), c.id()) {
-						continue
-					}
-					out = append(out, Finding{c.file, c.line, fmt.Sprintf("%s runs as %s but doesn't wait for %s; add it to depends_on", c.id(), ident.id(), g.id())})
-				}
+				out = append(out, m.unwaited(c, "runs as", ident, grants, grantField)...)
+			}
+		}
+		for _, path := range keyUsers[c.typ] {
+			for _, key := range m.fieldRefs(c.body, path) {
+				out = append(out, m.unwaited(c, "uses key", key, grants, func(string) string { return "crypto_key_id" })...)
 			}
 		}
 	}
 	return dedupe(out)
+}
+
+// unwaited flags the grants on target, found through each grant's field, that c doesn't wait for.
+func (m *module) unwaited(c *resource, verb string, target ref, grants []*resource, field func(typ string) string) []Finding {
+	var out []Finding
+	for _, g := range grants {
+		if !m.grants(g, field(g.typ), target) || m.reaches(c.id(), g.id()) || m.reaches(g.id(), c.id()) {
+			continue
+		}
+		out = append(out, Finding{c.file, c.line, fmt.Sprintf("%s %s %s but doesn't wait for %s; add it to depends_on", c.id(), verb, target.id(), g.id())})
+	}
+	return out
 }
 
 // apis flags google resources that don't wait for any google_project_service of
@@ -194,9 +234,9 @@ func (m *module) apis() []Finding {
 	return out
 }
 
-// grants reports whether g grants something to ident.
-func (m *module) grants(g *resource, ident ref) bool {
-	for _, x := range m.fieldRefs(g.body, grantField(g.typ)) {
+// grants reports whether g's field references ident.
+func (m *module) grants(g *resource, field string, ident ref) bool {
+	for _, x := range m.fieldRefs(g.body, field) {
 		if x.id() == ident.id() && (x.key == "" || ident.key == "" || x.key == ident.key) {
 			return true
 		}
@@ -285,22 +325,30 @@ func (m *module) exprRefs(expr hclsyntax.Expression, seenLocals map[string]bool)
 				seenLocals[name] = true
 				out = append(out, m.exprRefs(e, seenLocals)...)
 			}
-		case "data", "var", "module", "each", "count", "path", "self", "terraform":
+		case "data":
+			if name := attr(2); name != "" {
+				out = append(out, ref{typ: "data." + attr(1), name: name, key: indexKey(t, 3)})
+			}
+		case "var", "module", "each", "count", "path", "self", "terraform":
 		default:
 			name := attr(1)
 			if name == "" {
 				continue
 			}
-			r := ref{typ: root, name: name}
-			if len(t) > 2 {
-				if ix, ok := t[2].(hcl.TraverseIndex); ok {
-					r.key = literalKey(ix.Key)
-				}
-			}
-			out = append(out, r)
+			out = append(out, ref{typ: root, name: name, key: indexKey(t, 2)})
 		}
 	}
 	return out
+}
+
+// indexKey is the literal key at step i of t, "" when there is none.
+func indexKey(t hcl.Traversal, i int) string {
+	if len(t) > i {
+		if ix, ok := t[i].(hcl.TraverseIndex); ok {
+			return literalKey(ix.Key)
+		}
+	}
+	return ""
 }
 
 func literalKey(v cty.Value) string {
