@@ -63,6 +63,9 @@ module, Cluster.dev). No order.
   instead of our own cluster code in `modules/platform`, so Google keeps the GKE details up to date.
 - **Autopilot, EKS Auto Mode and AKS Automatic.** Asked as a choice. They skip node sizing entirely.
 - **Multi-region.** The same-size block after each env is already kept free for a second region.
+- **Pick the zones.** Every non-HA env lands in the region's first zone, so one zone outage takes them all down.
+  Ask for the zone per env, and optionally a second one for nodes (`node_locations` on the GKE pool, already
+  there as a comment).
 - **Memorystore, ElastiCache or Azure Managed Redis**, next to the database choice.
 - **Cloud Armor, AWS WAF and Azure WAF rules** on the public entrypoint (rate limiting, basic WAF).
 - **Google provider 8.x.** GCP pins `~> 7.0`. 8.x deprecates `remove_default_node_pool`; its replacement,
