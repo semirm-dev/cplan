@@ -1,85 +1,93 @@
 variable "env" {
-  type = string
+  description = "Environment name, e.g. dev or prod. Starts the names of this env's resources."
+  type        = string
 }
 
 variable "project_id" {
-  type = string
+  description = "The env's GCP project, where its cluster and everything else lives."
+  type        = string
 }
 {{- if .SharedVPC}}
 
-# Owns this env's network (Shared VPC).
 variable "host_project" {
-  type = string
+  description = "The Shared VPC host project that owns this env's network."
+  type        = string
 }
 {{- end}}
 
 variable "region" {
-  type = string
+  description = "GCP region every env shares, e.g. europe-west1. The network, NAT{{if .CloudSQL}}, Cloud SQL{{end}} and keys live here; the cluster goes where location says."
+  type        = string
 }
 
-# Cluster location: the region for HA (regional cluster), one zone in it otherwise.
 variable "location" {
-  type = string
+  description = "Where the GKE cluster runs: the region for HA (regional cluster), else any one zone in it (zonal cluster), e.g. europe-west1-b. Changing it after the cluster exists replaces the cluster."
+  type        = string
 }
 
-# One block (/12 to /19) per env per region. The module cuts it up with cidrsubnet().
 variable "env_cidr" {
-  type = string
+  description = "One block (/12 to /19) per env per region. The module cuts it up with cidrsubnet()."
+  type        = string
 }
 
-# true: regional cluster{{if .CloudSQL}} and regional Cloud SQL{{end}}{{if .InCluster}} and 3 {{.Engine}} nodes, one per zone{{end}}. false: zonal, cheaper.
 variable "ha" {
-  type = bool
+  description = "true: regional cluster{{if .CloudSQL}} and regional Cloud SQL{{end}}{{if .InCluster}} and 3 {{.Engine}} nodes, one per zone{{end}}. false: zonal, cheaper."
+  type        = bool
 }
 
-# true: production. Picks the STABLE release channel, longer backups and denser flow logs.
 variable "prod" {
-  type = bool
+  description = "true: production. Picks the STABLE release channel, longer backups and denser flow logs."
+  type        = bool
 }
 {{- if not .SharedVPC}}
 
 variable "nat_ip_count" {
-  type = number
+  description = "Static external IPs on the Cloud NAT. Outbound traffic leaves from these, so they are what third parties allowlist."
+  type        = number
 }
 {{- end}}
 
 variable "node_machine_type" {
-  type = string
+  description = "Machine type for the app nodes, e.g. e2-standard-4."
+  type        = string
 }
 
 variable "node_disk_type" {
-  type = string
+  description = "Boot disk type for the app nodes, set by the machine family: pd-balanced, or hyperdisk-balanced for n4."
+  type        = string
 }
 
 variable "node_spot" {
-  type = bool
+  description = "true: app nodes are Spot VMs, cheaper but GCP can take them back at any time."
+  type        = bool
 }
 
 variable "node_min" {
-  type = number
+  description = "Fewest app nodes, in total across all zones."
+  type        = number
 }
 
 variable "node_max" {
-  type = number
+  description = "Most app nodes the autoscaler may add, in total across all zones."
+  type        = number
 }
 
-# Pods one node may run. GKE gives each node twice this in pod IPs, rounded up to a power
-# of 2, so a higher cap means fewer nodes fit the pod range. Fixed once the cluster exists.
 variable "max_pods_per_node" {
-  type = number
+  description = "Pods one node may run. GKE gives each node twice this in pod IPs, rounded up to a power of 2, so a higher cap means fewer nodes fit the pod range. Fixed once the cluster exists."
+  type        = number
 }
 {{- if .Ingress}}
 
-# Public hostname served by the load balancer; null for an env without HTTPS.
 variable "domain" {
-  type    = string
-  default = null
+  description = "Public hostname served by the load balancer; null for an env without HTTPS."
+  type        = string
+  default     = null
 }
 {{- end}}
 {{- if .InCluster}}
 
-# Machine type for the dedicated {{.Engine}} node pool. Prefer highmem: {{if .MySQL}}the InnoDB buffer pool loves memory{{else}}Postgres loves page cache{{end}}.
 variable "db_machine_type" {
-  type = string
+  description = "Machine type for the dedicated {{.Engine}} node pool. Prefer highmem: {{if .MySQL}}the InnoDB buffer pool loves memory{{else}}Postgres loves page cache{{end}}."
+  type        = string
 }
 {{- end}}

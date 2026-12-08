@@ -10,30 +10,33 @@ terraform {
 }
 
 variable "env" {
-  type = string
+  description = "Environment name, e.g. dev or prod. Starts the names of this env's network resources."
+  type        = string
 }
 
-# The env project that attaches to this network.
 variable "service_project" {
-  type = string
+  description = "The env project that attaches to this network."
+  type        = string
 }
 
 variable "region" {
-  type = string
+  description = "GCP region every env shares, e.g. europe-west1. The subnets and NAT live here."
+  type        = string
 }
 
-# One block (/12 to /19) per env per region. The module cuts it up with cidrsubnet().
 variable "env_cidr" {
-  type = string
+  description = "One block (/12 to /19) per env per region. The module cuts it up with cidrsubnet()."
+  type        = string
 }
 
-# true: production. Samples more flow logs.
 variable "prod" {
-  type = bool
+  description = "true: production. Samples more flow logs."
+  type        = bool
 }
 
 variable "nat_ip_count" {
-  type = number
+  description = "Static external IPs on the Cloud NAT. Outbound traffic leaves from these, so they are what third parties allowlist."
+  type        = number
 }
 
 {{template "locals" .}}

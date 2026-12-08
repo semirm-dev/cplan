@@ -100,6 +100,9 @@ resource "google_container_node_pool" "default" {
   name     = "default"
   cluster  = google_container_cluster.gke.id
   location = google_container_cluster.gke.location
+  # Pick the zones the nodes run in: any of the region's zones, 1 or more. The control plane
+  # stays where location says. Set it here, not on the cluster, or the database pool gets it too.
+  # node_locations = ["europe-west1-b", "europe-west1-c"]
 
   autoscaling {
     total_min_node_count = var.node_min

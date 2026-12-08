@@ -10,36 +10,38 @@ terraform {
 }
 
 variable "env" {
-  type = string
+  description = "Environment name, e.g. dev or prod. Starts the names of this env's network resources."
+  type        = string
 }
 
-# The env's account, which gets to use the subnets.
 variable "account_id" {
-  type = string
+  description = "The env's account, which gets to use the subnets."
+  type        = string
 }
 
-# The start of bucket names.
 variable "account" {
-  type = string
+  description = "The env's account name, the start of bucket names."
+  type        = string
 }
 
 variable "region" {
-  type = string
+  description = "AWS region every env shares, e.g. eu-west-1."
+  type        = string
 }
 
-# One block (/16 to /19) per env per region. The module cuts it up with cidrsubnet().
 variable "env_cidr" {
-  type = string
+  description = "One block (/16 to /19) per env per region. The module cuts it up with cidrsubnet()."
+  type        = string
 }
 
-# true: a NAT gateway per zone. false: one.
 variable "ha" {
-  type = bool
+  description = "true: a NAT gateway per zone. false: one."
+  type        = bool
 }
 
-# true: production. Keeps flow logs longer.
 variable "prod" {
-  type = bool
+  description = "true: production. Keeps flow logs longer."
+  type        = bool
 }
 
 {{template "locals" .}}

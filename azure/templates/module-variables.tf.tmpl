@@ -1,96 +1,99 @@
 variable "env" {
-  type = string
+  description = "Environment name, e.g. dev or prod. Starts the names of this env's resources."
+  type        = string
 }
 
-# Subscription name, the start of names that are global across Azure.
 variable "name" {
-  type = string
+  description = "Subscription name, the start of names that are global across Azure."
+  type        = string
 }
 
 variable "region" {
-  type = string
+  description = "Azure region every env shares, e.g. northeurope. Everything in this env lives here."
+  type        = string
 }
 
-# One block (/16 to /22) per env per region. The module cuts it up with cidrsubnet().
 variable "env_cidr" {
-  type = string
+  description = "One block (/16 to /22) per env per region. The module cuts it up with cidrsubnet()."
+  type        = string
 }
 
-# The container registry in the ops subscription the nodes pull from.
 variable "registry_id" {
-  type = string
+  description = "The container registry in the ops subscription the nodes pull from."
+  type        = string
 }
 
-# Storage account for flow logs. Global: 3-24 lowercase letters and digits.
 variable "flow_logs_account" {
-  type = string
+  description = "Storage account for flow logs. Global: 3-24 lowercase letters and digits."
+  type        = string
 }
 
-# true: nodes{{if .InCluster}} and 3 {{.Engine}} instances{{end}} in 3 zones{{if .FlexibleServer}}, and a standby database{{end}}. false: one zone, cheaper.
 variable "ha" {
-  type = bool
+  description = "true: nodes{{if .InCluster}} and 3 {{.Engine}} instances{{end}} in 3 zones{{if .FlexibleServer}}, and a standby database{{end}}. false: one zone, cheaper."
+  type        = bool
 }
 
-# true: production. The cluster has the uptime SLA, and {{if or .FlexibleServer .MOCO}}backups and {{end}}logs are kept longer.
 variable "prod" {
-  type = bool
+  description = "true: production. The cluster has the uptime SLA, and {{if or .FlexibleServer .MOCO}}backups and {{end}}logs are kept longer."
+  type        = bool
 }
 
-# Upgrade one minor version at a time, the least important env first. AKS supports each for
-# about a year: https://learn.microsoft.com/azure/aks/supported-kubernetes-versions
 variable "kubernetes_version" {
-  type = string
+  description = "AKS Kubernetes version. Upgrade one minor version at a time, the least important env first. AKS supports each for about a year: https://learn.microsoft.com/azure/aks/supported-kubernetes-versions"
+  type        = string
 }
 
-# Where kubectl may connect from; empty is anywhere. Entra ID still decides who gets in. If you
-# set it, add the env's NAT IP as well: the nodes reach the API server through it.
 variable "kubectl_cidrs" {
-  type    = list(string)
-  default = []
+  description = "Where kubectl may connect from; empty is anywhere. Entra ID still decides who gets in. If you set it, add the env's NAT IP as well: the nodes reach the API server through it."
+  type        = list(string)
+  default     = []
 }
 
 variable "node_machine_type" {
-  type = string
+  description = "VM size for the app nodes."
+  type        = string
 }
 
 variable "node_spot" {
-  type = bool
+  description = "true: app nodes are Spot VMs, cheaper but Azure can take them back at any time."
+  type        = bool
 }
 
-# Across all zones, so multiples of 3 with HA.
 variable "node_min" {
-  type = number
+  description = "Fewest app nodes, across all zones, so a multiple of 3 with HA."
+  type        = number
 }
 
 variable "node_max" {
-  type = number
+  description = "Most app nodes the autoscaler may add, across all zones."
+  type        = number
 }
 
-# 30 to 250. Doesn't change how many nodes fit: each takes a /24 of pod IPs either way.
 variable "max_pods_per_node" {
-  type = number
+  description = "30 to 250. Doesn't change how many nodes fit: each takes a /24 of pod IPs either way."
+  type        = number
 }
 {{- if .Ingress}}
 
-# true: a public load balancer for k8s/<env>/gateway.yaml.
 variable "https" {
-  type = bool
+  description = "true: a public load balancer for k8s/<env>/gateway.yaml."
+  type        = bool
 }
 {{- end}}
 {{- if .InCluster}}
 
-# Machine type for the dedicated {{.Engine}} nodes. Prefer the E families: {{if .MySQL}}the InnoDB buffer pool loves memory{{else}}Postgres loves page cache{{end}}.
 variable "db_machine_type" {
-  type = string
+  description = "VM size for the dedicated {{.Engine}} nodes. Prefer the E families: {{if .MySQL}}the InnoDB buffer pool loves memory{{else}}Postgres loves page cache{{end}}."
+  type        = string
 }
 
-# Storage account for database backups. Global: 3-24 lowercase letters and digits.
 variable "backup_account" {
-  type = string
+  description = "Storage account for database backups. Global: 3-24 lowercase letters and digits."
+  type        = string
 }
 {{- end}}
 
-# On every resource, so billing and inventory can filter by them.
 variable "tags" {
-  type = map(string)
+  description = "Tags on every resource, so billing and inventory can filter by them."
+  type        = map(string)
 }
