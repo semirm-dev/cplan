@@ -178,3 +178,4 @@ module, Cluster.dev). No order.
   IRSA add-ons, RDS monitoring, Container Apps and Postgres Flexible Server, and GCP resources encrypted with a KMS
   key (GKE secrets and boot disks, Cloud SQL, buckets, Pub/Sub, Artifact Registry, BigQuery, disks) that don't wait
   for the key's grant. Grants and resources in different modules are still not checked.
+- **v0.30.1: GKE's authorized networks no longer list the node range** (`vpc-nodes`).
