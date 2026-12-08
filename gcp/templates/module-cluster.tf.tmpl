@@ -53,10 +53,6 @@ resource "google_container_cluster" "gke" {
 
   master_authorized_networks_config {
     gcp_public_cidrs_access_enabled = false
-    cidr_blocks {
-      cidr_block   = local.cidr.nodes
-      display_name = "vpc-nodes"
-    }
   }
 
   database_encryption {
