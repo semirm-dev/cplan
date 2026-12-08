@@ -179,3 +179,4 @@ module, Cluster.dev). No order.
   key (GKE secrets and boot disks, Cloud SQL, buckets, Pub/Sub, Artifact Registry, BigQuery, disks) that don't wait
   for the key's grant. Grants and resources in different modules are still not checked.
 - **v0.30.1: GKE's authorized networks no longer list the node range** (`vpc-nodes`).
+- **v0.30.2: every generated Terraform variable has a `description`**, and the GKE node pool shows how to spread nodes over chosen zones (`node_locations`).
