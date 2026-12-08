@@ -174,3 +174,7 @@ module, Cluster.dev). No order.
 - **v0.29.0: `tfdep` checks `depends_on`.** A new binary in each release finds resources that start before the
   IAM grants or GCP APIs they need. cplan's tests run it on every generated plan, and STEPS.md tells you to run
   it after editing the Terraform. It found GKE node pools not waiting for registry pull access, now fixed.
+- **v0.30.0: `tfdep` covers more resources.** It also checks Cloud Run, Cloud Functions, VMs, Lambda, Fargate,
+  IRSA add-ons, RDS monitoring, Container Apps and Postgres Flexible Server, and GCP resources encrypted with a KMS
+  key (GKE secrets and boot disks, Cloud SQL, buckets, Pub/Sub, Artifact Registry, BigQuery, disks) that don't wait
+  for the key's grant. Grants and resources in different modules are still not checked.
