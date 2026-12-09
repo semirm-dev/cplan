@@ -189,3 +189,4 @@ module, Cluster.dev). No order.
 - **v0.30.6: the GCP `ha` variable says what it does** (Cloud SQL availability and tier; the cluster's zones come from `location`).
 - **v0.30.7: a plainer README** that also covers `tfdep`, and every cloud's `ha` variable lists all it changes (bigger database, Azure's uptime SLA).
 - **v0.30.8: the page opens in the light theme**; dark is only on when you pick it, no longer following the system.
+- **v0.30.9: the page has a favicon**: a 2×2 grid of address blocks, one highlighted, in the page's colours.
