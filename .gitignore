@@ -2,3 +2,4 @@ bin/
 infra/
 .claude/settings.local.json
 .superpowers/
+gcloud.md
