@@ -29,7 +29,7 @@ variable "flow_logs_account" {
 }
 
 variable "ha" {
-  description = "true: nodes{{if .InCluster}} and 3 {{.Engine}} instances{{end}} in 3 zones{{if .FlexibleServer}}, and a standby database{{end}}. false: one zone, cheaper."
+  description = "true spreads nodes{{if .InCluster}} and 3 {{.Engine}} instances{{end}} over 3 zones{{if .FlexibleServer}}, gives the database a standby and a bigger size,{{end}} and turns on the cluster's uptime SLA. false keeps everything in one zone, which is cheaper."
   type        = bool
 }
 

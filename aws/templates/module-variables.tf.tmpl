@@ -21,7 +21,7 @@ variable "env_cidr" {
 }
 
 variable "ha" {
-  description = "true: nodes{{if not .SharedVPC}}, NAT gateways{{end}}{{if .InCluster}} and 3 {{.Engine}} instances{{end}} in 3 zones{{if .RDS}}, and a standby database{{end}}. false: one zone, cheaper."
+  description = "true spreads nodes{{if not .SharedVPC}}, NAT gateways{{end}}{{if .InCluster}} and 3 {{.Engine}} instances{{end}} over 3 zones{{if .RDS}}, and gives RDS a standby and a bigger instance{{end}}. false keeps everything in one zone, which is cheaper."
   type        = bool
 }
 

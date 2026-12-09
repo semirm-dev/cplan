@@ -31,7 +31,7 @@ variable "env_cidr" {
 }
 
 variable "ha" {
-  description = "true: HA env.{{if .CloudSQL}} Regional Cloud SQL with a standby and a bigger tier.{{end}} The cluster's zones come from location."
+  description = "{{if .CloudSQL}}true gives Cloud SQL a standby in another zone and a bigger tier. {{else}}Not used here without Cloud SQL. {{end}}The cluster's zones come from location, not from this."
   type        = bool
 }
 
