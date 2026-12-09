@@ -5,12 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>cplan</title>
 <script>
-// In the head so the page never flashes the wrong theme. No saved choice follows the system.
-const sysDark = matchMedia('(prefers-color-scheme: dark)');
-const sysTheme = () => sysDark.matches ? 'dark' : 'light';
-const setTheme = () => { document.documentElement.dataset.theme = localStorage.getItem('theme') || sysTheme(); };
+// In the head so the page never flashes the wrong theme. Light unless the user picked dark.
+const setTheme = () => { document.documentElement.dataset.theme = localStorage.getItem('theme') || 'light'; };
 setTheme();
-sysDark.addEventListener('change', setTheme);
 </script>
 <style>
 :root { color-scheme: light; --green: #5d7a6a; --calc: #9a8d72; --paper: #efe6d2; --card: #fbf7ee; --ink: #2b2418; --muted: #5e5340; --accent: #a4441f; --rule: #b9ab8d; }
@@ -666,7 +663,7 @@ document.addEventListener('click', async e => {
   if (!t) return;
   if (t.id === 'theme') {
     const want = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-    if (want === sysTheme()) localStorage.removeItem('theme'); else localStorage.setItem('theme', want);
+    if (want === 'light') localStorage.removeItem('theme'); else localStorage.setItem('theme', want);
     setTheme();
   }
   if (t.dataset.go) go(+t.dataset.go);
