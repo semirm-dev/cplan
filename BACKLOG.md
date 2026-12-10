@@ -192,3 +192,4 @@ module, Cluster.dev). No order.
 - **v0.30.9: the page has a favicon**: a 2×2 grid of address blocks, one highlighted, in the page's colours.
 - **v0.30.10: AWS and Azure are marked WIP** in the cloud picker, since they are not tested and polished yet.
 - **v0.31.0: monthly budget alerts per env**, set under advanced with up to 5 alert emails. Terraform creates them: in `billing/` on GCP (only its applier needs billing rights), in the env roots on AWS and Azure. The advanced box is outlined and aligned, and the domain field sits right under the env table.
+- **v0.32.0: the operations project is optional**: under network, keep a new `<prefix>-ops` or put the Terraform state and images in one of your envs (say prod). STEPS.md then skips creating it and warns that deleting that env's project loses every env's state.
