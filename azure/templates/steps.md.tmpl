@@ -67,7 +67,9 @@ You need the Azure CLI, `kubectl`, `kubelogin` (`az aks install-cli` installs bo
 **Subscriptions.** Create these in the portal (Subscriptions → Add), all in the same Entra tenant and **named exactly like this**. You must be Owner on each: Terraform hands out roles.
 
 ```
-{{.Prefix}}-ops
+{{- if not .OpsEnv}}
+{{.Ops}}
+{{- end}}
 {{- range .Envs}}
 {{.Subscription}}
 {{- end}}
@@ -77,8 +79,9 @@ Azure calls a subscription by its ID, so write the IDs down once. Run everything
 
 ```bash
 az login
-az account list --output json --query '{"{{.Prefix}}-ops": [?name==`"{{.Prefix}}-ops"`].id | [0]
-{{- range .Envs}}, "{{.Subscription}}": [?name==`"{{.Subscription}}"`].id | [0]{{end}}}' > subscriptions.json
+az account list --output json --query '{
+{{- if not .OpsEnv}}"{{.Ops}}": [?name==`"{{.Ops}}"`].id | [0], {{end}}
+{{- range $i, $e := .Envs}}{{if $i}}, {{end}}"{{.Subscription}}": [?name==`"{{.Subscription}}"`].id | [0]{{end}}}' > subscriptions.json
 cat subscriptions.json   # check: an ID for each, no null
 ```
 
@@ -87,22 +90,22 @@ Commit the file. The IDs aren't secret.
 **Terraform state**, versioned so you can recover from a bad apply. Storage account names are global and take only letters and digits, so someone else may already have one. If so, pick another name and change it in `envs/<env>/main.tf` too. The same goes for `flow_logs_account`{{if .InCluster}} and `backup_account`{{end}}{{if .InCluster}} (also in `k8s/<env>/{{.Workload}}.yaml`){{end}}.
 
 ```bash
-az group create --name ops --location {{.Region}} --subscription {{.Prefix}}-ops
-az storage account create --name {{.StateAccount}} --resource-group ops --location {{.Region}} --subscription {{.Prefix}}-ops \
+az group create --name ops --location {{.Region}} --subscription {{.Ops}}
+az storage account create --name {{.StateAccount}} --resource-group ops --location {{.Region}} --subscription {{.Ops}} \
   --sku Standard_ZRS --allow-blob-public-access false --allow-shared-key-access false --min-tls-version TLS1_2
-az storage account blob-service-properties update --account-name {{.StateAccount}} --resource-group ops --subscription {{.Prefix}}-ops \
+az storage account blob-service-properties update --account-name {{.StateAccount}} --resource-group ops --subscription {{.Ops}} \
   --enable-versioning true --enable-delete-retention true --delete-retention-days 30
-az storage container-rm create --name tfstate --storage-account {{.StateAccount}} --resource-group ops --subscription {{.Prefix}}-ops
+az storage container-rm create --name tfstate --storage-account {{.StateAccount}} --resource-group ops --subscription {{.Ops}}
 
 # Being Owner doesn't let you read blobs; this does. It takes a few minutes to work.
 az role assignment create --role "Storage Blob Data Contributor" --assignee "$(az ad signed-in-user show --query id --output tsv)" \
-  --scope "$(az storage account show --name {{.StateAccount}} --resource-group ops --subscription {{.Prefix}}-ops --query id --output tsv)"
+  --scope "$(az storage account show --name {{.StateAccount}} --resource-group ops --subscription {{.Ops}} --query id --output tsv)"
 ```
 
-**Container images.** One registry in `{{.Prefix}}-ops` serves every env, so the image you tested in stg is the exact one prod runs. Each env's apply lets its nodes pull from it. Its name is global too:
+**Container images.** One registry in `{{.Ops}}` serves every env, so the image you tested in stg is the exact one prod runs. Each env's apply lets its nodes pull from it. Its name is global too:
 
 ```bash
-az acr create --name {{.Registry}} --resource-group ops --location {{.Region}} --sku Standard --admin-enabled false --subscription {{.Prefix}}-ops
+az acr create --name {{.Registry}} --resource-group ops --location {{.Region}} --sku Standard --admin-enabled false --subscription {{.Ops}}
 ```
 
 Images are then `{{.Registry}}.azurecr.io/web:<tag>`. Whoever applies an env needs to hand out roles on this registry (Owner, User Access Administrator or Role Based Access Control Administrator), since that apply grants the pull access; as Owner you can.
@@ -344,7 +347,8 @@ curl -s https://{{.Hostname}}/healthz
 
 ## Before you go live
 
-- **Minor Kubernetes upgrades are yours to start.** Raise `kubernetes_version` by one minor version in `envs/<env>/main.tf` and apply, least important env first. Terraform upgrades the control plane, then the node pools. AKS supports a version for about a year. Don't let one run out: the cluster loses support, and Azure may upgrade it for you.
+{{if .OpsEnv}}- Every env's Terraform state and the images live in the subscription `{{.Ops}}`, so whoever applies another env needs access to it there, and deleting `{{.Ops}}` loses them all. Want them apart? Pick their own `<prefix>-ops` in cplan.
+{{end}}- **Minor Kubernetes upgrades are yours to start.** Raise `kubernetes_version` by one minor version in `envs/<env>/main.tf` and apply, least important env first. Terraform upgrades the control plane, then the node pools. AKS supports a version for about a year. Don't let one run out: the cluster loses support, and Azure may upgrade it for you.
 - Patches and node images install themselves on Sundays 03:00-07:00 UTC. Change the `maintenance_window` blocks in `modules/platform/aks.tf` if that's your busy time.
 - Azure encrypts Kubernetes Secrets, disks and storage with keys it manages. If you must hold the keys yourself, look at `key_management_service` (etcd) and `disk_encryption_set_id` on the cluster.
 - Every env uses the same local `modules/platform`, so a module change hits all envs at their next apply. Once you're live, pin each env to a tagged version (`source = "git::https://...//modules/platform?ref=v1.2.0"`) and promote changes dev → prod.

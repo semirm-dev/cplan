@@ -102,6 +102,8 @@ type Plan struct {
 	Prefix      string
 	Region      string
 	StateBucket string
+	Ops         string // the project with the state bucket and images: <prefix>-ops or an env's
+	OpsEnv      string // the env whose project that is, empty for its own
 	Database    plan.Database
 	PodSize     plan.PodSize
 	SharedVPC   bool
@@ -278,6 +280,8 @@ func New(a plan.Answers) (Plan, error) {
 		Prefix:      a.Prefix,
 		Region:      a.Region,
 		StateBucket: a.Prefix + "-tfstate",
+		Ops:         a.Prefix + "-" + cmp.Or(a.Ops, "ops"),
+		OpsEnv:      a.Ops,
 		Database:    a.Database,
 		PodSize:     a.PodSize,
 		SharedVPC:   a.SharedVPC,
@@ -291,7 +295,7 @@ func New(a plan.Answers) (Plan, error) {
 		if a.SharedVPC && e.Name == "net" {
 			return Plan{}, errors.New(`env "net" clashes with the Shared VPC host project, rename it`)
 		}
-		if e.Name == "ops" {
+		if e.Name == "ops" && a.Ops == "" {
 			return Plan{}, errors.New(`env "ops" clashes with the project that holds Terraform state and images, rename it`)
 		}
 		env := Env{

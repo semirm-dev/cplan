@@ -74,6 +74,8 @@ type Answers struct {
 	// SharedVPC puts every env's network in one host project the env projects attach to.
 	SharedVPC bool
 	Reserved  []netip.Prefix // ranges already used elsewhere: on-prem, other clouds, VPN
+	// Ops is the env whose project also holds Terraform state and images; empty gives them their own <prefix>-ops.
+	Ops string
 }
 
 type EnvAnswer struct {
@@ -106,6 +108,9 @@ func (a Answers) Validate() error {
 	}
 	if err := CheckEnvs(names); err != nil {
 		return fmt.Errorf("environments: %w", err)
+	}
+	if a.Ops != "" && !slices.Contains(names, a.Ops) {
+		return fmt.Errorf("state and images: %q is not one of the environments", a.Ops)
 	}
 
 	switch a.PodSize {

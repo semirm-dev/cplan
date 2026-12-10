@@ -13,7 +13,7 @@ resource "google_project_iam_member" "gke_nodes" {
 
 # Nodes pull images from the one repository every env shares, created at bootstrap.
 resource "google_artifact_registry_repository_iam_member" "gke_nodes" {
-  project    = "{{.Prefix}}-ops"
+  project    = "{{.Ops}}"
   location   = var.region
   repository = "apps"
   role       = "roles/artifactregistry.reader"

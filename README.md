@@ -18,7 +18,7 @@ make          # list all targets
 ## The questions
 
 - **Cloud.** GCP, AWS or Azure. You can switch later and keep most answers. Only the cloud-specific ones (region, machines, ranges) reset.
-- **Prefix, envs, region.** Each env gets its own project (an account on AWS, a subscription on Azure) called `<prefix>-<env>`. There's also `<prefix>-ops` for shared things like container images and Terraform state. The state bucket is `<prefix>-tfstate` (no hyphens on Azure).
+- **Prefix, envs, region.** Each env gets its own project (an account on AWS, a subscription on Azure) called `<prefix>-<env>`. There's also an operations project for shared things like container images and Terraform state: a new `<prefix>-ops` by default, or one of your envs (say prod) if you'd rather not create another. The state bucket is `<prefix>-tfstate` (no hyphens on Azure).
 - **Database.** Postgres, MySQL or none. Managed (Cloud SQL, RDS, Flexible Server) or in the cluster (CloudNativePG for Postgres, MOCO for MySQL).
 - **Public HTTPS, per env.** A load balancer, a managed cert and a Gateway (plus a static IP on GCP). If you turn it on anywhere, it'll ask for your domain too.
 - **Shared VPC (GCP and AWS only).** All networks live in one `<prefix>-net` project (or account on AWS), and each env gets its own network from there. Your network team manages them in one place, and the envs can't mess with them. It needs an organization, so it's off by default. Azure skips this question because networks there work differently: each subscription has its own network, connected to a hub by peering.

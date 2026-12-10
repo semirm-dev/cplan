@@ -126,6 +126,9 @@ func (s *State) Sync() {
 		}
 	}
 	gone := func(e string) bool { return !slices.Contains(names, e) }
+	if gone(s.Base.Ops) {
+		s.Base.Ops = ""
+	}
 	s.HA, s.Prod, s.Spot, s.HTTPS = slices.DeleteFunc(s.HA, gone), slices.DeleteFunc(s.Prod, gone), slices.DeleteFunc(s.Spot, gone), slices.DeleteFunc(s.HTTPS, gone)
 }
 

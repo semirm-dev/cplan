@@ -154,6 +154,7 @@ func TestStepsAreNumberedInOrder(t *testing.T) {
 
 // variants are the answer combinations the Terraform tests render.
 var variants = map[string]func(*plan.Answers){
+	"ops in prod": func(a *plan.Answers) { a.Ops = "prod" },
 	"budget": func(a *plan.Answers) {
 		a.Envs[2].Budget, a.Envs[2].AlertEmails = 500, []string{"ops@example.com", "cto@example.com"}
 	},
@@ -1014,5 +1015,28 @@ func TestBudget(t *testing.T) {
 	}
 	if steps := string(files["STEPS.md"]); !strings.Contains(steps, "terraform -chdir=billing apply") || !strings.Contains(steps, "roles/billing.costsManager") {
 		t.Error("STEPS.md should apply billing/ and grant its rights")
+	}
+}
+
+func TestOpsInEnv(t *testing.T) {
+	a := answers()
+	a.Ops = "prod"
+	files := render(t, a)
+	for path, f := range files {
+		if bytes.Contains(f, []byte("acme-ops")) {
+			t.Errorf("%s still names acme-ops", path)
+		}
+	}
+	if !strings.Contains(string(files["STEPS.md"]), "loses them all") {
+		t.Error("STEPS.md doesn't warn that prod holds every env's state")
+	}
+
+	a.Envs[0].Name, a.Ops = "ops", "ops" // an env called ops may hold them itself
+	if _, err := gcp.New(a); err != nil {
+		t.Error(err)
+	}
+	a.Ops = "qa"
+	if _, err := gcp.New(a); err == nil {
+		t.Error("ops env that isn't one of the envs: no error")
 	}
 }

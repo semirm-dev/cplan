@@ -14,7 +14,7 @@ terraform {
     bucket       = "{{.StateBucket}}"
     key          = "network.tfstate"
     region       = "{{.Region}}"
-    profile      = "{{.Prefix}}-ops"
+    profile      = "{{.Ops}}"
     use_lockfile = true
   }
 }

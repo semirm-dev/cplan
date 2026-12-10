@@ -1,6 +1,9 @@
 package flow
 
-import "maps"
+import (
+	"maps"
+	"strings"
+)
 
 // Why explains one field: what it does, what it costs, what most teams pick and what
 // cplan does with the answer.
@@ -12,7 +15,13 @@ type Why struct {
 // Whys are the explanations per field, keyed like the web page's fields. Frontends add
 // live details (region info, sizing, the env a cell is for) themselves.
 func (s *State) Whys() map[string]Why {
+	one := strings.TrimSuffix(s.Prov.Boundary, "s")
 	whys := map[string]Why{
+		"ops": {"Operations " + one, "The " + one + " for what every env shares: the Terraform state of all envs and " +
+			"the container registry they pull images from.\n\n" +
+			"New: a separate <prefix>-ops, the default. No env's access or teardown can touch it.\n\n" +
+			"An env, usually prod: one " + one + " less to create and pay for. But whoever applies any env then needs " +
+			"access to it, and deleting it loses every env's state."},
 		"prefix": {"Name prefix", "Every environment gets its own cloud project, <prefix>-<env>: a hard boundary for " +
 			"access, quotas and mistakes. Terraform keeps its state in a bucket called <prefix>-tfstate.\n\n" +
 			"Project and bucket names are global across every customer of the cloud, so pick something unique " +

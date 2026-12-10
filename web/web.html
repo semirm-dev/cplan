@@ -338,6 +338,8 @@ function renderStep() {
     network: () => `
       ${V.sharedHelp && `<label class="check"><input type="checkbox" data-k="sharedVpc" ${S.sharedVpc ? 'checked' : ''}> shared VPC (${esc(V.sharedHelp)})</label>
       ${why('sharedVpc')}`}
+      <label class="f">operations ${esc(V.boundary.slice(0, -1))}<select data-k="ops"><option value="">${esc(S.prefix)}-ops (new)</option>${e.map(n => `<option value="${esc(n)}" ${n === S.ops ? 'selected' : ''}>${esc(S.prefix)}-${esc(n)} (${esc(n)})</option>`).join('')}</select></label>
+      ${why('ops')}
       <fieldset class="box" style="padding: 12px 16px; margin: 0">
         <legend class="hint" style="padding: 0 6px">don't use</legend>
         ${V.avoidOptions.map(r => `<label class="check"><input type="checkbox" data-list="avoid" value="${esc(r.CIDR)}" ${on('avoid', r.CIDR)}>${esc(r.CIDR.padEnd(15))} <span class="dim">${esc(r.Why)}</span></label>`).join('')}
@@ -537,9 +539,9 @@ const svgPiece = (m, k, x, y, w, h, c = '') => `<g data-piece="${k}" tabindex="0
 // mapHTML is the topology tab: all envs, or the one picked in menv.
 function mapHTML() {
   if (!V.maps[menv]) menv = ''; // all
-  const one = V.boundary.slice(0, -1), shared = Object.values(V.maps)[0].Network.Sub, net = `${S.prefix}-net`;
+  const one = V.boundary.slice(0, -1), shared = Object.values(V.maps)[0].Network.Sub, net = `${S.prefix}-net`, ops = `${S.prefix}-${S.ops || 'ops'}`;
   const m = V.maps[menv] || {
-    Ops: { Title: `${one} ${S.prefix}-ops`, Sub: '', About: `A ${one} every env shares. Each env pulls its container images from here, so prod runs the exact image you tested in stg. It also keeps the Terraform state.` },
+    Ops: { Title: `${one} ${ops}`, Sub: S.ops ? `the ${S.ops} env's` : '', About: `A ${one} every env shares. Each env pulls its container images from here, so prod runs the exact image you tested in stg. It also keeps the Terraform state.` },
     Hub: { Title: 'hub 10.0.0.0/16', Sub: 'not built yet', About: "cplan keeps this range free but builds nothing here. If envs ever need to reach each other, an office or on-prem, you connect them through a network here, by peering or VPN. No ranges overlap, so nothing has to be renumbered." },
     ...shared && { Net: { Title: `${one} ${net}`, Sub: 'owns the networks', About: `The Shared VPC ${one}. It holds a separate network per env, with its routes and NAT, and lets each env use only its own. Envs run their clusters there but can't change the network. Sharing doesn't connect them.` } },
   };
@@ -547,7 +549,7 @@ function mapHTML() {
   const [svg, h] = menv ? envMap(m) : allMap(m);
   const about = piece ? [m[piece].Title, m[piece].About]
     : menv ? [`${menv} overview`, `Everything ${menv} runs, in its own ${m.Owner}.${shared ? ` Its network and NAT belong to ${net} (Shared VPC).` : ''} Pick a box to see what it does.`]
-    : ['all environments', `Each env has its own ${one} and network, and no env can reach another. ${shared ? `${net} owns the networks and lends each env its own (Shared VPC).` : `They only share ${S.prefix}-ops.`} Pick an env to open its map.`];
+    : ['all environments', `Each env has its own ${one} and network, and no env can reach another. ${shared ? `${net} owns the networks and lends each env its own (Shared VPC).` : `They only share ${ops}.`} Pick an env to open its map.`];
 
   return `<div class="tabs" role="tablist">${['', ...envs()].map(n => `<button type="button" role="tab" data-menv="${esc(n)}" aria-selected="${n === menv}">${esc(n || 'all')}</button>`).join('')}</div>
     <div class="about"><p aria-live="polite"><strong>${esc(about[0])}</strong>${esc(about[1])}</p>

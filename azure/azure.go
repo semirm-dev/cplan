@@ -87,6 +87,8 @@ type Plan struct {
 	Region       string
 	StateAccount string // storage account with the Terraform state
 	Registry     string // container registry every env pulls from
+	Ops          string // the subscription with the state and registry: <prefix>-ops or an env's
+	OpsEnv       string // the env whose subscription that is, empty for its own
 	Database     plan.Database
 	PodSize      plan.PodSize
 	Reserved     []netip.Prefix
@@ -111,13 +113,15 @@ func New(a plan.Answers) (Plan, error) {
 		Region:       a.Region,
 		StateAccount: accountName(a.Prefix, "tfstate"),
 		Registry:     accountName(a.Prefix, "images"),
+		Ops:          a.Prefix + "-" + cmp.Or(a.Ops, "ops"),
+		OpsEnv:       a.Ops,
 		Database:     a.Database,
 		PodSize:      a.PodSize,
 		Reserved:     a.Reserved,
 	}
 
 	for i, e := range a.Envs {
-		if e.Name == "ops" {
+		if e.Name == "ops" && a.Ops == "" {
 			return Plan{}, errors.New(`env "ops" clashes with the subscription that holds Terraform state and images, rename it`)
 		}
 

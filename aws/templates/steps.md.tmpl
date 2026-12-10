@@ -69,7 +69,9 @@ Each account needs an email address nobody used for AWS before. `you+{{.Prefix}}
 
 ```bash
 aws sso login --profile <management>
-aws organizations create-account --account-name {{.Prefix}}-ops --email <EMAIL> --profile <management>
+{{- if not .OpsEnv}}
+aws organizations create-account --account-name {{.Ops}} --email <EMAIL> --profile <management>
+{{- end}}
 {{- if .SharedVPC}}
 aws organizations create-account --account-name {{.NetworkAccount}} --email <EMAIL> --profile <management>
 {{- end}}
@@ -87,7 +89,9 @@ aws ram enable-sharing-with-aws-organization --profile <management>
 In IAM Identity Center, give yourself `AdministratorAccess` on the new accounts. Then make one CLI profile per account, **named exactly like the account**: Terraform and the commands below use these names.
 
 ```bash
-aws configure sso --profile {{.Prefix}}-ops   # use region {{.Region}}
+{{- if not .OpsEnv}}
+aws configure sso --profile {{.Ops}}   # use region {{.Region}}
+{{- end}}
 {{- if .SharedVPC}}
 aws configure sso --profile {{.NetworkAccount}}
 {{- end}}
@@ -101,9 +105,9 @@ aws sts get-caller-identity --profile {{(index .Envs 0).Account}}   # check: the
 **Terraform state**, versioned so you can recover from a bad apply. Bucket names are global, so someone else may already have one. If so, pick another name and change it in `envs/<env>/main.tf`{{if .SharedVPC}} and `network/main.tf`{{end}} too. The same goes for the flow logs buckets, `{{if .SharedVPC}}{{.NetworkAccount}}{{else}}{{.Prefix}}{{end}}-<env>-flow-logs`: their name is set in `modules/{{if .SharedVPC}}shared-vpc{{else}}platform{{end}}/main.tf`.
 
 ```bash
-aws s3 mb s3://{{.StateBucket}} --region {{.Region}} --profile {{.Prefix}}-ops
-aws s3api put-bucket-versioning --bucket {{.StateBucket}} --versioning-configuration Status=Enabled --profile {{.Prefix}}-ops
-aws s3api put-public-access-block --bucket {{.StateBucket}} --profile {{.Prefix}}-ops \
+aws s3 mb s3://{{.StateBucket}} --region {{.Region}} --profile {{.Ops}}
+aws s3api put-bucket-versioning --bucket {{.StateBucket}} --versioning-configuration Status=Enabled --profile {{.Ops}}
+aws s3api put-public-access-block --bucket {{.StateBucket}} --profile {{.Ops}} \
   --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
 ```
 
@@ -125,13 +129,13 @@ aws service-quotas get-service-quota --service-code ec2 --quota-code L-0263D0A3 
 {{- end}}
 ```
 
-**Container images.** One registry in `{{.Prefix}}-ops` serves every env, so the image you tested in stg is the exact one prod runs. ECR has one repository per image; repeat this for each. The policy lets every account in your organization pull:
+**Container images.** One registry in `{{.Ops}}` serves every env, so the image you tested in stg is the exact one prod runs. ECR has one repository per image; repeat this for each. The policy lets every account in your organization pull:
 
 ```bash
-ORG=$(aws organizations describe-organization --query Organization.Id --output text --profile {{.Prefix}}-ops)
+ORG=$(aws organizations describe-organization --query Organization.Id --output text --profile {{.Ops}})
 aws ecr create-repository --repository-name apps/web --image-tag-mutability IMMUTABLE \
-  --image-scanning-configuration scanOnPush=true --region {{.Region}} --profile {{.Prefix}}-ops
-aws ecr set-repository-policy --repository-name apps/web --region {{.Region}} --profile {{.Prefix}}-ops --policy-text '{
+  --image-scanning-configuration scanOnPush=true --region {{.Region}} --profile {{.Ops}}
+aws ecr set-repository-policy --repository-name apps/web --region {{.Region}} --profile {{.Ops}} --policy-text '{
   "Version": "2012-10-17",
   "Statement": [{
     "Effect": "Allow",
@@ -142,7 +146,7 @@ aws ecr set-repository-policy --repository-name apps/web --region {{.Region}} --
 }'
 ```
 
-Images are then `<{{.Prefix}}-ops account ID>.dkr.ecr.{{.Region}}.amazonaws.com/apps/web:<tag>`.
+Images are then `<{{.Ops}} account ID>.dkr.ecr.{{.Region}}.amazonaws.com/apps/web:<tag>`.
 
 **Machine types.** Not every region has every type in every zone, and Terraform uses the first 3 zones EKS supports. {{if .SharedVPC}}This{{else}}Zone names can differ per account, so this checks each one. It{{end}} should list each type 3 times{{if not .SharedVPC}} per account{{end}}; if a zone is missing, pick another family (envs without HA only need the first zone):
 
@@ -402,7 +406,8 @@ curl -s https://{{.Hostname}}/healthz
 
 ## Before you go live
 
-- **Kubernetes upgrades are yours to start.** Raise `kubernetes_version` by one minor version in `envs/<env>/main.tf` and apply, least important env first. Terraform upgrades the control plane, then the nodes one by one, then the add-ons. Then raise the autoscaler's `image.tag` to match. EKS supports a version for 14 months. After that it upgrades the cluster by itself (`upgrade_policy`), so don't let it come to that in prod.
+{{if .OpsEnv}}- Every env's Terraform state and the images live in the account `{{.Ops}}`, so whoever applies another env needs access to it there, and deleting `{{.Ops}}` loses them all. Want them apart? Pick their own `<prefix>-ops` in cplan.
+{{end}}- **Kubernetes upgrades are yours to start.** Raise `kubernetes_version` by one minor version in `envs/<env>/main.tf` and apply, least important env first. Terraform upgrades the control plane, then the nodes one by one, then the add-ons. Then raise the autoscaler's `image.tag` to match. EKS supports a version for 14 months. After that it upgrades the cluster by itself (`upgrade_policy`), so don't let it come to that in prod.
 - **Node images don't update by themselves either.** EKS releases patched ones every few weeks. Roll them out with `aws eks update-nodegroup-version --cluster-name <env>-eks --nodegroup-name app-1` (and the other groups), dev first.
 - Kubernetes Secrets are encrypted with the KMS key `<env>-eks-secrets` (rotated yearly). Don't disable or delete it: every Secret in the cluster becomes unreadable.
 - Every env uses the same local `modules/platform`, so a module change hits all envs at their next apply. Once you're live, pin each env to a tagged version (`source = "git::https://...//modules/platform?ref=v1.2.0"`) and promote changes dev → prod.

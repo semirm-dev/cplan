@@ -19,8 +19,8 @@ terraform {
 
 # The budget API needs a quota project when you apply with your own credentials.
 provider "google" {
-  project               = "{{.Prefix}}-ops"
-  billing_project       = "{{.Prefix}}-ops"
+  project               = "{{.Ops}}"
+  billing_project       = "{{.Ops}}"
   user_project_override = true
 
   default_labels = {

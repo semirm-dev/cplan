@@ -56,7 +56,7 @@ module "platform" {
   name               = "{{.Env.Subscription}}"
   region             = "{{.Plan.Region}}"
   env_cidr           = "{{.Env.CIDR.Env}}"
-  registry_id        = "/subscriptions/${local.subscriptions["{{.Plan.Prefix}}-ops"]}/resourceGroups/ops/providers/Microsoft.ContainerRegistry/registries/{{.Plan.Registry}}"
+  registry_id        = "/subscriptions/${local.subscriptions["{{.Plan.Ops}}"]}/resourceGroups/ops/providers/Microsoft.ContainerRegistry/registries/{{.Plan.Registry}}"
   flow_logs_account  = "{{.Env.FlowLogsAccount}}"
   ha                 = {{.Env.HA}}
   prod               = {{.Env.Prod}}

@@ -92,7 +92,9 @@ Create the projects below with `--organization=<ORG_ID>` (or `--folder=<FOLDER_I
 {{- end}}
 
 ```bash
-gcloud projects create {{.Prefix}}-ops
+{{- if not .OpsEnv}}
+gcloud projects create {{.Ops}}
+{{- end}}
 {{- if .SharedVPC}}
 gcloud projects create {{.HostProject}}
 {{- end}}
@@ -104,13 +106,15 @@ gcloud billing accounts list
 {{- range .Envs}}
 gcloud billing projects link {{.Project}} --billing-account=<BILLING_ACCOUNT_ID>
 {{- end}}
-gcloud billing projects link {{.Prefix}}-ops --billing-account=<BILLING_ACCOUNT_ID>
+{{- if not .OpsEnv}}
+gcloud billing projects link {{.Ops}} --billing-account=<BILLING_ACCOUNT_ID>
+{{- end}}
 {{- if .SharedVPC}}
 gcloud billing projects link {{.HostProject}} --billing-account=<BILLING_ACCOUNT_ID>
 {{- end}}
 
 # Terraform state, versioned so you can recover from a bad apply
-gcloud storage buckets create gs://{{.StateBucket}} --project={{.Prefix}}-ops --location={{.Region}} --uniform-bucket-level-access --public-access-prevention
+gcloud storage buckets create gs://{{.StateBucket}} --project={{.Ops}} --location={{.Region}} --uniform-bucket-level-access --public-access-prevention
 gcloud storage buckets update gs://{{.StateBucket}} --versioning
 ```
 
@@ -131,14 +135,14 @@ terraform -chdir=billing apply tfplan
 ```
 {{- else}}None yet: set a monthly budget per env under advanced in cplan, and it generates a `billing/` root for them.{{end}}
 
-**Container images.** One Docker repository in `{{.Prefix}}-ops` serves every env, so the image you tested in stg is the exact one prod runs. Each env's apply gives its nodes read access to it:
+**Container images.** One Docker repository in `{{.Ops}}` serves every env, so the image you tested in stg is the exact one prod runs. Each env's apply gives its nodes read access to it:
 
 ```bash
-gcloud services enable artifactregistry.googleapis.com --project={{.Prefix}}-ops
-gcloud artifacts repositories create apps --project={{.Prefix}}-ops --location={{.Region}} --repository-format=docker
+gcloud services enable artifactregistry.googleapis.com --project={{.Ops}}
+gcloud artifacts repositories create apps --project={{.Ops}} --location={{.Region}} --repository-format=docker
 ```
 
-Images are then `{{.Region}}-docker.pkg.dev/{{.Prefix}}-ops/apps/<image>:<tag>`. Whoever applies an env needs `roles/artifactregistry.admin` on this repository, since that apply grants the read access; as project owner you have it.
+Images are then `{{.Region}}-docker.pkg.dev/{{.Ops}}/apps/<image>:<tag>`. Whoever applies an env needs `roles/artifactregistry.admin` on this repository, since that apply grants the read access; as project owner you have it.
 
 If you have an org, also set the org policies `compute.skipDefaultNetworkCreation` and `compute.vmExternalIpAccess` (deny).
 
@@ -342,7 +346,8 @@ curl -s https://{{.Hostname}}/healthz
 
 ## Before you go live
 
-- Kubernetes Secrets are encrypted with the KMS key `gke-secrets` from `kms/<env>` (rotated every 90 days). Don't disable or destroy it: every Secret in the cluster becomes unreadable.
+{{if .OpsEnv}}- Every env's Terraform state and the images live in the project `{{.Ops}}`, so whoever applies another env needs access to it there, and deleting `{{.Ops}}` loses them all. Want them apart? Pick their own `<prefix>-ops` in cplan.
+{{end}}- Kubernetes Secrets are encrypted with the KMS key `gke-secrets` from `kms/<env>` (rotated every 90 days). Don't disable or destroy it: every Secret in the cluster becomes unreadable.
 - Every env uses the same local `modules/platform`, so a module change hits all envs at their next apply. Once you're live, pin each env to a tagged version (`source = "git::https://...//modules/platform?ref=v1.2.0"`) and promote changes dev → prod.
 - Each env keeps its {{if .SharedVPC}}cluster{{if .CloudSQL}} and database{{end}}{{else}}network{{if .CloudSQL}}, cluster and database{{else}} and cluster{{end}}{{end}} in one Terraform state: one apply, and no values to pass between states. Split it only when you have a reason, such as another team owning a part or slow plans.{{if .CloudSQL}} Start with the database: it holds the data and rarely changes, while the cluster changes often.
 - **Splitting the database out later**, without recreating it. Try it on your least important env first, with the module pinned per env as above:
@@ -350,7 +355,7 @@ curl -s https://{{.Hostname}}/healthz
   2. In the module, leave a `removed` block (Terraform 1.7 or newer) with `lifecycle { destroy = false }` for each resource you moved. Apply the env: the plan must say they are no longer managed, not destroyed.
   3. In the new root, add an `import` block for each one. Apply only if the plan imports them all and destroys or replaces nothing.
   4. From then on, apply the env before its database, and tear down the database first.{{end}}
-- Terraform runs as you. For CI, create a service account in `{{.Prefix}}-ops` with access to the env projects, and let the pipeline use it through Workload Identity Federation (GitHub Actions, GitLab and others support it), so no key files exist.
+- Terraform runs as you. For CI, create a service account in `{{.Ops}}` with access to the env projects, and let the pipeline use it through Workload Identity Federation (GitHub Actions, GitLab and others support it), so no key files exist.
 - VPC flow logs (every 5s, all metadata) and the logged deny-all firewall rule are billed per GB. If logging costs surprise you, lower `flow_sampling` or drop `log_config` in `{{if .SharedVPC}}modules/shared-vpc/main.tf{{else}}modules/platform/network.tf{{end}}` for non-prod envs.
 {{- range .Envs}}{{if and .Prod (eq .Family "e2-standard")}}
 - {{.Name}} runs `e2` machines: cheapest per hour, but CPU is shared less predictably and there's no sustained-use discount. Consider `n2d` (and stg on the same family), plus a committed-use discount once usage is steady.
