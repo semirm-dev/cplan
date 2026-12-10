@@ -49,7 +49,7 @@ td { padding: 4px 12px; border-bottom: 1px dashed var(--rule); vertical-align: m
 tr:last-child td { border-bottom: 0; }
 td input[type=text] { min-height: 30px; padding: 3px 6px; background: var(--paper); }
 .why { margin: -8px 0 0; color: var(--muted); font-size: 13px; white-space: pre-line; }
-.whys { display: grid; grid-template-columns: repeat(auto-fit, minmax(36ch, 1fr)); gap: 12px 24px; margin-top: -8px; }
+.whys { display: grid; grid-template-columns: repeat(auto-fit, minmax(36ch, 1fr)); gap: 12px 24px; border-top: 1px dashed var(--rule); padding-top: 14px; }
 .whys .why { margin: 0; }
 td.nodes { white-space: nowrap; }
 .legend { width: max-content; max-width: 100%; }
@@ -67,8 +67,11 @@ td.nodes { white-space: nowrap; }
 #envtable tr.main td { border-bottom: 0; }
 #envtable tr.sub td { padding-top: 0; padding-bottom: 6px; }
 #envtable summary { cursor: pointer; font-size: 13px; color: var(--muted); width: max-content; }
-#envtable .adv { display: flex; align-items: center; gap: 14px; padding: 6px 0 2px; }
-#envtable .adv select { min-width: 0; font-weight: 400; margin-left: 6px; }
+#envtable .adv { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 28px; margin: 6px 0 8px; padding: 10px 14px; border: 1px solid var(--rule); }
+#envtable .af { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+#envtable .brk { flex-basis: 100%; height: 0; }
+#envtable .af input[type=text] { min-height: 30px; padding: 3px 6px; background: var(--paper); }
+#envtable .af select { width: auto; min-height: 30px; padding: 3px 6px; font-weight: 400; background: var(--paper); }
 #envtable select { min-width: 16ch; }
 [data-cap] { display: flex; align-items: center; gap: 16px; }
 .mm { white-space: nowrap; }
@@ -246,7 +249,7 @@ const FILE_ABOUT = {
   'k8s/<env>/postgres.yaml': 'CloudNativePG cluster, backups to object storage, NetworkPolicy',
   'k8s/<env>/mysql.yaml': 'MOCO MySQL cluster, backups to object storage, NetworkPolicy',
 };
-const STEP_OF = f => f.startsWith('pods.') ? 1 : f === 'network' ? 2 : f === 'envs' ? 1 : 0;
+const STEP_OF = f => /^(pods|budget|email)\./.test(f) ? 1 : f === 'network' ? 2 : f === 'envs' ? 1 : 0;
 let S = {}, V = null, step = 0, tab = 'map', seq = 0, timer = 0, benv = '', vbits = 0, lastSlices = {}, cloud = '', menv = '', piece = '';
 const advOpen = new Set(); // envs whose advanced row is open, kept when the table redraws
 
@@ -293,9 +296,12 @@ function envTable() {
       <td><select aria-label="machines for ${esc(n)}" data-k="machines" data-env="${esc(n)}">${opts(V.families, S.machines[n])}</select></td>
       <td><input type="number" min="1" style="width:80px" aria-label="peak pods for ${esc(n)}" data-k="pods" data-env="${esc(n)}" value="${esc(S.pods[n])}"></td>
       <td class="nodes"><span data-cap="${esc(n)}"></span>${err('pods.' + n)}</td></tr>
-      <tr class="sub"><td></td><td colspan="7"><details data-adv="${esc(n)}" ${advOpen.has(n) || S.nodeMin[n] || S.nodeMax[n] || S.maxPods[n] ? 'open' : ''}><summary>advanced · ${esc(n)}</summary>
-        <div class="adv"><span class="hint">nodes</span><span class="mm"><input type="number" aria-label="node min for ${esc(n)}" data-k="nodeMin" data-env="${esc(n)}" data-min="${esc(n)}" value="${esc(S.nodeMin[n])}"> – <input type="number" aria-label="node max for ${esc(n)}" data-k="nodeMax" data-env="${esc(n)}" data-max="${esc(n)}" value="${esc(S.nodeMax[n])}"></span><span class="hint">min – max · grey = calculated</span>
-          ${V.maxPods.length < 2 ? '' : `<label class="hint">max pods per node <select aria-label="max pods per node for ${esc(n)}" data-k="maxPods" data-env="${esc(n)}">${V.maxPods.map((m, i) => `<option value="${i ? m : ''}" ${(i ? String(m) : '') === (S.maxPods[n] || '') ? 'selected' : ''}>${m}${i ? '' : ' · default'}</option>`).join('')}</select></label>`}</div></details></td></tr>`).join('')}</tbody>
+      <tr class="sub"><td></td><td colspan="7"><details data-adv="${esc(n)}" ${advOpen.has(n) || S.nodeMin[n] || S.nodeMax[n] || S.maxPods[n] || S.budget[n] ? 'open' : ''}><summary>advanced · ${esc(n)}</summary>
+        <div class="adv"><div class="af">nodes, min – max<span class="mm"><input type="number" aria-label="node min for ${esc(n)}" data-k="nodeMin" data-env="${esc(n)}" data-min="${esc(n)}" value="${esc(S.nodeMin[n])}"> – <input type="number" aria-label="node max for ${esc(n)}" data-k="nodeMax" data-env="${esc(n)}" data-max="${esc(n)}" value="${esc(S.nodeMax[n])}"></span>grey = calculated</div>
+          ${V.maxPods.length < 2 ? '' : `<label class="af">max pods per node<select aria-label="max pods per node for ${esc(n)}" data-k="maxPods" data-env="${esc(n)}">${V.maxPods.map((m, i) => `<option value="${i ? m : ''}" ${(i ? String(m) : '') === (S.maxPods[n] || '') ? 'selected' : ''}>${m}${i ? '' : ' · default'}</option>`).join('')}</select></label>`}
+          <div class="brk"></div>
+          <label class="af">monthly budget<input type="number" min="1" style="width:100px" aria-label="monthly budget for ${esc(n)}" data-k="budget" data-env="${esc(n)}" value="${esc(S.budget[n])}">${err('budget.' + n)}</label>
+          <label class="af">alert email<input type="text" style="width:260px" aria-label="budget alert email for ${esc(n)}" data-k="email" data-env="${esc(n)}" value="${esc(S.email[n])}" placeholder="ops@example.com, cto@example.com" autocomplete="off">${err('email.' + n)}</label></div></details></td></tr>`).join('')}</tbody>
   </table>`;
 }
 
@@ -324,11 +330,11 @@ function renderStep() {
         { Value: 'small', Label: 'small · 250m, 512Mi' }, { Value: 'medium', Label: 'medium · 500m, 1Gi' }, { Value: 'large', Label: 'large · 1 CPU, 2Gi' }], S.podSize)}</select></label>
       ${why('podSize')}
       <div class="box" id="envtable">${envTable()}</div>
-      <div class="whys">${why('prod', true)}${why('ha', true)}${why('spot', true)}${why('https', true)}${why('machines', true)}${why('pods', true)}${why('nodeMax', true)}${V.maxPods.length < 2 ? '' : why('maxPods', true)}</div>
       <div id="domain" class="stack" ${(S.https || []).length ? '' : 'hidden'}>
         <label class="f">domain, e.g. example.com<input type="text" data-k="domain" value="${esc(S.domain)}" autocomplete="off">${err('domain')}</label>
         ${why('domain')}
-      </div>`,
+      </div>
+      <div class="whys">${why('prod', true)}${why('ha', true)}${why('spot', true)}${why('https', true)}${why('machines', true)}${why('pods', true)}${why('nodeMax', true)}${V.maxPods.length < 2 ? '' : why('maxPods', true)}${why('budget', true)}${why('email', true)}</div>`,
     network: () => `
       ${V.sharedHelp && `<label class="check"><input type="checkbox" data-k="sharedVpc" ${S.sharedVpc ? 'checked' : ''}> shared VPC (${esc(V.sharedHelp)})</label>
       ${why('sharedVpc')}`}

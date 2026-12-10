@@ -196,6 +196,11 @@ func TestValidate(t *testing.T) {
 		"long label":       func(a *plan.Answers) { a.Domain = strings.Repeat("a", 64) + ".com" },
 		"unknown database": func(a *plan.Answers) { a.Database = "mysql" },
 		"unknown pod size": func(a *plan.Answers) { a.PodSize = "huge" },
+		"budget no email":  func(a *plan.Answers) { a.Envs[0].Budget = 100 },
+		"six emails": func(a *plan.Answers) {
+			a.Envs[0].Budget, a.Envs[0].AlertEmails = 100, strings.Split("a@x.io,b@x.io,c@x.io,d@x.io,e@x.io,f@x.io", ",")
+		},
+		"email with quote": func(a *plan.Answers) { a.Envs[0].Budget, a.Envs[0].AlertEmails = 100, []string{`a"b@example.com`} },
 	}
 
 	for name, mutate := range tests {

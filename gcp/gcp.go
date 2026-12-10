@@ -144,6 +144,11 @@ func (p Plan) CloudSQL() bool {
 
 func (p Plan) CNPG() bool { return p.Database == plan.DatabaseCNPG }
 
+// Budgets are the envs with a budget, kept in billing/.
+func (p Plan) Budgets() []Env {
+	return slices.DeleteFunc(slices.Clone(p.Envs), func(e Env) bool { return e.Budget == 0 })
+}
+
 func (p Plan) MOCO() bool { return p.Database == plan.DatabaseMOCO }
 
 // InCluster is whether the database runs in the cluster, on its own node pool.
@@ -206,7 +211,9 @@ type Env struct {
 	Location       string // the region for HA, a single zone otherwise
 	Hostname       string // empty without HTTPS
 	PeakPods       int
-	Family         string // node machine family, e.g. e2-standard
+	Budget         int      // monthly budget; zero means none
+	AlertEmails    []string // get the budget alerts
+	Family         string   // node machine family, e.g. e2-standard
 	MachineType    string
 	DiskType       string // node boot disk, set by the machine family
 	Spot           bool
@@ -293,6 +300,8 @@ func New(a plan.Answers) (Plan, error) {
 			HA:             e.HA,
 			Prod:           e.Prod,
 			PeakPods:       e.PeakPods,
+			Budget:         e.Budget,
+			AlertEmails:    e.AlertEmails,
 			Spot:           e.Spot,
 			Family:         e.Machines,
 			DiskType:       Families[e.Machines],

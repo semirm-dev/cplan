@@ -28,6 +28,7 @@ provider "azurerm" {
   # The Azure services used here. New subscriptions have them switched off.
   resource_providers_to_register = [
     "Microsoft.Compute",
+    "Microsoft.Consumption",
     "Microsoft.ContainerService",
 {{- if .Plan.FlexibleServer}}
     "Microsoft.{{if .Plan.MySQL}}DBforMySQL{{else}}DBforPostgreSQL{{end}}",
@@ -71,6 +72,10 @@ module "platform" {
 {{- if .Plan.InCluster}}
   db_machine_type    = "{{.Env.DB.MachineType}}"
   backup_account     = "{{.Env.BackupAccount}}"
+{{- end}}
+{{- if .Env.Budget}}
+  budget_amount      = {{.Env.Budget}}
+  alert_emails       = [{{range $i, $e := .Env.AlertEmails}}{{if $i}}, {{end}}"{{$e}}"{{end}}]
 {{- end}}
 
   # Add team, cost-center, ... as your org needs.

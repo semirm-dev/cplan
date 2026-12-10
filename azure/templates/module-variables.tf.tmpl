@@ -97,3 +97,15 @@ variable "tags" {
   description = "Tags on every resource, so billing and inventory can filter by them."
   type        = map(string)
 }
+
+variable "budget_amount" {
+  description = "Monthly budget for the env in the billing currency; alerts at 50%, 90% and 100% of it. Null for no budget."
+  type        = number
+  default     = null
+}
+
+variable "alert_emails" {
+  description = "Get the budget alerts."
+  type        = list(string)
+  default     = []
+}

@@ -19,7 +19,7 @@ Let GitHub Actions (or another CI) deploy without long-lived keys.
 ## 2. Basic alerts
 
 - Uptime checks on the public hostnames, and alerts on error rate and node pool saturation.
-- Budgets per env are in STEPS.md as commands; the amount is a placeholder.
+- Budgets per env are in Terraform when set under advanced; uptime and error-rate alerts are not.
 - Cheap to add, expensive to forget.
 
 ## 3. DNS in Terraform

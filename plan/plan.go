@@ -59,6 +59,8 @@ var (
 	prefixPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{1,18}[a-z0-9]$`)
 	envPattern    = regexp.MustCompile(`^[a-z][a-z0-9]{1,7}$`)
 	domainPattern = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
+	// Strict on purpose: the address goes into Terraform strings.
+	emailPattern = regexp.MustCompile(`^[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+\.)+[A-Za-z]{2,63}$`)
 )
 
 // Answers is what the user tells us about the setup they want.
@@ -87,6 +89,9 @@ type EnvAnswer struct {
 	NodeMin  int          // app node pool floor the user set; zero means calculated
 	NodeMax  int          // app node pool ceiling the user set; zero means calculated
 	MaxPods  int          // max pods per node the user set; zero means the provider's default
+	Budget   int          // monthly budget; zero means none
+	// AlertEmails get the budget alerts: 1 to 5, the most a GCP budget takes. Required with a budget.
+	AlertEmails []string
 }
 
 // Validate checks everything except the region, which only the provider knows.
@@ -121,6 +126,27 @@ func (a Answers) Validate() error {
 		}
 	}
 
+	for _, e := range a.Envs {
+		if e.Budget > 0 {
+			if err := CheckEmails(e.AlertEmails); err != nil {
+				return fmt.Errorf("%s: alert email: %w", e.Name, err)
+			}
+		}
+	}
+
+	return nil
+}
+
+// CheckEmails checks there are 1 to 5 addresses, each one valid.
+func CheckEmails(emails []string) error {
+	if len(emails) == 0 || len(emails) > 5 {
+		return errors.New("give 1 to 5 addresses, comma-separated")
+	}
+	for _, s := range emails {
+		if !emailPattern.MatchString(s) {
+			return fmt.Errorf("%q is not an email address, e.g. ops@example.com", s)
+		}
+	}
 	return nil
 }
 

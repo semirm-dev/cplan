@@ -306,6 +306,9 @@ func TestNoOtherClouds(t *testing.T) {
 
 // variants are the answer combinations the Terraform tests render.
 var variants = map[string]func(*plan.Answers){
+	"budget": func(a *plan.Answers) {
+		a.Envs[2].Budget, a.Envs[2].AlertEmails = 500, []string{"ops@example.com", "cto@example.com"}
+	},
 	"managed+https":   func(a *plan.Answers) {},
 	"managed-mysql":   func(a *plan.Answers) { a.Database = plan.DatabaseManagedMySQL; setHTTPS(a, false) },
 	"cnpg":            func(a *plan.Answers) { a.Database = plan.DatabaseCNPG; setHTTPS(a, false) },
@@ -445,5 +448,21 @@ func TestRegistryPullGrantedByTerraform(t *testing.T) {
 	}
 	if strings.Index(steps, "az acr create") > strings.Index(steps, "terraform -chdir=envs/dev apply") {
 		t.Error("STEPS.md creates the registry after the first env apply needs it")
+	}
+}
+
+func TestBudget(t *testing.T) {
+	a := answers()
+	variants["budget"](&a)
+	files := render(t, a)
+	prod, dev := string(files["envs/prod/main.tf"]), string(files["envs/dev/main.tf"])
+	if !strings.Contains(prod, "budget_amount") || !strings.Contains(prod, `"ops@example.com"`) || strings.Contains(dev, "budget_amount") {
+		t.Error("only prod should get a budget")
+	}
+	if !strings.Contains(string(moduleTF(files)), `resource "azurerm_consumption_budget_subscription" "env"`) {
+		t.Error("module should have the budget resource")
+	}
+	if !strings.Contains(string(files["STEPS.md"]), "500") {
+		t.Error("STEPS.md should list prod's budget")
 	}
 }

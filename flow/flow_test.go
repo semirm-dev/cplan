@@ -250,7 +250,7 @@ func TestProvidersComplete(t *testing.T) {
 
 func TestWhys(t *testing.T) {
 	whys := flow.New(flow.Providers[0]).Whys()
-	for _, k := range []string{"prefix", "envs", "region", "database", "https", "domain", "sharedVpc", "prod", "ha", "spot", "podSize", "machines", "pods", "nodeMax", "maxPods", "avoid", "other", "blocks"} {
+	for _, k := range []string{"prefix", "envs", "region", "database", "https", "domain", "sharedVpc", "prod", "ha", "spot", "podSize", "machines", "pods", "nodeMax", "budget", "email", "maxPods", "avoid", "other", "blocks"} {
 		if w := whys[k]; w.Title == "" || w.Text == "" || unicode.IsLower(rune(w.Text[0])) {
 			t.Errorf("why for %s is missing or doesn't start a sentence: %+v", k, w)
 		}

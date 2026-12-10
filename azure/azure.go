@@ -133,6 +133,8 @@ func New(a plan.Answers) (Plan, error) {
 			HA:              e.HA,
 			Prod:            e.Prod,
 			PeakPods:        e.PeakPods,
+			Budget:          e.Budget,
+			AlertEmails:     e.AlertEmails,
 			Spot:            e.Spot,
 			MachineType:     pool.MachineType,
 			NodeMin:         pool.Min,
@@ -242,6 +244,8 @@ type Env struct {
 	Prod            bool
 	Hostname        string // empty without HTTPS
 	PeakPods        int
+	Budget          int      // monthly budget; zero means none
+	AlertEmails     []string // get the budget alerts
 	MachineType     string
 	Spot            bool
 	NodeMin         int

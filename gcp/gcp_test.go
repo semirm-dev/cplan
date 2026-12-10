@@ -154,6 +154,9 @@ func TestStepsAreNumberedInOrder(t *testing.T) {
 
 // variants are the answer combinations the Terraform tests render.
 var variants = map[string]func(*plan.Answers){
+	"budget": func(a *plan.Answers) {
+		a.Envs[2].Budget, a.Envs[2].AlertEmails = 500, []string{"ops@example.com", "cto@example.com"}
+	},
 	"cloudsql+https":  func(a *plan.Answers) {},
 	"cnpg":            func(a *plan.Answers) { a.Database = plan.DatabaseCNPG; setHTTPS(a, false) },
 	"minimal":         func(a *plan.Answers) { a.Database = plan.DatabaseNone; setHTTPS(a, false) },
@@ -219,6 +222,9 @@ func TestTerraformValidate(t *testing.T) {
 			roots := []string{"envs/dev", "envs/prod", "kms/dev", "kms/prod"}
 			if a.SharedVPC {
 				roots = append(roots, "network")
+			}
+			if a.Envs[2].Budget > 0 {
+				roots = append(roots, "billing")
 			}
 			for _, r := range roots {
 				root := filepath.Join(dir, r)
@@ -896,7 +902,6 @@ func TestHardening(t *testing.T) {
 		t.Error("app.yaml should let pods in the namespace reach each other")
 	}
 	for _, s := range []string{"gcloud auth application-default login", "--public-access-prevention", ".terraform.lock.hcl", "?ref=v1.2.0",
-		"gcloud billing budgets create", "--filter-projects=projects/acme-prod",
 		"Workload Identity Federation", "flow_sampling", "prod runs `e2` machines"} {
 		if !strings.Contains(steps, s) {
 			t.Errorf("STEPS.md missing %q", s)
@@ -989,5 +994,25 @@ func TestRegistryPullGrantedByTerraform(t *testing.T) {
 	}
 	if strings.Index(steps, "repositories create apps") > strings.Index(steps, "terraform -chdir=envs/dev apply") {
 		t.Error("STEPS.md creates the registry after the first env apply needs it")
+	}
+}
+
+func TestBudget(t *testing.T) {
+	if _, ok := render(t, answers())["billing/main.tf"]; ok {
+		t.Error("no budgets should mean no billing/ root")
+	}
+
+	a := answers()
+	variants["budget"](&a)
+	files := render(t, a)
+	billing := string(files["billing/main.tf"])
+	if !strings.Contains(billing, `prod = { project = "acme-prod", amount = 500, emails = ["ops@example.com", "cto@example.com"] }`) || strings.Contains(billing, "acme-dev") {
+		t.Errorf("billing/ should hold prod's budget only:\n%s", billing)
+	}
+	if strings.Contains(string(moduleTF(files)), "budget") || strings.Contains(string(files["envs/prod/main.tf"]), "budget") {
+		t.Error("env roots should never touch the billing account")
+	}
+	if steps := string(files["STEPS.md"]); !strings.Contains(steps, "terraform -chdir=billing apply") || !strings.Contains(steps, "roles/billing.costsManager") {
+		t.Error("STEPS.md should apply billing/ and grant its rights")
 	}
 }

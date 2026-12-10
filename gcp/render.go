@@ -31,6 +31,9 @@ func Render(p Plan) (map[string][]byte, error) {
 		{"modules/platform/variables.tf", "module-variables.tf.tmpl", p},
 		{"modules/platform/outputs.tf", "module-outputs.tf.tmpl", p},
 	}
+	if len(p.Budgets()) > 0 {
+		jobs = append(jobs, job{"billing/main.tf", "billing-main.tf.tmpl", p})
+	}
 	if p.SharedVPC {
 		jobs = append(jobs,
 			job{"network/main.tf", "host-main.tf.tmpl", p},

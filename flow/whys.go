@@ -69,6 +69,10 @@ func (s *State) Whys() map[string]Why {
 			"peak pods; type a number to override it, clear it to go back. Min is what you always pay for: 1 keeps dev " +
 			"cheap overnight, more means prod's baseline traffic never waits for a new node. Max is the ceiling: it must " +
 			"fit your peak pods and stay within the env block's node limit. HA counts come in threes, one per zone."},
+		"budget": {"Budget", "A monthly amount for the env, in your billing currency (USD on AWS). Terraform creates " +
+			"a budget for it that emails the alert email at 50%, 90% and 100% of spend. It only alerts: nothing " +
+			"stops when you go over. Empty: no budget."},
+		"email": {"Alert email", "Who gets the env's budget alerts; required with a budget. One address or up to 5, comma-separated. Prefer a shared list like ops@ over a personal address, so alerts still land when someone is away or leaves."},
 		"maxPods": {"Max pods per node", "The most pods one node may run, whatever their size. Most teams keep " +
 			"the default. GKE gives each node twice this in pod IPs, rounded up to a power of 2, so a higher cap means " +
 			"fewer nodes fit the env's block: 64 gives each node a /25, 110 a /24 and half the nodes. Raise it only for " +

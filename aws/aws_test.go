@@ -277,6 +277,9 @@ func TestNoGCPLeftovers(t *testing.T) {
 
 // variants are the answer combinations the Terraform tests render.
 var variants = map[string]func(*plan.Answers){
+	"budget": func(a *plan.Answers) {
+		a.Envs[2].Budget, a.Envs[2].AlertEmails = 500, []string{"ops@example.com", "cto@example.com"}
+	},
 	"rds+https":       func(a *plan.Answers) {},
 	"rds-mysql":       func(a *plan.Answers) { a.Database = plan.DatabaseManagedMySQL; setHTTPS(a, false) },
 	"cnpg":            func(a *plan.Answers) { a.Database = plan.DatabaseCNPG; setHTTPS(a, false) },
@@ -413,5 +416,21 @@ func TestRegistryCreatedAtBootstrap(t *testing.T) {
 	steps := string(render(t, answers())["STEPS.md"])
 	if i := strings.Index(steps, "aws ecr create-repository"); i < 0 || i > strings.Index(steps, "## 2. Apply each environment") {
 		t.Error("STEPS.md doesn't create the registry during bootstrap, before the envs")
+	}
+}
+
+func TestBudget(t *testing.T) {
+	a := answers()
+	variants["budget"](&a)
+	files := render(t, a)
+	prod, dev := string(files["envs/prod/main.tf"]), string(files["envs/dev/main.tf"])
+	if !strings.Contains(prod, "budget_amount") || !strings.Contains(prod, `"ops@example.com"`) || strings.Contains(dev, "budget_amount") {
+		t.Error("only prod should get a budget")
+	}
+	if !strings.Contains(string(moduleTF(files)), `resource "aws_budgets_budget" "env"`) {
+		t.Error("module should have the budget resource")
+	}
+	if !strings.Contains(string(files["STEPS.md"]), "500") {
+		t.Error("STEPS.md should list prod's budget")
 	}
 }

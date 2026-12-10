@@ -107,15 +107,10 @@ aws s3api put-public-access-block --bucket {{.StateBucket}} --profile {{.Prefix}
   --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
 ```
 
-**Budgets.** One per env account, with an email at 80%:
-
-```bash
-{{- range .Envs}}
-aws budgets create-budget --profile {{.Account}} --account-id "$(aws sts get-caller-identity --query Account --output text --profile {{.Account}})" \
-  --budget 'BudgetName={{.Account}},BudgetLimit={Amount=<AMOUNT>,Unit=USD},TimeUnit=MONTHLY,BudgetType=COST' \
-  --notifications-with-subscribers 'Notification={NotificationType=ACTUAL,ComparisonOperator=GREATER_THAN,Threshold=80},Subscribers=[{SubscriptionType=EMAIL,Address=<EMAIL>}]'
+**Budgets.** Terraform creates a monthly budget for each env that has one, emailing at 50%, 90% and 100% of it:
+{{range .Envs}}
+- {{.Name}}: {{if .Budget}}{{.Budget}} USD a month, alerts to {{range $i, $e := .AlertEmails}}{{if $i}}, {{end}}{{$e}}{{end}}{{else}}none, set one under advanced in cplan{{end}}
 {{- end}}
-```
 
 **Quotas.** New accounts start low, and the apply hangs or fails when it hits one. Check each env account, and ask for more in the Service Quotas console if needed (it can take a day):
 

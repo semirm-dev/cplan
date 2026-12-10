@@ -45,6 +45,8 @@ type State struct {
 	NodeMin  map[string]string  // per env name, the app node pool floor or empty for the calculated one
 	NodeMax  map[string]string  // per env name, the app node pool ceiling or empty for the calculated one
 	MaxPods  map[string]string  // per env name, max pods per node or empty for the provider's default
+	Budget   map[string]string  // per env name, monthly budget or empty
+	Email    map[string]string  // per env name, who gets the budget alerts
 	Avoid    []string           // ticked CIDRs from AvoidRanges
 	Other    string             // more ranges to keep clear, comma-separated
 }
@@ -65,6 +67,8 @@ func New(prov Provider) *State {
 		NodeMin:  map[string]string{},
 		NodeMax:  map[string]string{},
 		MaxPods:  map[string]string{},
+		Budget:   map[string]string{},
+		Email:    map[string]string{},
 	}
 	for _, r := range s.AvoidRanges() {
 		if r.On {
@@ -117,6 +121,8 @@ func (s *State) Sync() {
 			delete(s.NodeMin, n)
 			delete(s.NodeMax, n)
 			delete(s.MaxPods, n)
+			delete(s.Budget, n)
+			delete(s.Email, n)
 		}
 	}
 	gone := func(e string) bool { return !slices.Contains(names, e) }
@@ -138,7 +144,7 @@ func (s *State) Build() (Result, error) {
 }
 
 // Errors are the problems with the answers as typed, by field: prefix, envs, region,
-// domain, pods.<env> and network.
+// domain, pods.<env>, budget.<env>, email.<env> and network.
 func (s *State) Errors() map[string]string {
 	s.Sync()
 	errs := map[string]string{}
@@ -155,6 +161,11 @@ func (s *State) Errors() map[string]string {
 	for _, n := range s.EnvNames() {
 		_, err := s.Size(n)
 		add("pods."+n, err)
+		if b, err := count("budget", s.Budget[n]); err != nil {
+			add("budget."+n, err)
+		} else if b > 0 {
+			add("email."+n, plan.CheckEmails(SplitList(s.Email[n])))
+		}
 	}
 	add("network", s.CheckBlocks())
 	return errs
@@ -317,6 +328,10 @@ func (s *State) answersWith(other string) (plan.Answers, error) {
 		if e.MaxPods, err = count("max pods per node", s.MaxPods[name]); err != nil {
 			return a, fmt.Errorf("%s: %w", name, err)
 		}
+		if e.Budget, err = count("budget", s.Budget[name]); err != nil {
+			return a, fmt.Errorf("%s: %w", name, err)
+		}
+		e.AlertEmails = SplitList(s.Email[name])
 		if b := strings.TrimSpace(*s.Blocks[name]); strings.HasPrefix(b, "/") {
 			if e.Bits, err = strconv.Atoi(b[1:]); err != nil || e.Bits == 0 {
 				return a, fmt.Errorf("%s: %q is not a size, e.g. /18", name, b)

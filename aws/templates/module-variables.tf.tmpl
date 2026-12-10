@@ -75,3 +75,15 @@ variable "db_machine_type" {
   type        = string
 }
 {{- end}}
+
+variable "budget_amount" {
+  description = "Monthly budget for the env in USD; alerts at 50%, 90% and 100% of it. Null for no budget."
+  type        = number
+  default     = null
+}
+
+variable "alert_emails" {
+  description = "Get the budget alerts."
+  type        = list(string)
+  default     = []
+}

@@ -54,6 +54,10 @@ module "platform" {
 {{- if .Plan.InCluster}}
   db_machine_type    = "{{.Env.DB.MachineType}}"
 {{- end}}
+{{- if .Env.Budget}}
+  budget_amount      = {{.Env.Budget}}
+  alert_emails       = [{{range $i, $e := .Env.AlertEmails}}{{if $i}}, {{end}}"{{$e}}"{{end}}]
+{{- end}}
 }
 
 output "cluster_name" {

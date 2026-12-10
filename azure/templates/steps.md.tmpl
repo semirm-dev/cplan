@@ -116,7 +116,10 @@ az network watcher configure --resource-group NetworkWatcherRG --locations {{$.R
 {{- end}}
 ```
 
-**Budgets.** Set one per env subscription in the portal (Cost Management → Budgets), with an email at 80%.
+**Budgets.** Terraform creates a monthly budget for each env that has one, emailing at 50%, 90% and 100% of it:
+{{range .Envs}}
+- {{.Name}}: {{if .Budget}}{{.Budget}} a month, alerts to {{range $i, $e := .AlertEmails}}{{if $i}}, {{end}}{{$e}}{{end}}{{else}}none, set one under advanced in cplan{{end}}
+{{- end}}
 
 **Quotas and machine types.** New subscriptions start low, and the apply fails when it hits a limit. Check each env subscription, and ask for more in the portal (Quotas → Compute) if needed. You need, per machine family, max nodes × vCPUs per machine, plus 4 vCPUs of Dasv5 per system node{{if .InCluster}} and the {{.Engine}} nodes{{end}}, with some spare for upgrades{{if .SpotEnvs}}. Spot has its own quota, "Total Regional Low-priority vCPUs"{{end}}:
 
