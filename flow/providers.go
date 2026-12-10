@@ -185,7 +185,7 @@ func gcpProvider() Provider {
 func awsProvider() Provider {
 	return Provider{
 		Key:           "aws",
-		Label:         "AWS (EKS)",
+		Label:         "AWS (EKS) - WIP",
 		DefaultRegion: aws.DefaultRegion,
 		RegionHelp:    "Closest to your users, with the services you need. All envs use the same one, so stg behaves like prod. e.g. eu-west-1, us-east-1.",
 		CheckRegion:   aws.CheckRegion,
@@ -272,7 +272,7 @@ func awsProvider() Provider {
 func azureProvider() Provider {
 	return Provider{
 		Key:           "azure",
-		Label:         "Azure (AKS)",
+		Label:         "Azure (AKS) - WIP",
 		DefaultRegion: azure.DefaultRegion,
 		RegionHelp:    "Closest to your users, with the services you need. All envs use the same one, so stg behaves like prod. e.g. northeurope, eastus2.",
 		CheckRegion:   azure.CheckRegion,
