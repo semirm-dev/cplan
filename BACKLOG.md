@@ -61,12 +61,10 @@ module, Cluster.dev). No order.
   block, so existing envs keep their ranges.
 - **Official GKE module.** Generate code that uses `terraform-google-modules/kubernetes-engine`
   instead of our own cluster code in `modules/platform`, so Google keeps the GKE details up to date.
-- **Autopilot, EKS Auto Mode and AKS Automatic.** Asked as a choice. They skip node sizing entirely.
 - **Multi-region.** The same-size block after each env is already kept free for a second region.
 - **Pick the zones.** Every non-HA env lands in the region's first zone, so one zone outage takes them all down.
   Ask for the zone per env, and optionally a second one for nodes (`node_locations` on the GKE pool, already
   there as a comment).
-- **Memorystore, ElastiCache or Azure Managed Redis**, next to the database choice.
 - **Cloud Armor, AWS WAF and Azure WAF rules** on the public entrypoint (rate limiting, basic WAF).
 - **Google provider 8.x.** GCP pins `~> 7.0`. 8.x deprecates `remove_default_node_pool`; its replacement,
   `initial_node_count = 0`, needs GKE 1.36.4-gke.1469000 or newer.
@@ -135,7 +133,7 @@ module, Cluster.dev). No order.
 - **v0.15.0: file descriptions.** The files tab says what each generated file is for; the IP
   legend went away.
 - **v0.15.1: k8s manifests are examples.** STEPS.md and the README say to adapt them to your
-  tools (Helm, Argo CD, Flux or kubectl).
+  tools (Helm, ArgoCD, Flux or kubectl).
 - **v0.16.0: animations.** Hover and press feedback on buttons, nav, tabs and inputs, and step
   changes fade in. Off with reduced motion.
 - **v0.17.0: prod checkbox and hardening.** Prod behavior (release channel, backups, NAT IPs,

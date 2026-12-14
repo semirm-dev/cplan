@@ -1,6 +1,6 @@
 # cplan
 
-You answer a few questions about the Kubernetes platform you want, and cplan gives you a zip with the Terraform, some Kubernetes manifests and a `STEPS.md` that walks you through setting it all up, using your names.
+You answer a few questions about the Kubernetes platform you want, and cplan gives you a zip with the Terraform, some Kubernetes manifests and a `STEPS.md` that walks you through setting it all up, using your names. Think Spring Initializr, but for the platform under your apps.
 
 It works with GCP (GKE), AWS (EKS) and Azure (AKS).
 
@@ -61,7 +61,7 @@ network/main.tf          Shared VPC only: the network project or account, applie
 modules/shared-vpc/      Shared VPC only: one env's network, shared with that env
 ```
 
-Treat the `k8s/` files as examples. Adapt them to whatever you use: Helm, Argo CD, Flux or plain kubectl.
+Treat the `k8s/` files as examples. Adapt them to whatever you use: Helm, ArgoCD, Flux or plain kubectl.
 
 ## tfdep
 
@@ -98,9 +98,10 @@ make test-short   # skip the terraform part, so no provider downloads
 
 ## Not there yet
 
-- Autopilot, EKS Auto Mode and AKS Automatic
+- ArgoCD for GitOps
+- An observability stack (Grafana, OpenTelemetry Collector, Prometheus with Thanos, Loki with external volumes, Jaeger with Elasticsearch)
+- Keycloak for SSO (for ArgoCD and Grafana)
 - Multi-region
-- Managed Redis
 - Cloud Armor and WAF rules
 
 See [BACKLOG.md](BACKLOG.md) for what's next.
