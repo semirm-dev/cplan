@@ -7,14 +7,15 @@ EKS or AKS, Postgres or MySQL, HTTPS entrypoint). Most important first.
 
 Let GitHub Actions (or another CI) deploy without long-lived keys.
 
-- GCP: Workload Identity Federation, a pool and provider that trusts the CI's OIDC tokens, bound
-  to a deploy service account per env. AWS: an OIDC provider and a deploy role per env account.
-  Azure: an app registration per env with a federated credential.
-  STEPS.md only mentions it today.
-- Without it, deploys run from someone's laptop with personal credentials.
+- Done in v0.33.0: a GitHub repo can push images to the ops registry through OIDC (`ci/`), with an
+  example app workflow. Deploys are left to Argo CD or Flux, which cplan doesn't install yet.
+- Still open: CI that runs Terraform. A plan identity for pull requests (read-only) and an apply
+  identity for `main` per env, plus a `.github/workflows/terraform.yml`. Without it, platform changes
+  run from someone's laptop with personal credentials.
 - Bootstrap (projects, state bucket, image registry) is gcloud, aws or az commands in STEPS.md. A
   `bootstrap/` Terraform root, applied once with local state and then moved into the bucket it creates,
-  would also create the CI identity above.
+  would also create the Terraform CI identities above, which can't live in the env roots they apply.
+- GitLab: same roots, different trust conditions.
 
 ## 2. Basic alerts
 
@@ -193,3 +194,4 @@ module, Cluster.dev). No order.
 - **v0.32.0: the operations project is optional**: under network, keep a new `<prefix>-ops` or put the Terraform state and images in one of your envs (say prod). STEPS.md then skips creating it and warns that deleting that env's project loses every env's state.
 - **v0.32.1: cplan is pitched as an initializr for Kubernetes platforms**, and the README lists what is coming next: ArgoCD, an observability stack and Keycloak SSO. Autopilot and managed Redis are off the backlog.
 - **v0.32.2: the README is up to date**: AWS and Azure are marked WIP at the top, `billing/` is listed under what you get, and the default machine families are described correctly.
+- **v0.33.0: GitHub Actions can push images without stored keys**: tick it and give `owner/repo`, and you get a `ci/` root in ops (Workload Identity Federation on GCP, an OIDC role on AWS, a managed identity on Azure) that only that repo's `main` may use, to push to the registry and nothing else, plus a workflow that scans, tests, builds, pushes and signs. Tests, e2e and deploy are placeholders.
