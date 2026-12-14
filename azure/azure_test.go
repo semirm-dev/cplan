@@ -317,6 +317,7 @@ var variants = map[string]func(*plan.Answers){
 	"moco+https":      func(a *plan.Answers) { a.Database = plan.DatabaseMOCO },
 	"minimal":         func(a *plan.Answers) { a.Database = plan.DatabaseNone; setHTTPS(a, false) },
 	"https-prod-only": func(a *plan.Answers) { a.Envs[0].HTTPS, a.Envs[1].HTTPS = false, false },
+	"ci":              func(a *plan.Answers) { a.GitHubRepo = "acme/app" },
 }
 
 // TestDependsOn checks that no rendered resource starts before the IAM grants or
@@ -365,7 +366,11 @@ func TestTerraformValidate(t *testing.T) {
 			}
 
 			terraform(t, cache, dir, "fmt", "-check", "-recursive", "-diff")
-			for _, r := range []string{"envs/dev", "envs/prod"} {
+			roots := []string{"envs/dev", "envs/prod"}
+			if a.GitHubRepo != "" {
+				roots = append(roots, "ci")
+			}
+			for _, r := range roots {
 				root := filepath.Join(dir, r)
 				terraform(t, cache, root, "init", "-backend=false", "-input=false")
 				terraform(t, cache, root, "validate")
@@ -450,6 +455,42 @@ func TestRegistryPullGrantedByTerraform(t *testing.T) {
 	}
 	if strings.Index(steps, "az acr create") > strings.Index(steps, "terraform -chdir=envs/dev apply") {
 		t.Error("STEPS.md creates the registry after the first env apply needs it")
+	}
+}
+
+func TestCI(t *testing.T) {
+	for path := range render(t, answers()) {
+		if strings.HasPrefix(path, "ci/") || strings.HasPrefix(path, ".github/") {
+			t.Errorf("no repo should mean no %s", path)
+		}
+	}
+
+	a := answers()
+	a.GitHubRepo = "acme/app"
+	files := render(t, a)
+	ci := string(files["ci/main.tf"])
+	for _, want := range []string{
+		`local.subscriptions["acme-ops"]`,
+		`subject                   = "repo:acme/app:ref:refs/heads/main"`,
+		`issuer                    = "https://token.actions.githubusercontent.com"`,
+		`role_definition_name = "AcrPush"`,
+		`Microsoft.ContainerRegistry/registries/`,
+	} {
+		if !strings.Contains(ci, want) {
+			t.Errorf("ci/main.tf is missing %s", want)
+		}
+	}
+	if strings.Contains(ci, `"Contributor"`) || strings.Contains(ci, `"Owner"`) {
+		t.Error("the CI identity should get the registry only")
+	}
+	wf := string(files[".github/workflows/app.yaml"])
+	for _, want := range []string{"${{ vars.AZURE_CLIENT_ID }}", "az acr login --name ", "id-token: write"} {
+		if !strings.Contains(wf, want) {
+			t.Errorf("workflow is missing %s", want)
+		}
+	}
+	if steps := string(files["STEPS.md"]); !strings.Contains(steps, "terraform -chdir=ci apply") || !strings.Contains(steps, "AZURE_CLIENT_ID") {
+		t.Error("STEPS.md should apply ci/ and say which variables to set")
 	}
 }
 

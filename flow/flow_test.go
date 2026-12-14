@@ -64,6 +64,22 @@ func TestDomainOnlyWithHTTPS(t *testing.T) {
 	}
 }
 
+func TestCIRepo(t *testing.T) {
+	s := flow.New(flow.Providers[0])
+	s.Base.GitHubRepo = "acme/app"
+	if a, err := s.Answers(); err != nil || a.GitHubRepo != "" {
+		t.Errorf("CI off should drop the repo: %q, %v", a.GitHubRepo, err)
+	}
+	s.CI, s.Base.GitHubRepo = true, ""
+	if _, err := s.Answers(); err == nil || s.Errors()["githubRepo"] == "" {
+		t.Error("CI on needs a repo")
+	}
+	s.Base.GitHubRepo = "acme/app"
+	if a, err := s.Answers(); err != nil || a.GitHubRepo != "acme/app" {
+		t.Errorf("CI on: %q, %v", a.GitHubRepo, err)
+	}
+}
+
 func TestNodeLimits(t *testing.T) {
 	s := flow.New(flow.Providers[0])
 	s.NodeMax["dev"] = "10"
@@ -250,7 +266,7 @@ func TestProvidersComplete(t *testing.T) {
 
 func TestWhys(t *testing.T) {
 	whys := flow.New(flow.Providers[0]).Whys()
-	for _, k := range []string{"prefix", "envs", "region", "database", "https", "domain", "sharedVpc", "prod", "ha", "spot", "podSize", "machines", "pods", "nodeMax", "budget", "email", "maxPods", "avoid", "other", "blocks"} {
+	for _, k := range []string{"prefix", "envs", "region", "database", "https", "domain", "sharedVpc", "prod", "ha", "spot", "podSize", "machines", "pods", "nodeMax", "budget", "email", "maxPods", "avoid", "other", "blocks", "ci", "githubRepo"} {
 		if w := whys[k]; w.Title == "" || w.Text == "" || unicode.IsLower(rune(w.Text[0])) {
 			t.Errorf("why for %s is missing or doesn't start a sentence: %+v", k, w)
 		}

@@ -45,6 +45,13 @@ func (s *State) Whys() map[string]Why {
 		"domain": {"Domain", "A prod env serves app.<domain>, every other env app.<env>.<domain>.\n\n" +
 			"After applying, you add an A record per env pointing at its IP, and a CNAME that proves you own the " +
 			"domain so the certificate can be issued. STEPS.md lists both. Only envs with HTTPS on get a hostname."},
+		"ci": {"GitHub Actions", "Lets GitHub Actions push your app's images to the registry in the operations " + one +
+			" without stored keys. cplan adds a ci/ Terraform root for that access, and a workflow that scans for secrets, " +
+			"tests, builds, scans the image, pushes and signs it. Your test commands and the deploy step are placeholders " +
+			"to fill in.\n\nOff: no CI access is set up for now. Tick it later and download again: it only adds files."},
+		"githubRepo": {"GitHub repo", "The repo, as owner/repo, whose workflow may push. GitHub signs a short-lived " +
+			"token for each run, and only the main branch of this repo, running .github/workflows/app.yaml, can trade " +
+			"it for push access. Pull requests, forks and other workflows can't."},
 		"sharedVpc": {"Shared VPC", "One host project, <prefix>-net, owns every env's network; the env projects " +
 			"attach to it and only run the clusters and databases. A central team can then own routing, firewall " +
 			"and NAT for all envs.\n\nNeeds a GCP organization. Common in bigger orgs. Off: each env project owns " +

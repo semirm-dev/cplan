@@ -76,6 +76,7 @@ type Plan struct {
 	SharedVPC      bool
 	NetworkAccount string // owns every env's network with SharedVPC, empty otherwise
 	Reserved       []netip.Prefix
+	GitHubRepo     string // owner/repo that may push images from GitHub Actions, empty for none
 	Envs           []Env
 }
 
@@ -102,6 +103,7 @@ func New(a plan.Answers) (Plan, error) {
 		PodSize:     a.PodSize,
 		SharedVPC:   a.SharedVPC,
 		Reserved:    a.Reserved,
+		GitHubRepo:  a.GitHubRepo,
 	}
 	if a.SharedVPC {
 		p.NetworkAccount = a.Prefix + "-net"

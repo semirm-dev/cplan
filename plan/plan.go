@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // Database is which database runs where, if any.
@@ -61,6 +62,8 @@ var (
 	domainPattern = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
 	// Strict on purpose: the address goes into Terraform strings.
 	emailPattern = regexp.MustCompile(`^[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+\.)+[A-Za-z]{2,63}$`)
+	// Strict on purpose: the repo goes into CI trust conditions, where * or : would widen them.
+	repoPattern = regexp.MustCompile(`^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}$`)
 )
 
 // Answers is what the user tells us about the setup they want.
@@ -76,6 +79,8 @@ type Answers struct {
 	Reserved  []netip.Prefix // ranges already used elsewhere: on-prem, other clouds, VPN
 	// Ops is the env whose project also holds Terraform state and images; empty gives them their own <prefix>-ops.
 	Ops string
+	// GitHubRepo, as owner/repo, may push images from GitHub Actions; empty means no CI access.
+	GitHubRepo string
 }
 
 type EnvAnswer struct {
@@ -128,6 +133,12 @@ func (a Answers) Validate() error {
 	if slices.ContainsFunc(a.Envs, func(e EnvAnswer) bool { return e.HTTPS }) {
 		if err := CheckDomain(a.Domain); err != nil {
 			return fmt.Errorf("domain %q: %w", a.Domain, err)
+		}
+	}
+
+	if a.GitHubRepo != "" {
+		if err := CheckRepo(a.GitHubRepo); err != nil {
+			return fmt.Errorf("GitHub repo %q: %w", a.GitHubRepo, err)
 		}
 	}
 
@@ -205,6 +216,14 @@ func CheckPrefix(s string) error {
 func CheckDomain(s string) error {
 	if !domainPattern.MatchString(s) {
 		return errors.New("not a domain, e.g. example.com")
+	}
+	return nil
+}
+
+// CheckRepo checks s is a GitHub owner/repo.
+func CheckRepo(s string) error {
+	if !repoPattern.MatchString(s) || strings.HasSuffix(s, "/.") || strings.HasSuffix(s, "/..") {
+		return errors.New("not a GitHub repo, e.g. acme/app")
 	}
 	return nil
 }

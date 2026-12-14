@@ -290,6 +290,7 @@ var variants = map[string]func(*plan.Answers){
 	"shared":          func(a *plan.Answers) { a.SharedVPC = true },
 	"shared-minimal":  func(a *plan.Answers) { a.Database, a.SharedVPC = plan.DatabaseNone, true; setHTTPS(a, false) },
 	"shared-moco":     func(a *plan.Answers) { a.Database, a.SharedVPC = plan.DatabaseMOCO, true },
+	"ci":              func(a *plan.Answers) { a.GitHubRepo = "acme/app" },
 }
 
 // TestDependsOn checks that no rendered resource starts before the IAM grants or
@@ -341,6 +342,9 @@ func TestTerraformValidate(t *testing.T) {
 			roots := []string{"envs/dev", "envs/prod"}
 			if a.SharedVPC {
 				roots = append(roots, "network")
+			}
+			if a.GitHubRepo != "" {
+				roots = append(roots, "ci")
 			}
 			for _, r := range roots {
 				root := filepath.Join(dir, r)
@@ -417,6 +421,43 @@ func TestRegistryCreatedAtBootstrap(t *testing.T) {
 	steps := string(render(t, answers())["STEPS.md"])
 	if i := strings.Index(steps, "aws ecr create-repository"); i < 0 || i > strings.Index(steps, "## 2. Apply each environment") {
 		t.Error("STEPS.md doesn't create the registry during bootstrap, before the envs")
+	}
+}
+
+func TestCI(t *testing.T) {
+	for path := range render(t, answers()) {
+		if strings.HasPrefix(path, "ci/") || strings.HasPrefix(path, ".github/") {
+			t.Errorf("no repo should mean no %s", path)
+		}
+	}
+
+	a := answers()
+	a.GitHubRepo = "acme/app"
+	files := render(t, a)
+	ci := string(files["ci/main.tf"])
+	for _, want := range []string{
+		`profile = "acme-ops"`,
+		`values   = ["repo:acme/app:ref:refs/heads/main"]`,
+		`values   = ["acme/app/.github/workflows/app.yaml@refs/heads/main"]`,
+		`values   = ["sts.amazonaws.com"]`,
+		`test     = "StringEquals"`,
+		`:repository/apps/*"`,
+	} {
+		if !strings.Contains(ci, want) {
+			t.Errorf("ci/main.tf is missing %s", want)
+		}
+	}
+	if strings.Contains(ci, "StringLike") || strings.Contains(ci, `"ecr:*"`) {
+		t.Error("the trust must match exactly, and the role may only push to ECR")
+	}
+	wf := string(files[".github/workflows/app.yaml"])
+	for _, want := range []string{"${{ vars.AWS_ROLE_ARN }}", "aws-region: eu-west-1", "apps/web", "id-token: write"} {
+		if !strings.Contains(wf, want) {
+			t.Errorf("workflow is missing %s", want)
+		}
+	}
+	if steps := string(files["STEPS.md"]); !strings.Contains(steps, "terraform -chdir=ci apply") || !strings.Contains(steps, "AWS_ROLE_ARN") {
+		t.Error("STEPS.md should apply ci/ and say which variable to set")
 	}
 }
 

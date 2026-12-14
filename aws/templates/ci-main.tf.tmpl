@@ -1,0 +1,112 @@
+# What lets GitHub Actions push images to ECR in {{.Ops}}, with no access keys. Apply once,
+# after the bootstrap created the repositories. Its own root, so it stays when an env is destroyed.
+
+terraform {
+  required_version = ">= 1.11"
+
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 6.0"
+    }
+  }
+
+  backend "s3" {
+    bucket       = "{{.StateBucket}}"
+    key          = "ci.tfstate"
+    region       = "{{.Region}}"
+    profile      = "{{.Ops}}"
+    use_lockfile = true
+  }
+}
+
+provider "aws" {
+  region  = "{{.Region}}"
+  profile = "{{.Ops}}"
+
+  default_tags {
+    tags = {
+      platform   = "{{.Prefix}}"
+      managed-by = "terraform"
+    }
+  }
+}
+
+data "aws_caller_identity" "ops" {}
+
+# An account has one provider per URL: if {{.Ops}} already has it, import it instead (see STEPS.md)
+resource "aws_iam_openid_connect_provider" "github" {
+  url            = "https://token.actions.githubusercontent.com"
+  client_id_list = ["sts.amazonaws.com"]
+}
+
+# Only app.yaml on main of this one repo can assume the role. Pull requests, forks and every
+# other workflow, in this repo too, are rejected here.
+data "aws_iam_policy_document" "ci_trust" {
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+
+    principals {
+      type        = "Federated"
+      identifiers = [aws_iam_openid_connect_provider.github.arn]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:sub"
+      values   = ["repo:{{.GitHubRepo}}:ref:refs/heads/main"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:job_workflow_ref"
+      values   = ["{{.GitHubRepo}}/.github/workflows/app.yaml@refs/heads/main"]
+    }
+  }
+}
+
+resource "aws_iam_role" "ci" {
+  name                 = "github-ci"
+  assume_role_policy   = data.aws_iam_policy_document.ci_trust.json
+  max_session_duration = 3600
+}
+
+# Push to the apps/ repositories, nothing else in the account
+resource "aws_iam_role_policy" "ci" {
+  name = "push-apps"
+  role = aws_iam_role.ci.name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = "ecr:GetAuthorizationToken"
+        Resource = "*"
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "ecr:BatchCheckLayerAvailability",
+          "ecr:BatchGetImage",
+          "ecr:CompleteLayerUpload",
+          "ecr:GetDownloadUrlForLayer",
+          "ecr:InitiateLayerUpload",
+          "ecr:PutImage",
+          "ecr:UploadLayerPart",
+        ]
+        Resource = "arn:aws:ecr:{{.Region}}:${data.aws_caller_identity.ops.account_id}:repository/apps/*"
+      },
+    ]
+  })
+}
+
+output "ci_role_arn" {
+  value = aws_iam_role.ci.arn
+}

@@ -39,6 +39,7 @@ type State struct {
 	Prod     []string           // env names
 	Spot     []string           // env names
 	HTTPS    []string           // env names
+	CI       bool               // GitHub Actions may push images; Base.GitHubRepo says from where
 	Machines map[string]string  // node machine family per env name
 	Pods     map[string]*string // peak pods per env name; pointers so fields can bind to them
 	Blocks   map[string]*string // per env name, a pinned block or empty for the suggestion
@@ -147,7 +148,7 @@ func (s *State) Build() (Result, error) {
 }
 
 // Errors are the problems with the answers as typed, by field: prefix, envs, region,
-// domain, pods.<env>, budget.<env>, email.<env> and network.
+// domain, githubRepo, pods.<env>, budget.<env>, email.<env> and network.
 func (s *State) Errors() map[string]string {
 	s.Sync()
 	errs := map[string]string{}
@@ -161,6 +162,9 @@ func (s *State) Errors() map[string]string {
 	add("envs", plan.CheckEnvs(s.EnvNames()))
 	add("region", s.Prov.CheckRegion(s.Base.Region))
 	add("domain", s.CheckDomain(s.Base.Domain))
+	if s.CI {
+		add("githubRepo", plan.CheckRepo(s.Base.GitHubRepo))
+	}
 	for _, n := range s.EnvNames() {
 		_, err := s.Size(n)
 		add("pods."+n, err)
@@ -311,6 +315,11 @@ func (s *State) AddressPlan() (AddressPlan, error) {
 func (s *State) answersWith(other string) (plan.Answers, error) {
 	a := s.Base
 	var err error
+	if !s.CI {
+		a.GitHubRepo = ""
+	} else if err := plan.CheckRepo(a.GitHubRepo); err != nil {
+		return a, fmt.Errorf("GitHub repo %q: %w", a.GitHubRepo, err)
+	}
 	if a.Reserved, err = s.reserved(other); err != nil {
 		return a, err
 	}

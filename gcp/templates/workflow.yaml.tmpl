@@ -1,0 +1,171 @@
+{{/* GitHub's own ${{ }} is written ${{"{{"}} }} here, so Go templates leave it alone. */ -}}
+# Test -> build once -> scan -> push to Artifact Registry -> sign. Copy into your app repo as
+# .github/workflows/app.yaml: ci/ only trusts this path, on main of {{.GitHubRepo}}.
+#
+# Needs before the first run:
+#   - ci/ applied (see STEPS.md)
+#   - repo variable WIF_PROVIDER: terraform -chdir=ci output -raw wif_provider
+#   - a Dockerfile at the repo root
+name: app
+
+# Pull requests run secrets/test/build. A push to main also runs push and sign.
+# Add paths: here if the repo holds more than this app.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# GITHUB_TOKEN is read-only by default; jobs that need more ask for it themselves
+permissions:
+  contents: read
+
+# A newer push to main cancels the older run, so an older image never lands after a newer one
+concurrency:
+  group: ${{"{{"}} github.workflow }}-${{"{{"}} github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: {{.Region}}-docker.pkg.dev/{{.Ops}}/apps/web # one image per app: rename web, and copy this file per app
+
+jobs:
+  # Fails the run if a key or token was ever committed. Needs nothing in GCP.
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read # gitleaks lists the PR's commits
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # gitleaks scans the history, not just the last commit
+      - name: Scan for leaked secrets
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{"{{"}} secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: false
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # TODO: set up your language (actions/setup-go, setup-node, setup-java...) and run your tests
+      - name: Tests
+        run: echo "add your test commands here" && exit 1
+
+  # The image is built once, here: push ships these exact bytes.
+  build:
+    needs: [secrets, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: docker build -t app:ci .
+      - name: Trivy image (fail on fixable HIGH/CRITICAL CVEs)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: app:ci
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Trivy config (Dockerfile misconfigurations)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+      - name: Save the image as a tar
+        run: docker save -o ${{"{{"}} runner.temp }}/app.tar app:ci
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-image
+          path: ${{"{{"}} runner.temp }}/app.tar
+          retention-days: 1
+
+  # TODO: e2e. Deploy app:ci on a throwaway kind cluster with your manifests and check its
+  # health endpoint (helm/kind-action, then kind load docker-image app:ci). Make push need it.
+
+  # Main only; pull requests and forks never get here, and ci/ would refuse them anyway.
+  push:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # lets the job ask GitHub for an OIDC token
+    outputs:
+      digest: ${{"{{"}} steps.push.outputs.digest }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app-image
+          path: ${{"{{"}} runner.temp }}
+      - name: Get GCP credentials (GitHub token -> Workload Identity Federation -> github-ci)
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{"{{"}} vars.WIF_PROVIDER }}
+          service_account: github-ci@{{.Ops}}.iam.gserviceaccount.com
+          token_format: access_token
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: {{.Region}}-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{"{{"}} steps.auth.outputs.access_token }}
+      # The tested image, retagged; nothing is rebuilt
+      - name: Tag with the commit SHA, push, record the digest
+        id: push
+        run: |
+          docker load -i ${{"{{"}} runner.temp }}/app.tar
+          docker tag app:ci "${IMAGE}:${GITHUB_SHA}"
+          docker push "${IMAGE}:${GITHUB_SHA}"
+          ref=$(docker inspect --format '{{"{{"}}index .RepoDigests 0}}' "${IMAGE}:${GITHUB_SHA}")
+          echo "digest=${ref#*@}" >> "$GITHUB_OUTPUT"
+
+  # Signs the image by digest with no key (Sigstore) and attaches a signed SBOM.
+  sign:
+    needs: push
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # the Sigstore certificate and the GCP login
+    env:
+      REF: ${{"{{"}} needs.push.outputs.digest }}
+    steps:
+      - name: Get GCP credentials (GitHub token -> Workload Identity Federation -> github-ci)
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{"{{"}} vars.WIF_PROVIDER }}
+          service_account: github-ci@{{.Ops}}.iam.gserviceaccount.com
+          token_format: access_token
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: {{.Region}}-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{"{{"}} steps.auth.outputs.access_token }}
+      - name: Generate the SBOM (CycloneDX)
+        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          image: ${{"{{"}} env.IMAGE }}@${{"{{"}} env.REF }}
+          format: cyclonedx-json
+          output-file: sbom.cdx.json
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+      - name: Sign and attest by digest
+        run: |
+          cosign sign --yes "${IMAGE}@${REF}"
+          cosign attest --yes --type cyclonedx --predicate sbom.cdx.json "${IMAGE}@${REF}"
+
+  # TODO: deploy. CI never needs the cluster: with Argo CD or Flux, open a PR that pins
+  # ${IMAGE}@<digest> in your manifests (peter-evans/create-pull-request, GITHUB_TOKEN with
+  # contents: write and pull-requests: write), and merging it is the deploy.

@@ -38,6 +38,8 @@ type state struct {
 	Domain   string            `json:"domain"`
 	Shared   bool              `json:"sharedVpc"`
 	Ops      string            `json:"ops"`
+	CI       bool              `json:"ci"`
+	Repo     string            `json:"githubRepo"`
 	PodSize  plan.PodSize      `json:"podSize"`
 	HA       []string          `json:"ha"`
 	Prod     []string          `json:"prod"`
@@ -58,7 +60,7 @@ type state struct {
 func toState(s *flow.State) state {
 	ws := state{
 		Provider: s.Prov.Key, Prefix: s.Base.Prefix, Envs: s.Envs, Region: s.Base.Region,
-		Database: s.Base.Database, Domain: s.Base.Domain, Shared: s.Base.SharedVPC, Ops: s.Base.Ops,
+		Database: s.Base.Database, Domain: s.Base.Domain, Shared: s.Base.SharedVPC, Ops: s.Base.Ops, CI: s.CI, Repo: s.Base.GitHubRepo,
 		PodSize: s.Base.PodSize, Machines: s.Machines, NodeMin: s.NodeMin, NodeMax: s.NodeMax, MaxPods: s.MaxPods, Budget: s.Budget, Email: s.Email,
 		HA: s.HA, Prod: s.Prod, Spot: s.Spot, HTTPS: s.HTTPS, Avoid: s.Avoid, Other: s.Other,
 		Pods: map[string]string{}, Blocks: map[string]string{},
@@ -297,6 +299,7 @@ func readState(w http.ResponseWriter, r *http.Request) (*flow.State, error) {
 	s := flow.New(prov)
 	s.Base.Prefix, s.Base.Region, s.Base.Database, s.Base.Domain = ws.Prefix, ws.Region, ws.Database, ws.Domain
 	s.Base.PodSize, s.Base.SharedVPC, s.Base.Ops = ws.PodSize, ws.Shared, ws.Ops
+	s.CI, s.Base.GitHubRepo = ws.CI, ws.Repo
 	maps.Copy(s.Machines, ws.Machines)
 	maps.Copy(s.NodeMin, ws.NodeMin)
 	maps.Copy(s.NodeMax, ws.NodeMax)

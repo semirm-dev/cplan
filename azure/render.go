@@ -33,6 +33,9 @@ func Render(p Plan) (map[string][]byte, error) {
 		{"modules/platform/variables.tf", "module-variables.tf.tmpl", p},
 		{"modules/platform/outputs.tf", "module-outputs.tf.tmpl", p},
 	}
+	if p.GitHubRepo != "" {
+		jobs = append(jobs, job{"ci/main.tf", "ci-main.tf.tmpl", p}, job{".github/workflows/app.yaml", "workflow.yaml.tmpl", p})
+	}
 	// One file per concern; a feature that's off gets no file.
 	for name, on := range map[string]bool{
 		"main": true, "network": true, "aks": true,

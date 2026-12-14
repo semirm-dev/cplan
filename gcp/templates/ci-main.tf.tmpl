@@ -1,0 +1,96 @@
+# What lets GitHub Actions push images to the apps repository, with no key files. Apply once,
+# after the bootstrap created the repository. Its own root, so it stays when an env is destroyed.
+
+terraform {
+  required_version = ">= 1.6"
+
+  required_providers {
+    google = {
+      source  = "hashicorp/google"
+      version = "~> 7.0"
+    }
+  }
+
+  backend "gcs" {
+    bucket = "{{.StateBucket}}"
+    prefix = "ci"
+  }
+}
+
+provider "google" {
+  project = "{{.Ops}}"
+  region  = "{{.Region}}"
+
+  default_labels = {
+    platform   = "{{.Prefix}}"
+    managed-by = "terraform"
+  }
+}
+
+# STS and IAM Credentials trade GitHub's token for a short-lived Google one at run time
+resource "google_project_service" "apis" {
+  for_each = toset([
+    "iam.googleapis.com",
+    "sts.googleapis.com",
+    "iamcredentials.googleapis.com",
+  ])
+
+  service            = each.key
+  disable_on_destroy = false
+}
+
+# A deleted pool keeps its ID for 30 days, so destroying and re-applying this root fails until then.
+resource "google_iam_workload_identity_pool" "github" {
+  workload_identity_pool_id = "github"
+  display_name              = "GitHub Actions"
+
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_iam_workload_identity_pool_provider" "github" {
+  workload_identity_pool_id          = google_iam_workload_identity_pool.github.workload_identity_pool_id
+  workload_identity_pool_provider_id = "github-oidc"
+  display_name                       = "GitHub OIDC"
+
+  attribute_mapping = {
+    "google.subject"       = "assertion.sub"
+    "attribute.repository" = "assertion.repository"
+  }
+
+  # Only app.yaml on main of this one repo gets a token. Pull requests, forks and every
+  # other workflow, in this repo too, are rejected here.
+  attribute_condition = <<-EOT
+    assertion.repository == '{{.GitHubRepo}}' &&
+    assertion.ref == 'refs/heads/main' &&
+    assertion.job_workflow_ref == '{{.GitHubRepo}}/.github/workflows/app.yaml@refs/heads/main'
+  EOT
+
+  oidc {
+    issuer_uri = "https://token.actions.githubusercontent.com"
+  }
+}
+
+resource "google_service_account" "ci" {
+  account_id   = "github-ci"
+  display_name = "GitHub Actions image pusher"
+
+  depends_on = [google_project_service.apis]
+}
+
+# Writer on the apps repository only, not on the project
+resource "google_artifact_registry_repository_iam_member" "ci_writer" {
+  location   = "{{.Region}}"
+  repository = "apps"
+  role       = "roles/artifactregistry.writer"
+  member     = "serviceAccount:${google_service_account.ci.email}"
+}
+
+resource "google_service_account_iam_member" "ci_wif" {
+  service_account_id = google_service_account.ci.name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository/{{.GitHubRepo}}"
+}
+
+output "wif_provider" {
+  value = google_iam_workload_identity_pool_provider.github.name
+}

@@ -248,6 +248,10 @@ const FILE_ABOUT = {
   'k8s/<env>/app.yaml': 'placeholder route and health check for your app; edit it',
   'k8s/<env>/postgres.yaml': 'CloudNativePG cluster, backups to object storage, NetworkPolicy',
   'k8s/<env>/mysql.yaml': 'MOCO MySQL cluster, backups to object storage, NetworkPolicy',
+  'ci/': 'what lets GitHub Actions push images, applied once in the operations account',
+  'ci/main.tf': 'GitHub OIDC trust, the CI identity and its push access to the registry',
+  '.github/workflows/': 'GitHub Actions workflows, copy into your app repo',
+  '.github/workflows/app.yaml': 'test, build, scan, push and sign the image; deploy is a placeholder',
 };
 const STEP_OF = f => /^(pods|budget|email)\./.test(f) ? 1 : f === 'network' ? 2 : f === 'envs' ? 1 : 0;
 let S = {}, V = null, step = 0, tab = 'map', seq = 0, timer = 0, benv = '', vbits = 0, lastSlices = {}, cloud = '', menv = '', piece = '';
@@ -322,7 +326,13 @@ function renderStep() {
         { Value: 'cnpg', Label: 'CloudNativePG · in-cluster Postgres, cheaper' },
         { Value: 'moco', Label: 'MOCO · in-cluster MySQL, cheaper' },
         { Value: 'none', Label: 'none' }], S.database)}</select></label>
-      ${why('database')}`,
+      ${why('database')}
+      <label class="check"><input type="checkbox" data-k="ci" ${S.ci ? 'checked' : ''}> GitHub Actions (push images without stored keys)</label>
+      <div id="ci" class="stack" ${S.ci ? '' : 'hidden'}>
+        <label class="f">GitHub repo, e.g. acme/app<input type="text" data-k="githubRepo" value="${esc(S.githubRepo)}" autocomplete="off">${err('githubRepo')}</label>
+        ${why('githubRepo')}
+      </div>
+      ${why('ci')}`,
     environments: () => `
       <label class="f">environments, comma-separated, least important first (applied in this order)<input type="text" data-k="envs" value="${esc(S.envs)}" autocomplete="off">${err('envs')}</label>
       ${why('envs')}
@@ -725,6 +735,7 @@ $('#step').addEventListener('input', e => {
     if (el.checked) l.push(el.value);
   }
   if (list === 'https') $('#domain').hidden = !S.https.length;
+  if (k === 'ci') $('#ci').hidden = !S.ci;
   if (k === 'provider') for (const f of ['region', 'machines', 'avoid', 'maxPods']) delete S[f]; // one cloud's answers mean nothing to another
   schedule();
 });

@@ -34,6 +34,9 @@ func Render(p Plan) (map[string][]byte, error) {
 	if len(p.Budgets()) > 0 {
 		jobs = append(jobs, job{"billing/main.tf", "billing-main.tf.tmpl", p})
 	}
+	if p.GitHubRepo != "" {
+		jobs = append(jobs, job{"ci/main.tf", "ci-main.tf.tmpl", p}, job{".github/workflows/app.yaml", "workflow.yaml.tmpl", p})
+	}
 	if p.SharedVPC {
 		jobs = append(jobs,
 			job{"network/main.tf", "host-main.tf.tmpl", p},

@@ -21,6 +21,7 @@ make          # list all targets
 - **Prefix, envs, region.** Each env gets its own project (an account on AWS, a subscription on Azure) called `<prefix>-<env>`. There's also an operations project for shared things like container images and Terraform state: a new `<prefix>-ops` by default, or one of your envs (say prod) if you'd rather not create another. The state bucket is `<prefix>-tfstate` (no hyphens on Azure).
 - **Database.** Postgres, MySQL or none. Managed (Cloud SQL, RDS, Flexible Server) or in the cluster (CloudNativePG for Postgres, MOCO for MySQL).
 - **Public HTTPS, per env.** A load balancer, a managed cert and a Gateway (plus a static IP on GCP). If you turn it on anywhere, it'll ask for your domain too.
+- **GitHub Actions.** Off by default. Tick it and give your app repo (`owner/repo`), and you get a `ci/` root that lets that repo's `main` branch push images to the registry in ops, with no stored keys, plus a workflow to copy into the repo. Your test commands and the deploy step are left as placeholders.
 - **Shared VPC (GCP and AWS only).** All networks live in one `<prefix>-net` project (or account on AWS), and each env gets its own network from there. Your network team manages them in one place, and the envs can't mess with them. It needs an organization, so it's off by default. Azure skips this question because networks there work differently: each subscription has its own network, connected to a hub by peering.
 - **Prod, per env.** Turns on the safer settings: STABLE upgrades, 2+ NAT IPs on GCP, 30-day DB backups, a bigger in-cluster DB, and `app.<domain>`. It's ticked for an env called `prod`, but you can tick it for any env.
 - **HA, per env.** Nodes spread over 3 zones, plus a bigger DB with a standby (managed) or 3 DB instances, one per zone (in-cluster). On Azure it also turns on the cluster uptime SLA. Without HA everything lands in the region's first zone (`europe-west1-b`, `eu-west-1a`, Azure zone `1`). On GCP you can pick another zone by changing `location` in `envs/<env>/main.tf`, but do it before the first apply, since changing it later replaces the cluster.
@@ -59,6 +60,8 @@ kms/<env>/main.tf        GCP only: the key that encrypts the env's Secrets. Appl
 billing/main.tf          GCP only, if you set a budget: the monthly budget alerts (AWS and Azure create them with each env)
 k8s/<env>/               Gateway and app wiring (HTTPS), postgres.yaml (CloudNativePG) or mysql.yaml (MOCO)
 network/main.tf          Shared VPC only: the network project or account, applied before the envs
+ci/main.tf               GitHub Actions only: lets your app repo push images to the registry, no stored keys
+.github/workflows/app.yaml   GitHub Actions only: test, build, scan, push and sign; tests, e2e and deploy are placeholders
 modules/shared-vpc/      Shared VPC only: one env's network, shared with that env
 ```
 

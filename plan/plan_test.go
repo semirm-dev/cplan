@@ -184,7 +184,18 @@ func TestValidate(t *testing.T) {
 		}
 	}
 
+	for _, r := range []string{"semirm-dev/cplan", "acme/my.app", "a/b_c-1"} {
+		if err := plan.CheckRepo(r); err != nil {
+			t.Errorf("%s rejected: %v", r, err)
+		}
+	}
+
 	tests := map[string]func(*plan.Answers){
+		"repo wildcard":    func(a *plan.Answers) { a.GitHubRepo = "acme/*" },
+		"repo no owner":    func(a *plan.Answers) { a.GitHubRepo = "app" },
+		"repo with quote":  func(a *plan.Answers) { a.GitHubRepo = `acme/a"pp` },
+		"repo dot":         func(a *plan.Answers) { a.GitHubRepo = "acme/.." },
+		"repo with branch": func(a *plan.Answers) { a.GitHubRepo = "acme/app:ref:refs/heads/main" },
 		"short prefix":     func(a *plan.Answers) { a.Prefix = "ab" },
 		"trailing hyphen":  func(a *plan.Answers) { a.Prefix = "acme-" },
 		"no envs":          func(a *plan.Answers) { a.Envs = nil },

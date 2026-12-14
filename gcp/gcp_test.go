@@ -172,6 +172,7 @@ var variants = map[string]func(*plan.Answers){
 		a.Envs[2].NodeMax, a.Envs[2].MaxPods = 9, 110
 	},
 	"shared-max-pods": func(a *plan.Answers) { a.SharedVPC = true; a.Envs[2].MaxPods = 110 },
+	"ci":              func(a *plan.Answers) { a.GitHubRepo = "acme/app" },
 }
 
 // TestDependsOn checks that no rendered resource starts before the IAM grants or
@@ -226,6 +227,9 @@ func TestTerraformValidate(t *testing.T) {
 			}
 			if a.Envs[2].Budget > 0 {
 				roots = append(roots, "billing")
+			}
+			if a.GitHubRepo != "" {
+				roots = append(roots, "ci")
 			}
 			for _, r := range roots {
 				root := filepath.Join(dir, r)
@@ -1015,6 +1019,43 @@ func TestBudget(t *testing.T) {
 	}
 	if steps := string(files["STEPS.md"]); !strings.Contains(steps, "terraform -chdir=billing apply") || !strings.Contains(steps, "roles/billing.costsManager") {
 		t.Error("STEPS.md should apply billing/ and grant its rights")
+	}
+}
+
+func TestCI(t *testing.T) {
+	for path := range render(t, answers()) {
+		if strings.HasPrefix(path, "ci/") || strings.HasPrefix(path, ".github/") {
+			t.Errorf("no repo should mean no %s", path)
+		}
+	}
+
+	a := answers()
+	a.GitHubRepo = "acme/app"
+	files := render(t, a)
+	ci := string(files["ci/main.tf"])
+	for _, want := range []string{
+		`project = "acme-ops"`,
+		`assertion.repository == 'acme/app'`,
+		`assertion.ref == 'refs/heads/main'`,
+		`assertion.job_workflow_ref == 'acme/app/.github/workflows/app.yaml@refs/heads/main'`,
+		`role       = "roles/artifactregistry.writer"`,
+		`repository = "apps"`,
+	} {
+		if !strings.Contains(ci, want) {
+			t.Errorf("ci/main.tf is missing %s", want)
+		}
+	}
+	if strings.Contains(ci, `"roles/owner"`) || strings.Contains(ci, "google_project_iam") {
+		t.Error("the CI identity should get the registry only, nothing project-wide")
+	}
+	wf := string(files[".github/workflows/app.yaml"])
+	for _, want := range []string{"europe-west1-docker.pkg.dev/acme-ops/apps/web", "service_account: github-ci@acme-ops.iam.gserviceaccount.com", "${{ vars.WIF_PROVIDER }}", "id-token: write"} {
+		if !strings.Contains(wf, want) {
+			t.Errorf("workflow is missing %s", want)
+		}
+	}
+	if steps := string(files["STEPS.md"]); !strings.Contains(steps, "terraform -chdir=ci apply") || !strings.Contains(steps, "WIF_PROVIDER") {
+		t.Error("STEPS.md should apply ci/ and say which variable to set")
 	}
 }
 

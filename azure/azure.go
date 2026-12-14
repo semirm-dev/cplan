@@ -92,6 +92,7 @@ type Plan struct {
 	Database     plan.Database
 	PodSize      plan.PodSize
 	Reserved     []netip.Prefix
+	GitHubRepo   string // owner/repo that may push images from GitHub Actions, empty for none
 	Envs         []Env
 }
 
@@ -118,6 +119,7 @@ func New(a plan.Answers) (Plan, error) {
 		Database:     a.Database,
 		PodSize:      a.PodSize,
 		Reserved:     a.Reserved,
+		GitHubRepo:   a.GitHubRepo,
 	}
 
 	for i, e := range a.Envs {
