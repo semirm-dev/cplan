@@ -2,7 +2,7 @@
 
 You answer a few questions about the Kubernetes platform you want, and cplan gives you a zip with the Terraform, some Kubernetes manifests and a `STEPS.md` that walks you through setting it all up, using your names. Think Spring Initializr, but for the platform under your apps.
 
-It works with GCP (GKE), AWS (EKS) and Azure (AKS).
+It works with GCP (GKE), AWS (EKS) and Azure (AKS). AWS and Azure are still WIP: their output passes `terraform validate` but nobody has applied it to a real account yet, so try a dev env first.
 
 ![Planning an AWS platform in cplan: the topology map follows each answer, up to the downloaded zip](docs/demo.gif)
 
@@ -24,7 +24,7 @@ make          # list all targets
 - **Shared VPC (GCP and AWS only).** All networks live in one `<prefix>-net` project (or account on AWS), and each env gets its own network from there. Your network team manages them in one place, and the envs can't mess with them. It needs an organization, so it's off by default. Azure skips this question because networks there work differently: each subscription has its own network, connected to a hub by peering.
 - **Prod, per env.** Turns on the safer settings: STABLE upgrades, 2+ NAT IPs on GCP, 30-day DB backups, a bigger in-cluster DB, and `app.<domain>`. It's ticked for an env called `prod`, but you can tick it for any env.
 - **HA, per env.** Nodes spread over 3 zones, plus a bigger DB with a standby (managed) or 3 DB instances, one per zone (in-cluster). On Azure it also turns on the cluster uptime SLA. Without HA everything lands in the region's first zone (`europe-west1-b`, `eu-west-1a`, Azure zone `1`). On GCP you can pick another zone by changing `location` in `envs/<env>/main.tf`, but do it before the first apply, since changing it later replaces the cluster.
-- **Pod size, machine family, peak pods.** This sets how many nodes you get and how big they are, and you see the result as you type. Default families are `e2` for dev and `n2d` for HA envs on GCP, `t3a`/`m6a` on AWS, and `Dasv5`/`Dasv6` on Azure, so stg runs on the same machines as prod.
+- **Pod size, machine family, peak pods.** This sets how many nodes you get and how big they are, and you see the result as you type. Default families are `e2` for dev and `n2d` for every other env on GCP, `t3a`/`m6a` on AWS, and `Dasv5`/`Dasv6` on Azure, so stg runs on the same machines as prod.
 - **Ranges to avoid.** Common clashes (GCP auto-mode, kubeadm/k3s defaults) are already in there. Add your on-prem or VPN ranges.
 - **Block per env.** Leave it empty and you get the suggested one, or type your own, like one your network team gave you. Sizes are `/12` to `/19` on GCP, `/16` to `/19` on AWS and `/16` to `/22` on Azure. A block has to start on a multiple of its size, so `10.10.32.0/19` is fine but `10.10.16.0/19` isn't. Click the `?` next to the field to see what starts are valid. cplan checks it for overlaps and makes sure your nodes fit.
 
@@ -56,6 +56,7 @@ modules/platform/lbc-policy.json   AWS only: IAM policy for the AWS Load Balance
 subscriptions.json       Azure only: your subscription IDs, you fill them in during bootstrap
 envs/<env>/main.tf       backend, provider, sizes and CIDR for that env
 kms/<env>/main.tf        GCP only: the key that encrypts the env's Secrets. Apply once and never destroy it
+billing/main.tf          GCP only, if you set a budget: the monthly budget alerts (AWS and Azure create them with each env)
 k8s/<env>/               Gateway and app wiring (HTTPS), postgres.yaml (CloudNativePG) or mysql.yaml (MOCO)
 network/main.tf          Shared VPC only: the network project or account, applied before the envs
 modules/shared-vpc/      Shared VPC only: one env's network, shared with that env
@@ -105,5 +106,3 @@ make test-short   # skip the terraform part, so no provider downloads
 - Cloud Armor and WAF rules
 
 See [BACKLOG.md](BACKLOG.md) for what's next.
-
-The AWS and Azure output passes `terraform validate` but nobody has applied it to a real account yet, so try a dev env first.
