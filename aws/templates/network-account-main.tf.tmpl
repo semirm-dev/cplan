@@ -15,7 +15,7 @@ terraform {
     key          = "network.tfstate"
     region       = "{{.Region}}"
     profile      = "{{.Ops}}"
-    use_lockfile = true
+    use_lockfile = true # one apply at a time; S3 has no locking without this
   }
 }
 

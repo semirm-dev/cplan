@@ -151,6 +151,15 @@ terraform -chdir=envs/{{.Name}} apply tfplan
 {{end}}
 Commit the `.terraform.lock.hcl` that `init` writes in each root, so everyone runs the same provider versions.
 
+**"Error acquiring the state lock"** means another apply is running, or one was killed before it could clean up. Check `Who` and `Created` in the error. Only if that run is really dead, unlock it and see what it left unfinished:
+
+```bash
+terraform -chdir=<root> force-unlock <ID from the error>
+terraform -chdir=<root> plan
+```
+
+If an apply ends with "Failed to save state", keep the `errored.tfstate` it leaves in that root and run `terraform -chdir=<root> state push errored.tfstate`. Without it, Terraform doesn't know about what it just created.
+
 {{- if .Ingress}}
 
 ## {{step}}. DNS
