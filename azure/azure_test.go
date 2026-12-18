@@ -471,7 +471,8 @@ func TestCI(t *testing.T) {
 	ci := string(files["ci/main.tf"])
 	for _, want := range []string{
 		`local.subscriptions["acme-ops"]`,
-		`subject                   = "repo:acme/app:ref:refs/heads/main"`,
+		`subject                   = "${var.github_subject}:ref:refs/heads/main"`,
+		`replace(var.github_subject, "/@[0-9]+/", "") == "repo:acme/app"`,
 		`issuer                    = "https://token.actions.githubusercontent.com"`,
 		`role_definition_name = "AcrPush"`,
 		`Microsoft.ContainerRegistry/registries/`,
@@ -489,8 +490,9 @@ func TestCI(t *testing.T) {
 			t.Errorf("workflow is missing %s", want)
 		}
 	}
-	if steps := string(files["STEPS.md"]); !strings.Contains(steps, "terraform -chdir=ci apply") || !strings.Contains(steps, "AZURE_CLIENT_ID") {
-		t.Error("STEPS.md should apply ci/ and say which variables to set")
+	if steps := string(files["STEPS.md"]); !strings.Contains(steps, "terraform -chdir=ci apply") || !strings.Contains(steps, "AZURE_CLIENT_ID") ||
+		!strings.Contains(steps, "gh api repos/acme/app/actions/oidc/customization/sub") {
+		t.Error("STEPS.md should look up the subject, apply ci/ and say which variables to set")
 	}
 }
 

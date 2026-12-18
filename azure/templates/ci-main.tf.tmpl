@@ -30,6 +30,17 @@ provider "azurerm" {
   features {}
 }
 
+# How GitHub names the repo in its tokens. Repos created, renamed or transferred after 15 July 2026
+# have IDs in it (repo:owner@123/name@456), so STEPS.md looks it up into terraform.tfvars.
+variable "github_subject" {
+  type = string
+
+  validation {
+    condition     = replace(var.github_subject, "/@[0-9]+/", "") == "repo:{{.GitHubRepo}}"
+    error_message = "Must be repo:{{.GitHubRepo}}, with or without @<id> after each name. See the GitHub Actions step in STEPS.md."
+  }
+}
+
 data "azurerm_client_config" "current" {}
 
 resource "azurerm_user_assigned_identity" "ci" {
@@ -46,7 +57,7 @@ resource "azurerm_federated_identity_credential" "github" {
   user_assigned_identity_id = azurerm_user_assigned_identity.ci.id
   audience                  = ["api://AzureADTokenExchange"]
   issuer                    = "https://token.actions.githubusercontent.com"
-  subject                   = "repo:{{.GitHubRepo}}:ref:refs/heads/main"
+  subject                   = "${var.github_subject}:ref:refs/heads/main"
 }
 
 # Push to this registry only, nothing else in the subscription

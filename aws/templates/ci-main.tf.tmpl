@@ -32,6 +32,17 @@ provider "aws" {
   }
 }
 
+# How GitHub names the repo in its tokens. Repos created, renamed or transferred after 15 July 2026
+# have IDs in it (repo:owner@123/name@456), so STEPS.md looks it up into terraform.tfvars.
+variable "github_subject" {
+  type = string
+
+  validation {
+    condition     = replace(var.github_subject, "/@[0-9]+/", "") == "repo:{{.GitHubRepo}}"
+    error_message = "Must be repo:{{.GitHubRepo}}, with or without @<id> after each name. See the GitHub Actions step in STEPS.md."
+  }
+}
+
 data "aws_caller_identity" "ops" {}
 
 # An account has one provider per URL: if {{.Ops}} already has it, import it instead (see STEPS.md)
@@ -60,7 +71,7 @@ data "aws_iam_policy_document" "ci_trust" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:{{.GitHubRepo}}:ref:refs/heads/main"]
+      values   = ["${var.github_subject}:ref:refs/heads/main"]
     }
 
     condition {

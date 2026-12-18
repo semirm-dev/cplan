@@ -437,7 +437,8 @@ func TestCI(t *testing.T) {
 	ci := string(files["ci/main.tf"])
 	for _, want := range []string{
 		`profile = "acme-ops"`,
-		`values   = ["repo:acme/app:ref:refs/heads/main"]`,
+		`values   = ["${var.github_subject}:ref:refs/heads/main"]`,
+		`replace(var.github_subject, "/@[0-9]+/", "") == "repo:acme/app"`,
 		`values   = ["acme/app/.github/workflows/app.yaml@refs/heads/main"]`,
 		`values   = ["sts.amazonaws.com"]`,
 		`test     = "StringEquals"`,
@@ -456,8 +457,9 @@ func TestCI(t *testing.T) {
 			t.Errorf("workflow is missing %s", want)
 		}
 	}
-	if steps := string(files["STEPS.md"]); !strings.Contains(steps, "terraform -chdir=ci apply") || !strings.Contains(steps, "AWS_ROLE_ARN") {
-		t.Error("STEPS.md should apply ci/ and say which variable to set")
+	if steps := string(files["STEPS.md"]); !strings.Contains(steps, "terraform -chdir=ci apply") || !strings.Contains(steps, "AWS_ROLE_ARN") ||
+		!strings.Contains(steps, "gh api repos/acme/app/actions/oidc/customization/sub") {
+		t.Error("STEPS.md should look up the subject, apply ci/ and say which variable to set")
 	}
 }
 
