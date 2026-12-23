@@ -1144,3 +1144,10 @@ func TestOpsInEnv(t *testing.T) {
 		t.Error("ops env that isn't one of the envs: no error")
 	}
 }
+
+func TestAppNamespaceBlocksNodeAccess(t *testing.T) {
+	app := string(render(t, answers())["k8s/prod/app.yaml"])
+	if !strings.Contains(app, "\n    pod-security.kubernetes.io/enforce: baseline ") {
+		t.Error("app namespace doesn't enforce the baseline Pod Security level")
+	}
+}
