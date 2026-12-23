@@ -201,3 +201,4 @@ module, Cluster.dev). No order.
 - **v0.34.1: the AWS map shows public and private subnets**: the NAT gateway and load balancer sit in the public subnets, behind an internet gateway on the VPC's edge, as the Terraform already built them.
 - **v0.34.2: the maps show each cloud's real network**: public and private subnets per zone on AWS, one subnet across the zones with its node, pod and Service ranges on GCP and Azure. Cloud SQL is drawn outside the VPC, behind its peering, and Azure's load balancer in its own subnet.
 - **v0.34.3: on the GCP and Azure maps the control plane arrow stops at the node subnet**, instead of pointing at one zone's nodes.
+- **v0.34.4: STEPS.md says how to rename a taken project, bucket or account everywhere it appears**, not only in `envs/`, and names the right file for the AWS flow logs buckets. The go-live list for AWS and Azure now reminds you to limit who can reach the cluster's API.
