@@ -106,7 +106,10 @@ aws configure sso --profile {{.Account}}
 aws sts get-caller-identity --profile {{(index .Envs 0).Account}}   # check: the right account ID
 ```
 
-**Terraform state**, versioned so you can recover from a bad apply. Bucket names are global, so someone else may already have one. If so, pick another name and replace the old one in every file here, this one too (`grep -rl <old name> .` lists them). The flow logs buckets need free names too, `{{if .SharedVPC}}{{.NetworkAccount}}{{else}}{{.Prefix}}{{end}}-<env>-flow-logs`: their name is set in `modules/{{if .SharedVPC}}shared-vpc/main.tf{{else}}platform/network.tf{{end}}`.{{if .InCluster}} So do the backup buckets, `{{.Prefix}}-<env>-{{.DB}}-backups`: change that name in `modules/platform/backups.tf` and `k8s/<env>/{{.Workload}}.yaml`.{{end}}
+**Terraform state**, versioned so you can recover from a bad apply. Bucket names are global, so someone else may already have one. If so, pick another name and replace the old one in every file here, this one too (`grep -rl <old name> .` lists them). These buckets need free names too:
+
+- Flow logs, `{{if .SharedVPC}}{{.NetworkAccount}}{{else}}{{.Prefix}}{{end}}-<env>-flow-logs`: set in `modules/{{if .SharedVPC}}shared-vpc/main.tf{{else}}platform/network.tf{{end}}`.{{if .InCluster}}
+- Backups, `{{.Prefix}}-<env>-{{.DB}}-backups`: set in `modules/platform/backups.tf` and `k8s/<env>/{{.Workload}}.yaml`.{{end}}
 
 ```bash
 aws s3 mb s3://{{.StateBucket}} --region {{.Region}} --profile {{.Ops}}
@@ -298,7 +301,7 @@ Subnet tags don't cross accounts, so the `sed` writes the public subnets' IDs in
 
 ## {{step}}. Postgres with CloudNativePG
 
-Run this per env, with kubectl pointed at that env's cluster (`kubectl config use-context <env>`).
+Run this once per env. **Watch out:** Helm installs into whichever cluster kubectl points at, so switch first with `kubectl config use-context <env>`.
 
 **Install the add-ons** (cert-manager is needed by the Barman Cloud plugin):
 
@@ -327,7 +330,7 @@ Apps connect to `pg-rw.db.svc.cluster.local:5432` (read-write) or `pg-ro` (read-
 
 ## {{step}}. MySQL with MOCO
 
-Run this per env, with kubectl pointed at that env's cluster (`kubectl config use-context <env>`).
+Run this once per env. **Watch out:** Helm installs into whichever cluster kubectl points at, so switch first with `kubectl config use-context <env>`.
 
 **Install the add-ons** (MOCO needs cert-manager for its webhook certificates):
 

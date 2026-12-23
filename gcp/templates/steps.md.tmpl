@@ -218,7 +218,7 @@ The certificate is issued once the CNAME is visible, even before the A record po
 
 ## {{step}}. Cluster access{{if .Ingress}} and manifests{{end}}
 
-You need `roles/container.developer` (or higher) in the project. No VPN or bastion: kubectl goes through the cluster's DNS endpoint. Each env gets a short context name, so the commands below can't hit the wrong cluster.
+You need `roles/container.developer` (or higher) in the project. No VPN or bastion: kubectl goes through the cluster's DNS endpoint. Each env gets a short context name to use with `--context`.
 {{range .Envs}}
 ```bash
 gcloud container clusters get-credentials {{.Name}}-gke --location={{.Location}} --project={{.Project}} --dns-endpoint
@@ -245,7 +245,7 @@ Pods without it run on the system nodes, which are meant for DNS and add-ons and
 {{- if .CNPG}}
 ## {{step}}. Postgres with CloudNativePG
 
-Run this per env, with kubectl pointed at that env's cluster (`kubectl config use-context <env>`).
+Run this once per env. **Watch out:** Helm installs into whichever cluster kubectl points at, so switch first with `kubectl config use-context <env>`.
 
 {{template "webhook-firewall" .}}
 
@@ -274,7 +274,7 @@ Apps connect to `pg-rw.db.svc.cluster.local:5432` (read-write) or `pg-ro` (read-
 {{end}}{{if .MOCO}}
 ## {{step}}. MySQL with MOCO
 
-Run this per env, with kubectl pointed at that env's cluster (`kubectl config use-context <env>`).
+Run this once per env. **Watch out:** Helm installs into whichever cluster kubectl points at, so switch first with `kubectl config use-context <env>`.
 
 {{template "webhook-firewall" .}}
 

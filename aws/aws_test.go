@@ -314,7 +314,7 @@ func TestStepsFlowLogsFile(t *testing.T) {
 		a := answers()
 		a.SharedVPC = shared
 		files := render(t, a)
-		if !strings.Contains(string(files["STEPS.md"]), "their name is set in `"+path+"`") || !strings.Contains(string(files[path]), `-flow-logs"`) {
+		if !strings.Contains(string(files["STEPS.md"]), "-flow-logs`: set in `"+path+"`") || !strings.Contains(string(files[path]), `-flow-logs"`) {
 			t.Errorf("shared=%v: STEPS.md should point to %s for the flow logs bucket", shared, path)
 		}
 	}
