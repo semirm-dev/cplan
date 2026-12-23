@@ -106,7 +106,7 @@ aws configure sso --profile {{.Account}}
 aws sts get-caller-identity --profile {{(index .Envs 0).Account}}   # check: the right account ID
 ```
 
-**Terraform state**, versioned so you can recover from a bad apply. Bucket names are global, so someone else may already have one. If so, pick another name and replace the old one in every file here, this one too (`grep -rl <old name> .` lists them). The flow logs buckets need free names too, `{{if .SharedVPC}}{{.NetworkAccount}}{{else}}{{.Prefix}}{{end}}-<env>-flow-logs`: their name is set in `modules/{{if .SharedVPC}}shared-vpc/main.tf{{else}}platform/network.tf{{end}}`.
+**Terraform state**, versioned so you can recover from a bad apply. Bucket names are global, so someone else may already have one. If so, pick another name and replace the old one in every file here, this one too (`grep -rl <old name> .` lists them). The flow logs buckets need free names too, `{{if .SharedVPC}}{{.NetworkAccount}}{{else}}{{.Prefix}}{{end}}-<env>-flow-logs`: their name is set in `modules/{{if .SharedVPC}}shared-vpc/main.tf{{else}}platform/network.tf{{end}}`.{{if .InCluster}} So do the backup buckets, `{{.Prefix}}-<env>-{{.DB}}-backups`: change that name in `modules/platform/backups.tf` and `k8s/<env>/{{.Workload}}.yaml`.{{end}}
 
 ```bash
 aws s3 mb s3://{{.StateBucket}} --region {{.Region}} --profile {{.Ops}}

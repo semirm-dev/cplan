@@ -218,13 +218,14 @@ The certificate is issued once the CNAME is visible, even before the A record po
 
 ## {{step}}. Cluster access{{if .Ingress}} and manifests{{end}}
 
-You need `roles/container.developer` (or higher) in the project. No VPN or bastion: kubectl goes through the cluster's DNS endpoint.
+You need `roles/container.developer` (or higher) in the project. No VPN or bastion: kubectl goes through the cluster's DNS endpoint. Each env gets a short context name, so the commands below can't hit the wrong cluster.
 {{range .Envs}}
 ```bash
 gcloud container clusters get-credentials {{.Name}}-gke --location={{.Location}} --project={{.Project}} --dns-endpoint
+kubectl config set-context {{.Name}} --cluster=gke_{{.Project}}_{{.Location}}_{{.Name}}-gke --user=gke_{{.Project}}_{{.Location}}_{{.Name}}-gke
 {{- if .Hostname}}
-kubectl apply -f k8s/{{.Name}}/gateway.yaml
-kubectl apply -f k8s/{{.Name}}/app.yaml   # edit the placeholder Service name/ports first
+kubectl --context {{.Name}} apply -f k8s/{{.Name}}/gateway.yaml
+kubectl --context {{.Name}} apply -f k8s/{{.Name}}/app.yaml   # edit the placeholder Service name/ports first
 {{- end}}
 ```
 {{end}}
@@ -244,7 +245,7 @@ Pods without it run on the system nodes, which are meant for DNS and add-ons and
 {{- if .CNPG}}
 ## {{step}}. Postgres with CloudNativePG
 
-Run this per env, with kubectl pointed at that env's cluster.
+Run this per env, with kubectl pointed at that env's cluster (`kubectl config use-context <env>`).
 
 {{template "webhook-firewall" .}}
 
@@ -266,14 +267,14 @@ Pin chart versions (`--version`) once this works, so a re-run doesn't silently u
 **Create the database:**
 {{range .Envs}}
 ```bash
-kubectl apply -f k8s/{{.Name}}/postgres.yaml
+kubectl --context {{.Name}} apply -f k8s/{{.Name}}/postgres.yaml
 ```
 {{end}}
 Apps connect to `pg-rw.db.svc.cluster.local:5432` (read-write) or `pg-ro` (read-only replicas). CNPG writes credentials to the secret `pg-app` in namespace `db`. Apps in other namespaces can't read it directly: copy it with External Secrets / Secret Manager, or create app-specific users. The NetworkPolicy only lets namespace `app` reach port 5432. Add your namespaces there.
 {{end}}{{if .MOCO}}
 ## {{step}}. MySQL with MOCO
 
-Run this per env, with kubectl pointed at that env's cluster.
+Run this per env, with kubectl pointed at that env's cluster (`kubectl config use-context <env>`).
 
 {{template "webhook-firewall" .}}
 
@@ -294,7 +295,7 @@ Pin chart versions (`--version`) once this works, so a re-run doesn't silently u
 **Create the database:**
 {{range .Envs}}
 ```bash
-kubectl apply -f k8s/{{.Name}}/mysql.yaml
+kubectl --context {{.Name}} apply -f k8s/{{.Name}}/mysql.yaml
 ```
 {{end}}
 Apps connect to `moco-mysql-primary.db.svc.cluster.local:3306` (read-write) or `moco-mysql-replica` (read-only replicas). MOCO writes passwords to the secret `moco-mysql` in namespace `db`: `WRITABLE_PASSWORD` for user `moco-writable`, `READONLY_PASSWORD` for `moco-readonly`. Create a database and app-specific users with `moco-writable`, e.g. with the [`kubectl moco`](https://github.com/cybozu-go/moco/releases/latest) plugin: `kubectl moco -n db mysql -u moco-writable mysql -- -e "CREATE DATABASE app"`. Apps in other namespaces can't read the secret directly: copy it with External Secrets / Secret Manager. The NetworkPolicy only lets namespace `app` reach port 3306. Add your namespaces there.
@@ -305,6 +306,7 @@ Run this per env (shown for `{{(index .Envs 0).Name}}`):
 
 ```bash
 {{- with index .Envs 0}}
+kubectl config use-context {{.Name}}
 # nodes Ready, INTERNAL-IP in {{.CIDR.Nodes}}, EXTERNAL-IP <none>
 kubectl get nodes -o wide
 # pod IPs in {{.CIDR.Pods}}
@@ -364,7 +366,7 @@ HTTPS on {{.Name}}: certificate ACTIVE, Gateway PROGRAMMED, redirect and TLS wor
 
 ```bash
 gcloud certificate-manager certificates describe {{.Name}}-app-cert --project={{.Project}} --format='value(managed.state)'
-kubectl get gateway -n infra external
+kubectl --context {{.Name}} get gateway -n infra external
 curl -sI http://{{.Hostname}}
 curl -s https://{{.Hostname}}/healthz
 ```
@@ -431,7 +433,7 @@ Then in `{{.GitHubRepo}}`:
 - The StorageClass uses `reclaimPolicy: Retain`, so deleting the MySQLCluster leaves its disks behind. Clean them up on purpose with `kubectl get pv` and `gcloud compute disks list`.
 - MySQL major upgrades are your job now: test them in a non-prod env first.
 {{- end}}
-- The cluster{{if .CloudSQL}} and Cloud SQL have{{else}} has{{end}} `deletion_protection = true`{{if .CloudSQL}} (Cloud SQL also `deletion_protection_enabled`){{end}}. To tear an env down, set {{if .CloudSQL}}them{{else}}it{{end}} to `false`, apply, then `terraform destroy`. Leave `kms/<env>` alone: GCP never deletes key rings, so the key stays and the next apply of `envs/<env>` picks it up again. The NAT IPs{{if .Ingress}} and the ingress IP{{end}} have `prevent_destroy`: `terraform state rm` them to keep the addresses, or remove the lifecycle block to let them go.{{if .InCluster}} The backup bucket refuses to delete while it holds backups; empty it first if you really mean it.{{end}}
+- **Tearing an env down:** {{if .Ingress}}delete the Gateway first (`kubectl --context <env> delete gateway -n infra external`) and wait until `gcloud compute forwarding-rules list --project={{.Prefix}}-<env>` no longer shows its load balancer. Terraform doesn't know about it, and can't delete the SSL policy and certificate map it uses. Then set{{else}}set{{end}} `deletion_protection` on the cluster{{if .CloudSQL}} and Cloud SQL (there also `deletion_protection_enabled`){{end}} to `false` in the module, apply, and run `terraform destroy`. Leave `kms/<env>` alone: GCP never deletes key rings, so the key stays and the next apply of `envs/<env>` picks it up again. The NAT IPs{{if .Ingress}} and the ingress IP{{end}} have `prevent_destroy`: `terraform state rm` them to keep the addresses, or remove the lifecycle block to let them go.{{if .InCluster}} The backup bucket refuses to delete while it holds backups; empty it first if you really mean it.{{end}}
 
 {{- define "webhook-firewall"}}**Let the control plane reach the {{if .MOCO}}MOCO{{else}}CNPG{{end}} webhook.** The operator's admission webhook listens on 9443. Private GKE clusters only let the control plane reach nodes on 443 and 10250, so without this rule `kubectl apply` of a `{{if .MOCO}}MySQLCluster{{else}}Cluster{{end}}` fails with `failed calling webhook ... context deadline exceeded`. The rule copies its source range from GKE's own control-plane rule:
 

@@ -300,6 +300,14 @@ func TestSteps(t *testing.T) {
 	}
 }
 
+func TestStepsBackupBuckets(t *testing.T) {
+	a := answers()
+	a.Database = plan.DatabaseCNPG
+	if steps := string(render(t, a)["STEPS.md"]); !strings.Contains(steps, "`acme-<env>-pg-backups`") {
+		t.Error("STEPS.md should say the backup buckets need free names")
+	}
+}
+
 // STEPS.md must name the file that really sets the flow logs bucket.
 func TestStepsFlowLogsFile(t *testing.T) {
 	for shared, path := range map[bool]string{false: "modules/platform/network.tf", true: "modules/shared-vpc/main.tf"} {

@@ -861,7 +861,7 @@ func TestRenderMOCO(t *testing.T) {
 	}
 
 	steps := string(files["STEPS.md"])
-	for _, s := range []string{"MySQL with MOCO", "helm upgrade --install moco moco/moco", "kubectl apply -f k8s/prod/mysql.yaml",
+	for _, s := range []string{"MySQL with MOCO", "helm upgrade --install moco moco/moco", "kubectl --context prod apply -f k8s/prod/mysql.yaml",
 		"Let the control plane reach the MOCO webhook", "kubectl get mysqlcluster -n db mysql", "gs://acme-dev-mysql-backups/", "| MySQL |"} {
 		if !strings.Contains(steps, s) {
 			t.Errorf("STEPS.md missing %q", s)
@@ -995,6 +995,25 @@ func TestStepsStateSentence(t *testing.T) {
 	a.Database = plan.DatabaseNone
 	if steps := string(render(t, a)["STEPS.md"]); !strings.Contains(steps, "keeps its network and cluster in one Terraform state") {
 		t.Error("state sentence is off without a database")
+	}
+}
+
+// Every env's manifests go to that env's own cluster, whatever kubectl points at.
+func TestStepsNameTheCluster(t *testing.T) {
+	a := answers()
+	a.Database = plan.DatabaseCNPG
+	steps := string(render(t, a)["STEPS.md"])
+	if strings.Contains(steps, "kubectl apply -f k8s/") {
+		t.Error("STEPS.md applies manifests without naming the cluster")
+	}
+	for _, want := range []string{
+		"kubectl config set-context prod --cluster=gke_acme-prod_europe-west1_prod-gke --user=gke_acme-prod_europe-west1_prod-gke\n",
+		"kubectl --context dev apply -f k8s/dev/postgres.yaml",
+		"kubectl --context <env> delete gateway -n infra external",
+	} {
+		if !strings.Contains(steps, want) {
+			t.Errorf("STEPS.md misses %q", want)
+		}
 	}
 }
 
