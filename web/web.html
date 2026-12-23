@@ -544,7 +544,15 @@ const svgRect = (x, y, w, h, c = '') => `<rect x="${x}" y="${y}" width="${w}" he
 const svgArrow = (d, c = '') => `<path d="${d}" class="arrow ${c}" marker-end="url(#tip)"/>`;
 // svgLabels is a box's two lines, cut to its width.
 const svgLabels = (x, y, w, title, sub) => svgText(x + 10, y + 19, cut(title, Math.floor((w - 12) / 7.2)), 'b') + svgText(x + 10, y + 36, cut(sub, Math.floor((w - 12) / 7.2)), 'dim');
-const svgPiece = (m, k, x, y, w, h, c = '') => `<g data-piece="${k}" tabindex="0" role="button" aria-pressed="${k === piece}" aria-label="${esc(m[k].Title)}">${svgRect(x, y, w, h, c)}${svgLabels(x, y, w, m[k].Title, m[k].Sub)}</g>`;
+const svgPiece = (m, k, x, y, w, h, c = '', title = m[k].Title, sub = m[k].Sub) => `<g data-piece="${k}" tabindex="0" role="button" aria-pressed="${k === piece}" aria-label="${esc(m[k].Title)}">${svgRect(x, y, w, h, c)}${svgLabels(x, y, w, title, sub)}</g>`;
+const svgOutside = (x, w, s) => svgRect(x, 2, w, 30, 'out') + `<text x="${x + w / 2}" y="22" text-anchor="middle" class="inv">${s}</text>`;
+// svgPools is one zone's nodes, a row per pool.
+const svgPools = (pools, x, y, w) => pools.map((p, j) => {
+  const py = y + j * 60, fit = Math.floor((w - 46) / 18), shown = Math.min(p.Max, fit);
+  const nodes = Array.from({ length: shown }, (_, k) => svgRect(x + 9 + k * 18, py + 36, 13, 13, `node ${k < p.Min ? 'on' : ''} ${j ? 'other' : ''}`));
+  return svgText(x + 8, py + 14, `${p.Name} · ${p.Min === p.Max ? p.Min : p.Min + '–' + p.Max} node${p.Max > 1 ? 's' : ''}`, 'b') + svgText(x + 8, py + 29, p.Machine, 'dim')
+    + nodes.join('') + (p.Max > shown ? svgText(x + 10 + shown * 18, py + 47, '+' + (p.Max - shown), 'dim') : '');
+}).join('');
 
 // mapHTML is the topology tab: all envs, or the one picked in menv.
 function mapHTML() {
@@ -556,7 +564,7 @@ function mapHTML() {
     ...shared && { Net: { Title: `${one} ${net}`, Sub: 'owns the networks', About: `The Shared VPC ${one}. It holds a separate network per env, with its routes and NAT, and lets each env use only its own. Envs run their clusters there but can't change the network. Sharing doesn't connect them.` } },
   };
   if (!m[piece]) piece = ''; // nothing picked: the overview
-  const [svg, h] = menv ? envMap(m) : allMap(m);
+  const [svg, h] = !menv ? allMap(m) : m.Subnets ? zoneMap(m) : envMap(m);
   const about = piece ? [m[piece].Title, m[piece].About]
     : menv ? [`${menv} overview`, `Everything ${menv} runs, in its own ${m.Owner}.${shared ? ` Its network and NAT belong to ${net} (Shared VPC).` : ''} Pick a box to see what it does.`]
     : ['all environments', `Each env has its own ${one} and network, and no env can reach another. ${shared ? `${net} owns the networks and lends each env its own (Shared VPC).` : `They only share ${ops}.`} Pick an env to open its map.`];
@@ -600,55 +608,100 @@ function allMap(m) {
 }
 
 // envMap draws one env: what sits inside what, and the way in and out. Boxes are stacked top
-// down from y, so a piece an env doesn't have takes no room.
+// down from y, so a piece an env doesn't have takes no room. For GCP and Azure, where a subnet
+// spans the zones.
 function envMap(m) {
-  const out = [], text = svgText;
-  const box = (...a) => out.push(svgPiece(m, ...a)), arrow = (...a) => out.push(svgArrow(...a));
-  const outside = (x, w, s) => out.push(svgRect(x, 2, w, 30, 'out'), `<text x="${x + w / 2}" y="22" text-anchor="middle" class="inv">${s}</text>`);
+  const out = [], box = (...a) => out.push(svgPiece(m, ...a)), arrow = (...a) => out.push(svgArrow(...a));
+  const net = m.LB && m.LBOutside ? 156 : 92, row = net + (m.Public ? 90 : 48), nodes = row + 80, zone = nodes + 100;
+  const zh = 26 + 60 * m.Pools.length, nh = 112 + zh, bottom = nodes + nh, db = bottom + (m.DBOutside ? 52 : 30);
+  const netEnd = bottom + (m.DB && !m.DBOutside ? 92 : 14), h = m.DB && m.DBOutside ? db + 62 : netEnd + 14;
+  const col = i => 40 + i * 201, used = m.Zones.length;
 
-  const net = m.Public ? 124 : m.LB && m.LBOutside ? 156 : 92, row = net + (m.Public ? 94 : 48), nodes = row + (m.Public ? 94 : 80);
-  const zones = m.Zones.length, zw = (592 - 10 * (zones - 1)) / zones, zh = 26 + 60 * m.Pools.length, nh = 58 + zh;
-  const db = nodes + nh + 34, netEnd = m.DB ? db + 64 : nodes + nh + 14, h = netEnd + 14;
-
-  out.push(`<rect x="2" y="60" width="876" height="${h - 60}" class="owner"/>`, text(14, 80, m.Owner, 'b'));
+  out.push(`<rect x="2" y="60" width="876" height="${h - 60}" class="owner"/>`, svgText(14, 80, m.Owner, 'b'));
   box('Network', 16, net, 640, netEnd - net, 'net');
+  if (m.Proxy) box('Proxy', 26, row, 170, 48, 'later');
   if (m.Public) {
-    box('Gateway', 320, net - 24, 300, 48);
-    box('Public', 26, row - 46, 620, 106);
+    box('Public', 180, row - 44, 300, 104);
+    if (!m.LB) out.push(svgText(190, row + 28, 'no public HTTPS', 'dim'));
   }
   if (m.LB) {
     const y = m.LBOutside ? 92 : row;
-    outside(250, 190, 'users');
-    if (m.Public) arrow(`M345 32V${net - 28}`);
-    arrow(`M345 ${m.Public ? net + 24 : 32}V${y - 4}`);
+    out.push(svgOutside(250, 190, 'users'));
+    arrow(`M420 32V${y - 4}`);
     box('LB', 220, y, 250, 48);
-    arrow(`M345 ${y + 48}V${nodes - 4}`);
+    arrow(`M420 ${y + 48}V${nodes - 4}`);
   }
-  outside(530, 120, 'internet');
+  out.push(svgOutside(530, 120, 'internet'));
   arrow(`M590 ${nodes}V${row + 52}`, 'dash');
-  if (m.Public) arrow(`M590 ${row}V${net + 28}`, 'dash');
-  arrow(`M590 ${m.Public ? net - 24 : row}V36`, 'dash');
-  box('NAT', m.Public ? 486 : 500, row, 146, 48);
-  outside(694, 160, 'you (kubectl)');
-  arrow(`M774 32V${row - 4}`);
-  box('ControlPlane', 684, row, 180, 48);
-  arrow(`M774 ${row + 48}V${nodes + 60}H650`);
+  arrow(`M590 ${row}V36`, 'dash');
+  box('NAT', 500, row, 146, 48);
 
   box('Nodes', 26, nodes, 620, nh);
   out.push('<g class="zones">');
-  m.Zones.forEach((range, i) => {
-    const x = 40 + i * (zw + 10), y = nodes + 46;
-    out.push(`<rect x="${x}" y="${y}" width="${zw}" height="${zh}" class="zone"/>`, text(x + 8, y + 17, `zone ${i + 1}${range && ' · ' + range}`, 'dim'));
-    m.Pools.forEach((p, j) => {
-      const py = y + 26 + j * 60, fit = Math.floor((zw - 46) / 18), shown = Math.min(p.Max, fit);
-      out.push(text(x + 8, py + 14, `${p.Name} · ${p.Min === p.Max ? p.Min : p.Min + '–' + p.Max} node${p.Max > 1 ? 's' : ''}`, 'b'), text(x + 8, py + 29, p.Machine, 'dim'));
-      for (let k = 0; k < shown; k++) out.push(`<rect x="${x + 9 + k * 18}" y="${py + 36}" width="13" height="13" class="node ${k < p.Min ? 'on' : ''} ${j ? 'other' : ''}"/>`);
-      if (p.Max > shown) out.push(text(x + 10 + shown * 18, py + 47, '+' + (p.Max - shown), 'dim'));
-    });
-  });
+  m.Ranges.forEach((r, i) => out.push(svgRect(col(i), nodes + 46, 190, 46, 'zone'), svgLabels(col(i) - 2, nodes + 46, 194, r.Title, r.Sub)));
+  for (let i = 0; i < 3; i++) {
+    out.push(svgRect(col(i), zone, 190, zh, i < used ? 'zone' : 'later'), svgText(col(i) + 8, zone + 17, `zone ${i + 1}`, 'dim'));
+    out.push(i < used ? svgPools(m.Pools, col(i), zone + 26, 190) : svgText(col(i) + 8, zone + 40, 'no nodes without HA', 'dim'));
+  }
   out.push('</g>');
-  if (m.DB) { arrow(`M345 ${nodes + nh}V${db - 4}`); box('DB', 200, db, 290, 48); }
 
+  out.push(svgOutside(694, 160, 'you (kubectl)'));
+  arrow(`M774 32V${row - 4}`);
+  box('ControlPlane', 684, row, 180, 48);
+  arrow(`M774 ${row + 48}V${zone + 62}H${col(used - 1) + 194}`);
+  if (m.DB) {
+    for (let i = 0; i < used; i++) arrow(`M${col(i) + 95} ${zone + zh}V${db - 4}`);
+    if (m.DBOutside) out.push(svgText(col(0) + 106, db - 12, 'VPC peering', 'dim'));
+    box('DB', 40, db, 592, 48);
+  }
+  return [out.join(''), h];
+}
+
+// zoneMap is envMap for AWS, where every zone has its own subnets: a column per zone, and what
+// spans the zones drawn across them.
+function zoneMap(m) {
+  const out = [], box = (...a) => out.push(svgPiece(m, ...a)), arrow = (...a) => out.push(svgArrow(...a));
+  const net = 124, top = net + 44, pub = top + 24, lb = pub + 46, bus = lb + (m.LB ? 60 : 4), nat = bus + 14, nodes = nat + 88;
+  const nh = 48 + 60 * m.Pools.length, db = nodes + nh + 30, end = m.DB ? db + 58 : nodes + nh + 10, h = end + 28;
+  const col = i => 26 + i * 210, used = m.Zones.length;
+
+  out.push(`<rect x="2" y="60" width="876" height="${h - 60}" class="owner"/>`, svgText(14, 80, m.Owner, 'b'));
+  box('Network', 16, net, 640, end + 14 - net, 'net');
+  m.Subnets.forEach((s, i) => {
+    const x = col(i), on = i < used;
+    out.push('<g class="zones">', svgRect(x, top, 200, end - top, 'later'), svgText(x + 10, top + 17, `zone ${i + 1}`, 'dim'), '</g>');
+    box('Public', x + 6, pub, 188, nat + 58 - pub, '', 'public subnet', s.Public);
+    box('Nodes', x + 6, nodes, 188, nh, on ? '' : 'later', 'private subnet', s.Private);
+    out.push('<g class="zones">', on ? svgPools(m.Pools, x + 8, nodes + 44, 184) : svgText(x + 16, nodes + 62, 'no nodes without HA', 'dim'), '</g>');
+  });
+
+  // Out: private subnet, its NAT gateway, then one line to the internet gateway.
+  for (let i = 0; i < used; i++) {
+    const x = col(i) + 124;
+    arrow(`M${x} ${nodes}V${nat + 52}`, 'dash');
+    if (i) out.push(`<path d="M${x} ${nat}V${bus}" class="arrow dash"/>`);
+    box('NAT', x - 64, nat, 128, 48, '', 'NAT gateway', '1 fixed IP');
+  }
+  arrow(`M${col(0) + 124} ${nat}V${bus}H628V${net + 28}`, 'dash');
+  arrow(`M628 ${net - 24}V36`, 'dash');
+  out.push(svgOutside(530, 120, 'internet'));
+  if (m.LB) {
+    out.push(svgOutside(250, 190, 'users'));
+    arrow(`M400 32V${net - 28}`);
+    arrow(`M400 ${net + 24}V${lb - 4}`);
+    for (let i = 0; i < used; i++) arrow(`M${col(i) + 30} ${lb + 48}V${nodes - 4}`);
+    box('LB', 40, lb, 572, 48);
+  }
+  box('Gateway', 320, net - 24, 326, 48);
+
+  out.push(svgOutside(694, 160, 'you (kubectl)'));
+  arrow(`M774 32V${nat - 4}`);
+  box('ControlPlane', 684, nat, 180, 48);
+  arrow(`M774 ${nat + 48}V${nodes + 78}H${col(used - 1) + 198}`);
+  if (m.DB) {
+    for (let i = 0; i < used; i++) arrow(`M${col(i) + 100} ${nodes + nh}V${db - 4}`);
+    box('DB', 40, db, 592, 48);
+  }
   return [out.join(''), h];
 }
 

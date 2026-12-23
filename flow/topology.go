@@ -13,15 +13,19 @@ import (
 type Topology struct {
 	Owner        string // the env's project, account or subscription
 	Network      Piece
-	LB           *Piece // nil without public HTTPS
-	LBOutside    bool   // the load balancer isn't in the env's network
-	Gateway      *Piece // the internet gateway, AWS only
-	Public       *Piece // the subnets LB and NAT sit in, AWS only
+	LB           *Piece    // nil without public HTTPS
+	LBOutside    bool      // the load balancer isn't in the env's network
+	Gateway      *Piece    // the internet gateway, AWS only
+	Public       *Piece    // the subnets LB sits in, on AWS the NAT gateways too; nil on GCP
+	Proxy        *Piece    // the proxy-only subnet, GCP only
+	Subnets      []Subnets // of every zone, with or without nodes, AWS only
 	NAT          Piece
 	Nodes        Piece
 	Zones        []string // range of each zone the nodes run in, empty when zones share one
+	Ranges       []Piece  // of nodes, pods and Services, where zones share a subnet
 	Pools        []Pool
 	DB           *Piece // nil without a managed database
+	DBOutside    bool   // the managed database isn't in the env's network
 	ControlPlane Piece
 }
 
@@ -46,6 +50,11 @@ type Piece struct {
 	Title, Sub, About string
 }
 
+// Subnets are one zone's public and private range.
+type Subnets struct {
+	Public, Private string
+}
+
 // Pool is a group of nodes; Min and Max are per zone.
 type Pool struct {
 	Name, Machine string
@@ -61,20 +70,29 @@ func gcpTopology(p gcp.Plan, e gcp.Env) Topology {
 		Owner:     "project " + e.Project,
 		Network:   network("VPC", c.Env.String(), "project", p.HostProject),
 		LBOutside: true,
-		NAT:       nat("Cloud NAT", e.NATIPs),
-		Nodes: Piece{"nodes " + c.Nodes.String(), "pods " + c.Pods.String(),
-			nodesAbout(e.NodeMin, e.NodeMax) + " Pods have their own range in the VPC."},
+		DBOutside: true,
+		Proxy: &Piece{"proxy-only subnet", c.ProxyOnly.String(),
+			"Empty for now. Google's proxies take addresses here if you add an internal or regional load balancer. The public one doesn't need it."},
+		NAT: nat("Cloud NAT", e.NATIPs),
+		Nodes: Piece{"node subnet", "one subnet for every zone",
+			nodesAbout(e.NodeMin, e.NodeMax) + " On GCP a subnet covers the whole region. Pods and Services have their own ranges in it. Nodes reach Google's own APIs without going through NAT."},
+		Ranges: []Piece{
+			{Title: "nodes " + c.Nodes.String(), Sub: "one IP per node"},
+			{Title: "pods " + c.Pods.String(), Sub: "secondary range"},
+			{Title: "Services " + c.Services.String(), Sub: "secondary range"},
+		},
 		Zones: make([]string, zones),
 		Pools: []Pool{appPool(e.Machine(), e.NodeMin, e.NodeMax, zones)},
 		ControlPlane: Piece{"control plane", "run by Google",
 			"The Kubernetes API, outside your VPC. kubectl reaches it by its DNS name and signs in with your Google account, so no VPN."},
 	}
+	t.NAT.About += " Cloud NAT is part of the network, not a machine in a subnet: it serves every zone and only lets connections start from inside."
 	if e.Hostname != "" {
 		t.LB = lb(e.Hostname, "Runs at Google's edge, outside your VPC.")
 	}
 	if p.CloudSQL() {
 		t.DB = managedDB("Cloud SQL", p.Engine(), c.PSA.String(), e.HA)
-		t.DB.About += " It runs in Google's own network and answers on an address from this range."
+		t.DB.About += " It runs in Google's own network, peered with your VPC, and answers on an address from this range."
 	}
 	if e.Spot {
 		t.addSystemNodes("e2-standard-2")
@@ -94,18 +112,24 @@ func awsTopology(p aws.Plan, e aws.Env) Topology {
 		Gateway: &Piece{"internet gateway", "the VPC's door to the internet",
 			"Everything between the VPC and the internet passes here. Only the public subnets have a route to it, so nothing outside can reach the nodes directly."},
 		Public: &Piece{"public subnets " + c.PublicAll.String(), "one per zone",
-			"Only hold NAT gateways and load balancers, never nodes or pods."},
-		Nodes: Piece{"private subnets", "nodes and pods, one subnet per zone", nodesAbout(e.NodeMin, e.NodeMax) + " Pods take addresses from the same subnets. Each subnet's route table sends internet traffic to a NAT gateway in the public subnets."},
+			"Only hold NAT gateways and the load balancer, never nodes or pods. Their route table sends internet traffic to the internet gateway."},
+		Nodes: Piece{"private subnets", "nodes and pods, one subnet per zone", nodesAbout(e.NodeMin, e.NodeMax) + " Pods take addresses from the same subnets. Each subnet's route table sends internet traffic to a NAT gateway."},
 		Pools: []Pool{appPool(e.Machine(), e.NodeMin, e.NodeMax, e.Zones())},
 		ControlPlane: Piece{"control plane", "run by AWS",
 			fmt.Sprintf("The Kubernetes API, outside your VPC. It reaches the nodes through small subnets in %s. kubectl signs in with IAM, so no VPN.", c.ControlPlaneAll)},
 	}
-	t.NAT.About += " It sits in the public subnets and only lets connections start from inside."
+	t.NAT.About += " It only lets connections start from inside."
+	if e.HA {
+		t.NAT.About += " Each zone uses its own, so losing a zone doesn't cut the others off."
+	}
+	for i := range c.Public {
+		t.Subnets = append(t.Subnets, Subnets{c.Public[i].String(), c.Private[i].String()})
+	}
 	for _, r := range c.Private[:e.Zones()] {
 		t.Zones = append(t.Zones, r.String())
 	}
 	if e.Hostname != "" {
-		t.LB = lb(e.Hostname, fmt.Sprintf("Sits in the public subnets, %s.", c.PublicAll))
+		t.LB = lb(e.Hostname, "An Application Load Balancer that spans the public subnets of all three zones.")
 	}
 	if p.RDS() {
 		t.DB = managedDB("RDS", p.Engine(), c.DatabaseAll.String(), e.HA)
@@ -125,18 +149,29 @@ func azureTopology(p azure.Plan, e azure.Env) Topology {
 		Owner:   "subscription " + e.Subscription,
 		Network: network("VNet", c.Env.String(), "", ""),
 		NAT:     nat("NAT gateway", 1),
-		Nodes: Piece{"nodes " + c.Nodes.String(), fmt.Sprintf("pods %s, inside the cluster", azure.PodsRange),
-			nodesAbout(e.NodeMin, e.NodeMax) + " The system nodes run Kubernetes' own pods; AKS requires them."},
+		Nodes: Piece{"node subnet", "one subnet for every zone",
+			nodesAbout(e.NodeMin, e.NodeMax) + " On Azure a subnet covers every zone. Only nodes take addresses from it: pods and Services have ranges that exist only inside the cluster. The system nodes run Kubernetes' own pods; AKS requires them."},
+		Ranges: []Piece{
+			{Title: "nodes " + c.Nodes.String(), Sub: "one IP per node"},
+			{Title: "pods " + azure.PodsRange.String(), Sub: "only in the cluster"},
+			{Title: "Services " + azure.ServicesRange.String(), Sub: "only in the cluster"},
+		},
 		Zones: make([]string, e.Zones()),
 		Pools: []Pool{appPool(e.Machine(), e.NodeMin, e.NodeMax, e.Zones()), {"system", "D4as_v5", 1, 1}},
 		ControlPlane: Piece{"control plane", "run by Azure",
 			"The Kubernetes API, outside your VNet. kubectl signs in with your Entra ID account, so no VPN."},
+	}
+	t.NAT.About += " It's attached to the node subnet, runs in every zone and only lets connections start from inside."
+	if p.Ingress() {
+		t.Public = &Piece{"gateway subnet " + c.Gateway.String(), "",
+			"Only for the load balancer, Application Gateway for Containers: Azure wants a /24 of its own for it."}
 	}
 	if e.Hostname != "" {
 		t.LB = lb(e.Hostname, fmt.Sprintf("Application Gateway for Containers, in its own subnet, %s.", c.Gateway))
 	}
 	if p.FlexibleServer() {
 		t.DB = managedDB("Flexible Server", p.Engine(), c.Database.String(), e.HA)
+		t.DB.About += " It has this subnet to itself, and its name only resolves inside the VNet."
 	}
 	if p.InCluster() {
 		t.addDBNodes(p.Engine(), p.Workload(), e.DB.MachineType, e.HA)
