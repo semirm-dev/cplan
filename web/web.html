@@ -648,7 +648,7 @@ function envMap(m) {
   out.push(svgOutside(694, 160, 'you (kubectl)'));
   arrow(`M774 32V${row - 4}`);
   box('ControlPlane', 684, row, 180, 48);
-  arrow(`M774 ${row + 48}V${zone + 62}H${col(used - 1) + 194}`);
+  arrow(`M774 ${row + 48}V${zone + 62}H650`);
   if (m.DB) {
     for (let i = 0; i < used; i++) arrow(`M${col(i) + 95} ${zone + zh}V${db - 4}`);
     if (m.DBOutside) out.push(svgText(col(0) + 106, db - 12, 'VPC peering', 'dim'));
