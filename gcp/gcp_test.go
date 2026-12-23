@@ -156,6 +156,7 @@ func TestStepsAreNumberedInOrder(t *testing.T) {
 var variants = map[string]func(*plan.Answers){
 	"ops in prod": func(a *plan.Answers) { a.Ops = "prod" },
 	"budget": func(a *plan.Answers) {
+		a.Envs[0].Budget, a.Envs[0].AlertEmails = 100, []string{"ops@example.com"}
 		a.Envs[2].Budget, a.Envs[2].AlertEmails = 500, []string{"ops@example.com", "cto@example.com"}
 	},
 	"cloudsql+https":  func(a *plan.Answers) {},
@@ -1074,8 +1075,19 @@ func TestBudget(t *testing.T) {
 	variants["budget"](&a)
 	files := render(t, a)
 	billing := string(files["billing/main.tf"])
-	if !strings.Contains(billing, `prod = { project = "acme-prod", amount = 500, emails = ["ops@example.com", "cto@example.com"] }`) || strings.Contains(billing, "acme-dev") {
-		t.Errorf("billing/ should hold prod's budget only:\n%s", billing)
+	want := `    dev = {
+      project = "acme-dev"
+      amount  = 100
+      emails  = ["ops@example.com"]
+    }
+    prod = {
+      project = "acme-prod"
+      amount  = 500
+      emails  = ["ops@example.com", "cto@example.com"]
+    }
+`
+	if !strings.Contains(billing, want) || strings.Contains(billing, "acme-stg") {
+		t.Errorf("billing/ should hold dev's and prod's budgets only:\n%s", billing)
 	}
 	if strings.Contains(string(moduleTF(files)), "budget") || strings.Contains(string(files["envs/prod/main.tf"]), "budget") {
 		t.Error("env roots should never touch the billing account")

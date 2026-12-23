@@ -32,7 +32,11 @@ provider "google" {
 locals {
   budgets = {
 {{- range .Budgets}}
-    {{.Name}} = { project = "{{.Project}}", amount = {{.Budget}}, emails = [{{range $i, $e := .AlertEmails}}{{if $i}}, {{end}}"{{$e}}"{{end}}] }
+    {{.Name}} = {
+      project = "{{.Project}}"
+      amount  = {{.Budget}}
+      emails  = [{{range $i, $e := .AlertEmails}}{{if $i}}, {{end}}"{{$e}}"{{end}}]
+    }
 {{- end}}
   }
   channels = merge([for env, b in local.budgets : { for e in b.emails : "${env}/${e}" => { env = env, email = e } }]...)
