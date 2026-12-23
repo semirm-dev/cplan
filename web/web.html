@@ -253,7 +253,7 @@ const FILE_ABOUT = {
   '.github/workflows/': 'GitHub Actions workflows, copy into your app repo',
   '.github/workflows/app.yaml': 'test, build, scan, push and sign the image; deploy is a placeholder',
 };
-const STEP_OF = f => /^(pods|budget|email)\./.test(f) ? 1 : f === 'network' ? 2 : f === 'envs' ? 1 : 0;
+const STEP_OF = f => /^(pods|budget|email)\./.test(f) ? 1 : f === 'network' || f === 'kubectlCidrs' ? 2 : f === 'envs' ? 1 : 0;
 let S = {}, V = null, step = 0, tab = 'map', seq = 0, timer = 0, benv = '', vbits = 0, lastSlices = {}, cloud = '', menv = '', piece = '';
 const advOpen = new Set(); // envs whose advanced row is open, kept when the table redraws
 
@@ -350,6 +350,8 @@ function renderStep() {
       ${why('sharedVpc')}`}
       <label class="f">operations ${esc(V.boundary.slice(0, -1))}<select data-k="ops"><option value="">${esc(S.prefix)}-ops (new)</option>${e.map(n => `<option value="${esc(n)}" ${n === S.ops ? 'selected' : ''}>${esc(S.prefix)}-${esc(n)} (${esc(n)})</option>`).join('')}</select></label>
       ${why('ops')}
+      ${V.whys.kubectlCidrs ? `<label class="f">public ranges kubectl connects from (office, VPN), comma-separated<input type="text" data-k="kubectlCidrs" value="${esc(S.kubectlCidrs)}" placeholder="e.g. 203.0.113.0/24" autocomplete="off">${err('kubectlCidrs')}</label>
+      ${why('kubectlCidrs')}` : ''}
       <fieldset class="box" style="padding: 12px 16px; margin: 0">
         <legend class="hint" style="padding: 0 6px">don't use</legend>
         ${V.avoidOptions.map(r => `<label class="check"><input type="checkbox" data-list="avoid" value="${esc(r.CIDR)}" ${on('avoid', r.CIDR)}>${esc(r.CIDR.padEnd(15))} <span class="dim">${esc(r.Why)}</span></label>`).join('')}

@@ -246,3 +246,14 @@ func TestWebWhys(t *testing.T) {
 		t.Error("page still has a hardcoded why or the focus-following box")
 	}
 }
+
+func TestWebKubectl(t *testing.T) {
+	h := web.Handler()
+	const warning = "kubectl access is empty"
+	for body, warns := range map[string]bool{`{}`: true, `{"kubectlCidrs":"203.0.113.0/24"}`: false, `{"provider":"gcp"}`: false} {
+		rec := postJSON(h, "/api/plan", body, "application/json")
+		if got := strings.Contains(rec.Body.String(), warning); rec.Code != 200 || got != warns {
+			t.Errorf("%s: %d, warned %v, want %v", body, rec.Code, got, warns)
+		}
+	}
+}

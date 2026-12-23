@@ -170,7 +170,9 @@ done
 
 ## {{step}}. Apply each environment
 
-{{if .SharedVPC -}}
+{{if not .KubectlCIDRs}}**First set `kubectl_cidrs`** in each `envs/<env>/main.tf` to the public ranges of your office or VPN. Terraform stops without it.
+
+{{end}}{{if .SharedVPC -}}
 First the network account `{{.NetworkAccount}}`. It builds every env's network and shares the subnets with that env's account:
 
 ```bash
@@ -216,7 +218,7 @@ Keep the record: AWS checks it again every time it renews the certificate.
 
 ## {{step}}. Cluster access and add-ons
 
-Whoever ran the apply is cluster admin. No VPN or bastion: kubectl goes through the cluster's public endpoint, gated by IAM. To also limit it to your office or VPN, set `kubectl_cidrs` in `envs/<env>/main.tf`.
+Whoever ran the apply is cluster admin. No VPN or bastion: kubectl goes through the cluster's public endpoint, gated by IAM and by `kubectl_cidrs` in `envs/<env>/main.tf`. Does kubectl time out? Your IP isn't in that list.
 
 The autoscaler adds and removes nodes between min and max. Its version must match the cluster's Kubernetes version (1.36):
 
@@ -466,16 +468,17 @@ Then in `{{.GitHubRepo}}`:
 ## Before you go live
 
 {{if .OpsEnv}}- Every env's Terraform state and the images live in the account `{{.Ops}}`, so whoever applies another env needs access to it there, and deleting `{{.Ops}}` loses them all. Want them apart? Pick their own `<prefix>-ops` in cplan.
-{{end}}- **The cluster's API accepts connections from any IP**, though IAM still decides who gets in. Set `kubectl_cidrs` in `envs/<env>/main.tf` to your office or VPN ranges, for prod at least.
+{{end}}- **Keep `kubectl_cidrs` narrow**, for prod at least: only your office or VPN ranges. It's per env, in `envs/<env>/main.tf`.
+- **Turn on CloudTrail and GuardDuty for the whole organization.** CloudTrail records who did what in every account, GuardDuty flags suspicious activity. cplan sets up neither, since they belong to the organization and not to one env.
 - **Kubernetes upgrades are yours to start.** Raise `kubernetes_version` by one minor version in `envs/<env>/main.tf` and apply, least important env first. Terraform upgrades the control plane, then the nodes one by one, then the add-ons. Then raise the autoscaler's `image.tag` to match. EKS supports a version for 14 months. After that it upgrades the cluster by itself (`upgrade_policy`), so don't let it come to that in prod.
 - **Node images don't update by themselves either.** EKS releases patched ones every few weeks. Roll them out with `aws eks update-nodegroup-version --cluster-name <env>-eks --nodegroup-name app-1` (and the other groups), dev first.
-- Kubernetes Secrets are encrypted with the KMS key `<env>-eks-secrets` (rotated yearly). Don't disable or delete it: every Secret in the cluster becomes unreadable.
+- Everything the Kubernetes API stores, Secrets included, is encrypted with the KMS key `<env>-eks-secrets` (rotated yearly). Don't disable or delete it while the cluster exists: without it the cluster stops working, and once it's deleted can't be recovered.
 - Every env uses the same local `modules/platform`, so a module change hits all envs at their next apply. Once you're live, pin each env to a tagged version (`source = "git::https://...//modules/platform?ref=v1.2.0"`) and promote changes dev → prod.
 - Each env keeps its {{if .SharedVPC}}cluster{{if .RDS}} and database{{end}}{{else}}network{{if .RDS}}, cluster and database{{else}} and cluster{{end}}{{end}} in one Terraform state: one apply, and no values to pass between states. Split it only when you have a reason, such as another team owning a part or slow plans.{{if .RDS}} Start with the database: it holds the data and rarely changes, while the cluster changes often.
 - **Splitting the database out later**, without recreating it. Try it on your least important env first, with the module pinned per env as above:
   1. Move `modules/platform/rds.tf` and its outputs to a new root, `envs/<env>/database/main.tf`, with its own backend `key`. Pass in what it needs from the env: the VPC, the database subnets and the cluster's security group.
   2. In the module, leave a `removed` block with `lifecycle { destroy = false }` for each resource you moved. Apply the env: the plan must say they are no longer managed, not destroyed.
-  3. In the new root, add an `import` block for each one. Apply only if the plan imports them all and destroys or replaces nothing.
+  3. In the new root, add an `import` block for each one except `random_id`, which may be created again. Apply only if the plan imports the rest and destroys or replaces nothing.
   4. From then on, apply the env before its database, and tear down the database first.{{end}}
 - Terraform runs as you. For CI, create a role per env account that trusts your CI's OIDC tokens (GitHub Actions, GitLab and others support it), so no access keys exist. CI then needs profiles with the same names, or drop `profile` from the providers.
 - NAT gateways and traffic between zones are billed per GB. If a service moves a lot of data, keep its calls inside a zone (`trafficDistribution: PreferClose` on the Service).
@@ -493,6 +496,7 @@ Then in `{{.GitHubRepo}}`:
 {{- end}}
 {{- if .RDS}}
 - Create a user per app in the database, and don't run apps as the admin user. Connections must use TLS.
+- Database backups stay in this region and account, and the automated ones go when the database is deleted. If prod must survive losing a region, copy them to a second one with `aws_db_instance_automated_backups_replication`, which costs extra.
 - RDS patches itself on Sundays 03:00-04:00 UTC. Change `maintenance_window` in `modules/platform/rds.tf` if that's your busy time.
 {{- end}}
 {{- if .CNPG}}
@@ -509,7 +513,7 @@ Then in `{{.GitHubRepo}}`:
 - Disks are `gp3` with `allowVolumeExpansion`. Grow them by raising the storage size in `k8s/<env>/{{.Workload}}.yaml`, not by resizing disks by hand.
 - The StorageClass uses `reclaimPolicy: Retain`, so deleting the database leaves its disks behind. Clean them up on purpose with `kubectl get pv` and `aws ec2 describe-volumes`.
 {{- end}}
-- **Tearing an env down:** {{if .Ingress}}delete the Gateway first (`kubectl delete gateway -n infra external`) and wait until its load balancer is gone, since Terraform doesn't know about it and can't delete the network under it. Then set{{else}}set{{end}} `deletion_protection = false` on the cluster{{if .RDS}} and the database{{end}} in the module, apply, and run `terraform destroy`. The KMS key and the NAT IPs have `prevent_destroy`: `terraform state rm` them to keep them, or remove the lifecycle block to let them go. The flow logs bucket can't be deleted while it holds logs: empty it first (S3 console → Empty), and again if the destroy still stops on it, since the last logs arrive late.{{if .InCluster}} The backup bucket refuses to be deleted while it holds backups; empty it first if you really mean it.{{end}}
+- **Tearing an env down:** {{if .Ingress}}delete the Gateway first (`kubectl delete gateway -n infra external`) and wait until its load balancer is gone, since Terraform doesn't know about it and can't delete the network under it. Then set{{else}}set{{end}} `deletion_protection = false` on the cluster{{if .RDS}} and the database{{end}} in the module, apply, and run `terraform destroy`. The NAT IPs have `prevent_destroy`: `terraform state rm` them to keep them, or remove the lifecycle block to let them go. The flow logs bucket can't be deleted while it holds logs: empty it first (S3 console → Empty), and again if the destroy still stops on it, since the last logs arrive late.{{if .InCluster}} The backup bucket refuses to be deleted while it holds backups; empty it first if you really mean it.{{end}}
 
 ## Before you apply a change
 

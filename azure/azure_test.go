@@ -26,9 +26,10 @@ func answers() plan.Answers {
 			{Machines: "Dasv6", Name: "stg", HA: true, PeakPods: 50, HTTPS: true},
 			{Machines: "Dasv6", Name: "prod", HA: true, Prod: true, PeakPods: 100, HTTPS: true},
 		},
-		Database: plan.DatabaseManaged,
-		PodSize:  plan.PodMedium,
-		Domain:   "example.com",
+		Database:     plan.DatabaseManaged,
+		PodSize:      plan.PodMedium,
+		Domain:       "example.com",
+		KubectlCIDRs: []string{"203.0.113.0/24", "198.51.100.7/32"},
 	}
 }
 
@@ -549,5 +550,43 @@ func TestAppNamespaceBlocksNodeAccess(t *testing.T) {
 	app := string(render(t, answers())["k8s/prod/app.yaml"])
 	if !strings.Contains(app, "\n    pod-security.kubernetes.io/enforce: baseline ") {
 		t.Error("app namespace doesn't enforce the baseline Pod Security level")
+	}
+}
+
+func TestDatabaseOnlyFromNodes(t *testing.T) {
+	files := render(t, answers())
+	network := string(files["modules/platform/network.tf"])
+	for _, want := range []string{
+		`resource "azurerm_subnet_network_security_group_association" "database"`,
+		`source_address_prefix      = local.cidr.nodes`,
+		`access                     = "Deny"`,
+	} {
+		if !strings.Contains(network, want) {
+			t.Errorf("database subnet: missing %s", want)
+		}
+	}
+	if !strings.Contains(string(files["modules/platform/flexible-server.tf"]), "azurerm_subnet_network_security_group_association.database") {
+		t.Error("the server doesn't wait for its subnet's rules")
+	}
+}
+
+func TestKubectlCIDRs(t *testing.T) {
+	a := answers()
+	files := render(t, a)
+	if main := string(files["envs/prod/main.tf"]); !strings.Contains(main, `kubectl_cidrs      = ["203.0.113.0/24", "198.51.100.7/32"]`) {
+		t.Error("prod doesn't limit kubectl to the given ranges")
+	}
+	if strings.Contains(string(files["STEPS.md"]), "First set `kubectl_cidrs`") {
+		t.Error("STEPS.md asks for ranges that are already set")
+	}
+
+	// Left empty, the user has to fill it in: Terraform stops on the missing argument.
+	a.KubectlCIDRs = nil
+	files = render(t, a)
+	if main := string(files["envs/prod/main.tf"]); !strings.Contains(main, "# kubectl_cidrs = [") || strings.Contains(main, "  kubectl_cidrs ") {
+		t.Error("prod should leave kubectl_cidrs to the user")
+	}
+	if !strings.Contains(string(files["STEPS.md"]), "First set `kubectl_cidrs`") {
+		t.Error("STEPS.md doesn't say to set kubectl_cidrs")
 	}
 }

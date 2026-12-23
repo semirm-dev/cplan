@@ -44,9 +44,8 @@ variable "kubernetes_version" {
 }
 
 variable "kubectl_cidrs" {
-  description = "Where kubectl may connect from; empty is anywhere. Entra ID still decides who gets in. If you set it, add the env's NAT IP as well: the nodes reach the API server through it."
+  description = "Public ranges kubectl may connect from, such as your office or VPN. Entra ID still decides who gets in."
   type        = list(string)
-  default     = []
 }
 
 variable "node_machine_type" {

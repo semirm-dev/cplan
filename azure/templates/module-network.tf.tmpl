@@ -77,6 +77,55 @@ resource "azurerm_subnet" "database" {
     }
   }
 }
+
+# Without rules, anything in the network, or later peered with it, can reach the database.
+resource "azurerm_network_security_group" "database" {
+  name                = "${var.env}-database"
+  location            = var.region
+  resource_group_name = azurerm_resource_group.network.name
+  tags                = var.tags
+
+  security_rule {
+    name                       = "nodes"
+    priority                   = 100
+    direction                  = "Inbound"
+    access                     = "Allow"
+    protocol                   = "Tcp"
+    source_address_prefix      = local.cidr.nodes # pods too: they leave the node with its IP
+    source_port_range          = "*"
+    destination_address_prefix = local.cidr.database
+    destination_port_range     = "{{if .MySQL}}3306{{else}}5432{{end}}"
+  }
+
+  security_rule {
+    name                       = "standby"
+    priority                   = 110
+    direction                  = "Inbound"
+    access                     = "Allow"
+    protocol                   = "*"
+    source_address_prefix      = local.cidr.database
+    source_port_range          = "*"
+    destination_address_prefix = local.cidr.database
+    destination_port_range     = "*"
+  }
+
+  security_rule {
+    name                       = "nothing-else"
+    priority                   = 4096
+    direction                  = "Inbound"
+    access                     = "Deny"
+    protocol                   = "*"
+    source_address_prefix      = "VirtualNetwork"
+    source_port_range          = "*"
+    destination_address_prefix = "*"
+    destination_port_range     = "*"
+  }
+}
+
+resource "azurerm_subnet_network_security_group_association" "database" {
+  subnet_id                 = azurerm_subnet.database.id
+  network_security_group_id = azurerm_network_security_group.database.id
+}
 {{- end}}
 
 # ---------------------------------------------------------------- NAT

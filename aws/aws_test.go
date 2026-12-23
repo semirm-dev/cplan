@@ -24,9 +24,10 @@ func answers() plan.Answers {
 			{Machines: "m6a", Name: "stg", HA: true, PeakPods: 50, HTTPS: true},
 			{Machines: "m6a", Name: "prod", HA: true, Prod: true, PeakPods: 100, HTTPS: true},
 		},
-		Database: plan.DatabaseManaged,
-		PodSize:  plan.PodMedium,
-		Domain:   "example.com",
+		Database:     plan.DatabaseManaged,
+		PodSize:      plan.PodMedium,
+		Domain:       "example.com",
+		KubectlCIDRs: []string{"203.0.113.0/24", "198.51.100.7/32"},
 	}
 }
 
@@ -570,5 +571,58 @@ func TestAppNamespaceBlocksNodeAccess(t *testing.T) {
 	app := string(render(t, answers())["k8s/prod/app.yaml"])
 	if !strings.Contains(app, "\n    pod-security.kubernetes.io/enforce: baseline ") {
 		t.Error("app namespace doesn't enforce the baseline Pod Security level")
+	}
+}
+
+func TestKubectlCIDRsHaveNoDefault(t *testing.T) {
+	if vars := string(render(t, answers())["modules/platform/variables.tf"]); strings.Contains(vars, "0.0.0.0/0") {
+		t.Error("kubectl_cidrs lets every IP in by default")
+	}
+}
+
+// Everything on a node can use the node's role, so only the CNI's own pods may change network interfaces.
+func TestCNIHasItsOwnRole(t *testing.T) {
+	files := render(t, answers())
+	if strings.Contains(string(files["modules/platform/nodes.tf"]), "AmazonEKS_CNI_Policy") {
+		t.Error("the node role has the CNI policy")
+	}
+	if !strings.Contains(string(files["modules/platform/addons.tf"]), `service_account = "aws-node"`) {
+		t.Error("the CNI add-on has no role of its own")
+	}
+}
+
+// An env can be destroyed and rebuilt more than once.
+func TestRebuild(t *testing.T) {
+	files := render(t, answers())
+	if strings.Contains(string(files["modules/platform/eks.tf"]), "prevent_destroy") {
+		t.Error("the KMS key blocks terraform destroy")
+	}
+	rds := string(files["modules/platform/rds.tf"])
+	if !strings.Contains(rds, "-final-${random_id.") {
+		t.Error("the final snapshot's name is taken after the first teardown")
+	}
+	if !strings.Contains(rds, `name_prefix = "${var.env}-pg-"`+"\n  description") {
+		t.Error("the security group's name clashes when it's replaced")
+	}
+}
+
+func TestKubectlCIDRs(t *testing.T) {
+	a := answers()
+	files := render(t, a)
+	if main := string(files["envs/prod/main.tf"]); !strings.Contains(main, `kubectl_cidrs      = ["203.0.113.0/24", "198.51.100.7/32"]`) {
+		t.Error("prod doesn't limit kubectl to the given ranges")
+	}
+	if strings.Contains(string(files["STEPS.md"]), "First set `kubectl_cidrs`") {
+		t.Error("STEPS.md asks for ranges that are already set")
+	}
+
+	// Left empty, the user has to fill it in: Terraform stops on the missing argument.
+	a.KubectlCIDRs = nil
+	files = render(t, a)
+	if main := string(files["envs/prod/main.tf"]); !strings.Contains(main, "# kubectl_cidrs = [") || strings.Contains(main, "  kubectl_cidrs ") {
+		t.Error("prod should leave kubectl_cidrs to the user")
+	}
+	if !strings.Contains(string(files["STEPS.md"]), "First set `kubectl_cidrs`") {
+		t.Error("STEPS.md doesn't say to set kubectl_cidrs")
 	}
 }

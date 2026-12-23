@@ -4,14 +4,11 @@ locals {
   node_zones = var.ha ? 3 : 1
 }
 
-# Encrypts Kubernetes Secrets in etcd with a key you control.
+# Encrypts everything in etcd, Secrets included, with a key you control. Losing it loses the cluster.
+# A destroy takes it after the cluster, and AWS keeps it for 30 more days.
 resource "aws_kms_key" "eks_secrets" {
-  description         = "Kubernetes Secrets of ${local.cluster}"
+  description         = "Kubernetes API data of ${local.cluster}"
   enable_key_rotation = true
-
-  lifecycle {
-    prevent_destroy = true # without this key every Secret in the cluster is unreadable
-  }
 }
 
 resource "aws_kms_alias" "eks_secrets" {

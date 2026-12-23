@@ -92,7 +92,8 @@ type Plan struct {
 	Database     plan.Database
 	PodSize      plan.PodSize
 	Reserved     []netip.Prefix
-	GitHubRepo   string // owner/repo that may push images from GitHub Actions, empty for none
+	GitHubRepo   string   // owner/repo that may push images from GitHub Actions, empty for none
+	KubectlCIDRs []string // where kubectl may connect from, empty for the user to fill in
 	Envs         []Env
 }
 
@@ -120,6 +121,7 @@ func New(a plan.Answers) (Plan, error) {
 		PodSize:      a.PodSize,
 		Reserved:     a.Reserved,
 		GitHubRepo:   a.GitHubRepo,
+		KubectlCIDRs: a.KubectlCIDRs,
 	}
 
 	for i, e := range a.Envs {

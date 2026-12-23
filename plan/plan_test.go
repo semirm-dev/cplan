@@ -207,6 +207,11 @@ func TestValidate(t *testing.T) {
 		"long label":       func(a *plan.Answers) { a.Domain = strings.Repeat("a", 64) + ".com" },
 		"unknown database": func(a *plan.Answers) { a.Database = "mysql" },
 		"unknown pod size": func(a *plan.Answers) { a.PodSize = "huge" },
+		"kubectl anywhere": func(a *plan.Answers) { a.KubectlCIDRs = []string{"0.0.0.0/0"} },
+		"kubectl private":  func(a *plan.Answers) { a.KubectlCIDRs = []string{"10.0.0.0/8"} },
+		"kubectl bare IP":  func(a *plan.Answers) { a.KubectlCIDRs = []string{"203.0.113.7"} },
+		"kubectl IPv6":     func(a *plan.Answers) { a.KubectlCIDRs = []string{"2001:db8::/32"} },
+		"kubectl unmasked": func(a *plan.Answers) { a.KubectlCIDRs = []string{"203.0.113.7/24"} },
 		"budget no email":  func(a *plan.Answers) { a.Envs[0].Budget = 100 },
 		"six emails": func(a *plan.Answers) {
 			a.Envs[0].Budget, a.Envs[0].AlertEmails = 100, strings.Split("a@x.io,b@x.io,c@x.io,d@x.io,e@x.io,f@x.io", ",")

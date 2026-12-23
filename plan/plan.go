@@ -81,6 +81,9 @@ type Answers struct {
 	Ops string
 	// GitHubRepo, as owner/repo, may push images from GitHub Actions; empty means no CI access.
 	GitHubRepo string
+	// KubectlCIDRs are the public ranges kubectl may connect from, on clouds with a public API
+	// server. Empty leaves them for the user to fill in before Terraform runs.
+	KubectlCIDRs []string
 }
 
 type EnvAnswer struct {
@@ -140,6 +143,10 @@ func (a Answers) Validate() error {
 		if err := CheckRepo(a.GitHubRepo); err != nil {
 			return fmt.Errorf("GitHub repo %q: %w", a.GitHubRepo, err)
 		}
+	}
+
+	if err := CheckKubectlCIDRs(a.KubectlCIDRs); err != nil {
+		return fmt.Errorf("kubectl ranges: %w", err)
 	}
 
 	for _, e := range a.Envs {
@@ -224,6 +231,24 @@ func CheckDomain(s string) error {
 func CheckRepo(s string) error {
 	if !repoPattern.MatchString(s) || strings.HasSuffix(s, "/.") || strings.HasSuffix(s, "/..") {
 		return errors.New("not a GitHub repo, e.g. acme/app")
+	}
+	return nil
+}
+
+// CheckKubectlCIDRs checks each range is one the cloud sees kubectl come from: public IPv4, not everything.
+func CheckKubectlCIDRs(cidrs []string) error {
+	for _, s := range cidrs {
+		p, err := netip.ParsePrefix(s)
+		switch {
+		case err != nil || !p.Addr().Is4():
+			return fmt.Errorf("%q is not a range, e.g. 203.0.113.0/24, or 203.0.113.7/32 for one IP", s)
+		case p.Bits() == 0:
+			return fmt.Errorf("%s is every IP: list your office or VPN ranges", s)
+		case p.Addr().IsPrivate():
+			return fmt.Errorf("%s is private: use the public IPs your office or VPN connects from", s)
+		case p != p.Masked():
+			return fmt.Errorf("%s must start on a multiple of its size: use %s", s, p.Masked())
+		}
 	}
 	return nil
 }

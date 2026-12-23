@@ -86,11 +86,8 @@ resource "azurerm_kubernetes_cluster" "aks" {
   }
 
   # kubectl without a VPN, gated by Entra ID and these ranges.
-  dynamic "api_server_access_profile" {
-    for_each = length(var.kubectl_cidrs) > 0 ? [1] : []
-    content {
-      authorized_ip_ranges = var.kubectl_cidrs
-    }
+  api_server_access_profile {
+    authorized_ip_ranges = concat(var.kubectl_cidrs, ["${azurerm_public_ip.nat.ip_address}/32"]) # the nodes come in through NAT
   }
 
   auto_scaler_profile {

@@ -57,6 +57,7 @@ type Provider struct {
 	SpotNotice    string         // how long before the cloud takes a Spot node back
 	Boundary      string         // what each env gets one of: "projects", "accounts", "subscriptions"
 	SharedHelp    string         // what Shared VPC does, next to its checkbox; empty hides it
+	PublicAPI     bool           // the Kubernetes API has a public endpoint limited by IP, so ask where kubectl connects from
 	Whys          map[string]Why // explanations that differ from the common ones, by field
 	Build         func(plan.Answers) (Result, error)
 }
@@ -185,6 +186,7 @@ func gcpProvider() Provider {
 func awsProvider() Provider {
 	return Provider{
 		Key:           "aws",
+		PublicAPI:     true,
 		Label:         "AWS (EKS)",
 		DefaultRegion: aws.DefaultRegion,
 		RegionHelp:    "Closest to your users, with the services you need. All envs use the same one, so stg behaves like prod. e.g. eu-west-1, us-east-1.",
@@ -272,6 +274,7 @@ func awsProvider() Provider {
 func azureProvider() Provider {
 	return Provider{
 		Key:           "azure",
+		PublicAPI:     true,
 		Label:         "Azure (AKS) - WIP",
 		DefaultRegion: azure.DefaultRegion,
 		RegionHelp:    "Closest to your users, with the services you need. All envs use the same one, so stg behaves like prod. e.g. northeurope, eastus2.",

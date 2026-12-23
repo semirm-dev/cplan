@@ -61,6 +61,9 @@ module "platform" {
   ha                 = {{.Env.HA}}
   prod               = {{.Env.Prod}}
   kubernetes_version = "1.36"
+{{- if .Plan.KubectlCIDRs}}
+  kubectl_cidrs      = [{{range $i, $c := .Plan.KubectlCIDRs}}{{if $i}}, {{end}}"{{$c}}"{{end}}]
+{{- end}}
   node_machine_type  = "{{.Env.MachineType}}"
   node_spot          = {{.Env.Spot}}
   node_min           = {{.Env.NodeMin}}
@@ -84,6 +87,11 @@ module "platform" {
     platform   = "{{.Plan.Prefix}}"
     managed-by = "terraform"
   }
+{{- if not .Plan.KubectlCIDRs}}
+
+  # Required, Terraform stops without it: the public ranges of your office or VPN.
+  # kubectl_cidrs = ["203.0.113.0/24"]
+{{- end}}
 }
 
 output "cluster_id" {

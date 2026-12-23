@@ -50,6 +50,7 @@ type State struct {
 	Email    map[string]string  // per env name, who gets the budget alerts
 	Avoid    []string           // ticked CIDRs from AvoidRanges
 	Other    string             // more ranges to keep clear, comma-separated
+	Kubectl  string             // ranges kubectl may connect from, comma-separated; only asked with Prov.PublicAPI
 }
 
 func New(prov Provider) *State {
@@ -148,7 +149,7 @@ func (s *State) Build() (Result, error) {
 }
 
 // Errors are the problems with the answers as typed, by field: prefix, envs, region,
-// domain, githubRepo, pods.<env>, budget.<env>, email.<env> and network.
+// domain, githubRepo, pods.<env>, budget.<env>, email.<env>, kubectlCidrs and network.
 func (s *State) Errors() map[string]string {
 	s.Sync()
 	errs := map[string]string{}
@@ -173,6 +174,9 @@ func (s *State) Errors() map[string]string {
 		} else if b > 0 {
 			add("email."+n, plan.CheckEmails(SplitList(s.Email[n])))
 		}
+	}
+	if s.Prov.PublicAPI {
+		add("kubectlCidrs", plan.CheckKubectlCIDRs(SplitList(s.Kubectl)))
 	}
 	add("network", s.CheckBlocks())
 	return errs
@@ -325,6 +329,9 @@ func (s *State) answersWith(other string) (plan.Answers, error) {
 	}
 	if a.Reserved, err = s.reserved(other); err != nil {
 		return a, err
+	}
+	if s.Prov.PublicAPI {
+		a.KubectlCIDRs = SplitList(s.Kubectl)
 	}
 	a.Envs = nil
 	for _, name := range s.EnvNames() {

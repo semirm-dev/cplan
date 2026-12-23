@@ -442,3 +442,18 @@ func TestAzure(t *testing.T) {
 		t.Error("a range the clusters use for pods should be an error")
 	}
 }
+
+// Only clouds whose API server is limited by IP ask for the ranges; what was typed there
+// can't block another cloud, whose page doesn't show the field.
+func TestKubectl(t *testing.T) {
+	for key, asks := range map[string]bool{"gcp": false, "aws": true, "azure": true} {
+		s := flow.New(flow.ByKey(key))
+		s.Kubectl = "nope"
+		if got := s.Errors()["kubectlCidrs"] != ""; got != asks {
+			t.Errorf("%s: bad range rejected = %v, want %v", key, got, asks)
+		}
+		if _, err := s.Build(); (err != nil) != asks {
+			t.Errorf("%s: build with a bad range: %v", key, err)
+		}
+	}
+}

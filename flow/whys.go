@@ -103,12 +103,18 @@ func (s *State) Whys() map[string]Why {
 		"other": {"Other ranges", "Ranges already in use anywhere your clusters might connect to: on-prem, " +
 			"other clouds, VPNs, partners. Your network team knows. Comma-separated, empty if none. They're left unused " +
 			"like the ticked ones."},
+		"kubectlCidrs": {"kubectl access", "The public IP ranges your office or VPN connects from, comma-separated. The " +
+			"clusters' API only answers those; you still have to log in. One IP is 203.0.113.7/32.\n\nDon't know yet? " +
+			"Leave it empty and fill in kubectl_cidrs in each envs/<env>/main.tf later: Terraform won't run without it."},
 		"blocks": {"Block", "Empty takes the suggestion, which moves as you change pods, machines or HA, exclude ranges or pin other " +
 			"blocks. Type a size like /18 to let cplan place it, or a CIDR from 10.0.0.0/8 to pin it, e.g. one your network team assigned.\n\n" + s.Prov.SplitHelp},
 	}
 	maps.Copy(whys, s.Prov.Whys)
 	if s.Prov.SharedHelp == "" {
 		delete(whys, "sharedVpc")
+	}
+	if !s.Prov.PublicAPI {
+		delete(whys, "kubectlCidrs")
 	}
 	return whys
 }

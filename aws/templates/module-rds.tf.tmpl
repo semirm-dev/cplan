@@ -4,7 +4,7 @@ resource "aws_db_subnet_group" "{{.DB}}" {
 }
 
 resource "aws_security_group" "{{.DB}}" {
-  name        = "${var.env}-{{.DB}}"
+  name_prefix = "${var.env}-{{.DB}}-"
   description = "{{.Engine}}, reachable from the cluster only"
   vpc_id      = local.vpc_id
 
@@ -33,6 +33,11 @@ resource "aws_db_parameter_group" "{{.DB}}" {
   lifecycle {
     create_before_destroy = true
   }
+}
+
+# New with every rebuild of the env, so its final snapshot doesn't clash with the last one's.
+resource "random_id" "{{.DB}}_snapshot" {
+  byte_length = 4
 }
 
 resource "aws_db_instance" "{{.DB}}" {
@@ -64,5 +69,5 @@ resource "aws_db_instance" "{{.DB}}" {
 
   deletion_protection       = true
   skip_final_snapshot       = false
-  final_snapshot_identifier = "${var.env}-{{.DB}}-final"
+  final_snapshot_identifier = "${var.env}-{{.DB}}-final-${random_id.{{.DB}}_snapshot.hex}"
 }

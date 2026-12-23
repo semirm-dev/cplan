@@ -141,7 +141,9 @@ Do the same for `Standard_D4as_v5`{{if .InCluster}} and the {{.Engine}} machines
 
 ## {{step}}. Apply each environment
 
-Start with the least important env. The first apply takes 15-30 minutes, mostly the cluster{{if .FlexibleServer}} and the database{{end}}.
+{{if not .KubectlCIDRs}}**First set `kubectl_cidrs`** in each `envs/<env>/main.tf` to the public ranges of your office or VPN. Terraform stops without it.
+
+{{end}}Start with the least important env. The first apply takes 15-30 minutes, mostly the cluster{{if .FlexibleServer}} and the database{{end}}.
 {{range .Envs}}
 ```bash
 terraform -chdir=envs/{{.Name}} init
@@ -177,7 +179,7 @@ Create a record for each env at your DNS provider. The load balancer has no fixe
 
 ## {{step}}. Cluster access
 
-Being Owner of the subscription doesn't let you into the cluster, so give yourself the role. No VPN or bastion: kubectl goes through the cluster's public endpoint, gated by Entra ID. To also limit it to your office or VPN, set `kubectl_cidrs` in the module block of `envs/<env>/main.tf`, with the env's NAT IP in the list.
+Being Owner of the subscription doesn't let you into the cluster, so give yourself the role. No VPN or bastion: kubectl goes through the cluster's public endpoint, gated by Entra ID and by `kubectl_cidrs` in `envs/<env>/main.tf`. Does kubectl time out? Your IP isn't in that list.
 {{range .Envs}}
 ```bash
 az role assignment create --role "Azure Kubernetes Service RBAC Cluster Admin" \
@@ -391,10 +393,10 @@ Then in `{{.GitHubRepo}}`:
 ## Before you go live
 
 {{if .OpsEnv}}- Every env's Terraform state and the images live in the subscription `{{.Ops}}`, so whoever applies another env needs access to it there, and deleting `{{.Ops}}` loses them all. Want them apart? Pick their own `<prefix>-ops` in cplan.
-{{end}}- **The cluster's API accepts connections from any IP**, though Entra ID still decides who gets in. Set `kubectl_cidrs` in `envs/<env>/main.tf` to your office or VPN ranges plus the env's NAT IP, for prod at least.
+{{end}}- **Keep `kubectl_cidrs` narrow**, for prod at least: only your office or VPN ranges. It's per env, in `envs/<env>/main.tf`. The module adds the env's NAT IP, which the nodes come in through.
 - **Minor Kubernetes upgrades are yours to start.** Raise `kubernetes_version` by one minor version in `envs/<env>/main.tf` and apply, least important env first. Terraform upgrades the control plane, then the node pools. AKS supports a version for about a year. Don't let one run out: the cluster loses support, and Azure may upgrade it for you.
 - Patches and node images install themselves on Sundays 03:00-07:00 UTC. Change the `maintenance_window` blocks in `modules/platform/aks.tf` if that's your busy time.
-- Azure encrypts Kubernetes Secrets, disks and storage with keys it manages. If you must hold the keys yourself, look at `key_management_service` (etcd) and `disk_encryption_set_id` on the cluster.
+- Azure encrypts Kubernetes Secrets, disks and storage with keys it manages. If you must hold the keys yourself, look at `key_management_service` (etcd) and `disk_encryption_set_id` on the cluster. Give the first a key ID without a version: that's AKS's current encryption, with a version you get the old one.
 - Every env uses the same local `modules/platform`, so a module change hits all envs at their next apply. Once you're live, pin each env to a tagged version (`source = "git::https://...//modules/platform?ref=v1.2.0"`) and promote changes dev → prod.
 - Each env keeps its network{{if .FlexibleServer}}, cluster and database{{else}} and cluster{{end}} in one Terraform state: one apply, and no values to pass between states. Split it only when you have a reason, such as another team owning a part or slow plans.{{if .FlexibleServer}} Start with the database: it holds the data and rarely changes, while the cluster changes often.
 - **Splitting the database out later**, without recreating it. Try it on your least important env first, with the module pinned per env as above:

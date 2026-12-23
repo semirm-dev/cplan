@@ -36,9 +36,8 @@ variable "kubernetes_version" {
 }
 
 variable "kubectl_cidrs" {
-  description = "Where kubectl may connect from. IAM still decides who gets in; list your office or VPN ranges here to also hide the endpoint from everyone else."
+  description = "Public ranges kubectl may connect from, such as your office or VPN. IAM still decides who gets in."
   type        = list(string)
-  default     = ["0.0.0.0/0"]
 }
 
 variable "node_machine_types" {

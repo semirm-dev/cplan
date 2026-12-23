@@ -55,6 +55,7 @@ type state struct {
 	Machines map[string]string `json:"machines"`
 	Avoid    []string          `json:"avoid"`
 	Other    string            `json:"other"`
+	Kubectl  string            `json:"kubectlCidrs"`
 }
 
 func toState(s *flow.State) state {
@@ -62,7 +63,7 @@ func toState(s *flow.State) state {
 		Provider: s.Prov.Key, Prefix: s.Base.Prefix, Envs: s.Envs, Region: s.Base.Region,
 		Database: s.Base.Database, Domain: s.Base.Domain, Shared: s.Base.SharedVPC, Ops: s.Base.Ops, CI: s.CI, Repo: s.Base.GitHubRepo,
 		PodSize: s.Base.PodSize, Machines: s.Machines, NodeMin: s.NodeMin, NodeMax: s.NodeMax, MaxPods: s.MaxPods, Budget: s.Budget, Email: s.Email,
-		HA: s.HA, Prod: s.Prod, Spot: s.Spot, HTTPS: s.HTTPS, Avoid: s.Avoid, Other: s.Other,
+		HA: s.HA, Prod: s.Prod, Spot: s.Spot, HTTPS: s.HTTPS, Avoid: s.Avoid, Other: s.Other, Kubectl: s.Kubectl,
 		Pods: map[string]string{}, Blocks: map[string]string{},
 	}
 	for _, n := range s.EnvNames() {
@@ -176,6 +177,9 @@ func newView(s *flow.State) view {
 	}
 	v.Headers, v.Rows, v.Note, v.Slices, v.Maps = res.Headers, res.Rows, res.Note, res.Slices, res.Maps
 	v.Checks = flow.Checks(res.Rows, s.Prov.SpotNotice)
+	if s.Prov.PublicAPI && len(flow.SplitList(s.Kubectl)) == 0 {
+		v.Checks = append(v.Checks, "kubectl access is empty: fill in kubectl_cidrs in each envs/<env>/main.tf, Terraform won't run without it")
+	}
 	v.Steps = string(res.Files["STEPS.md"])
 	for path := range res.Files {
 		v.Files = append(v.Files, path)
@@ -301,7 +305,7 @@ func readState(w http.ResponseWriter, r *http.Request) (*flow.State, error) {
 	s := flow.New(prov)
 	s.Base.Prefix, s.Base.Region, s.Base.Database, s.Base.Domain = ws.Prefix, ws.Region, ws.Database, ws.Domain
 	s.Base.PodSize, s.Base.SharedVPC, s.Base.Ops = ws.PodSize, ws.Shared, ws.Ops
-	s.CI, s.Base.GitHubRepo = ws.CI, ws.Repo
+	s.CI, s.Base.GitHubRepo, s.Kubectl = ws.CI, ws.Repo, ws.Kubectl
 	maps.Copy(s.Machines, ws.Machines)
 	maps.Copy(s.NodeMin, ws.NodeMin)
 	maps.Copy(s.NodeMax, ws.NodeMax)

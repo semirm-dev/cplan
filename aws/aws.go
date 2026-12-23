@@ -76,7 +76,8 @@ type Plan struct {
 	SharedVPC      bool
 	NetworkAccount string // owns every env's network with SharedVPC, empty otherwise
 	Reserved       []netip.Prefix
-	GitHubRepo     string // owner/repo that may push images from GitHub Actions, empty for none
+	GitHubRepo     string   // owner/repo that may push images from GitHub Actions, empty for none
+	KubectlCIDRs   []string // where kubectl may connect from, empty for the user to fill in
 	Envs           []Env
 }
 
@@ -94,16 +95,17 @@ func New(a plan.Answers) (Plan, error) {
 	}
 
 	p := Plan{
-		Prefix:      a.Prefix,
-		Region:      a.Region,
-		StateBucket: a.Prefix + "-tfstate",
-		Ops:         a.Prefix + "-" + cmp.Or(a.Ops, "ops"),
-		OpsEnv:      a.Ops,
-		Database:    a.Database,
-		PodSize:     a.PodSize,
-		SharedVPC:   a.SharedVPC,
-		Reserved:    a.Reserved,
-		GitHubRepo:  a.GitHubRepo,
+		Prefix:       a.Prefix,
+		Region:       a.Region,
+		StateBucket:  a.Prefix + "-tfstate",
+		Ops:          a.Prefix + "-" + cmp.Or(a.Ops, "ops"),
+		OpsEnv:       a.Ops,
+		Database:     a.Database,
+		PodSize:      a.PodSize,
+		SharedVPC:    a.SharedVPC,
+		Reserved:     a.Reserved,
+		GitHubRepo:   a.GitHubRepo,
+		KubectlCIDRs: a.KubectlCIDRs,
 	}
 	if a.SharedVPC {
 		p.NetworkAccount = a.Prefix + "-net"
