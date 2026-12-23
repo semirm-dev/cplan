@@ -538,6 +538,50 @@ func TestMachineFamilyAndSpot(t *testing.T) {
 	}
 }
 
+// Spot nodes are tainted, so what must stay up lands on the on-demand system nodes. They take
+// IPs too, but don't change the suggested block: that would move an existing plan's network.
+func TestSpotSystemNodes(t *testing.T) {
+	a := answers()
+	a.Envs[0].Spot = true
+	files := render(t, a)
+	if steps := string(files["STEPS.md"]); !strings.Contains(steps, "app pods in dev need this") || !strings.Contains(steps, "key: cloud.google.com/gke-spot") {
+		t.Error("STEPS.md doesn't give the Spot toleration")
+	}
+	for _, want := range []string{`resource "google_container_node_pool" "system"`, `key    = "cloud.google.com/gke-spot"`} {
+		if !strings.Contains(string(moduleTF(files)), want) {
+			t.Errorf("module missing %s", want)
+		}
+	}
+
+	_, _, system, spotUpgrade, err := gcp.PeakNodes(a, a.Envs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	spot, err := gcp.Blocks(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a.Envs[0].Spot = false
+	if strings.Contains(string(render(t, a)["STEPS.md"]), "tolerations:") {
+		t.Error("no Spot, no toleration")
+	}
+	_, _, none, upgrade, err := gcp.PeakNodes(a, a.Envs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if system != 1 || none != 0 || spotUpgrade <= upgrade {
+		t.Errorf("system nodes %d with Spot, %d without; upgrades +%d, +%d", system, none, spotUpgrade, upgrade)
+	}
+	regular, err := gcp.Blocks(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spot[0] != regular[0] {
+		t.Errorf("Spot moved dev from %s to %s", regular[0], spot[0])
+	}
+}
+
 // Worked through GKE's reservation tiers by hand, then minus 0.3 vCPU / 0.5 GiB for DaemonSets.
 func TestAllocatable(t *testing.T) {
 	tests := []struct{ cpu, mem, wantCPU, wantMem float64 }{
@@ -579,7 +623,7 @@ func TestNewNodeLimits(t *testing.T) {
 	if dev := p.Envs[0]; dev.NodeMin != 1 || dev.NodeMax != 10 {
 		t.Errorf("dev nodes = %d-%d, want 1-10", dev.NodeMin, dev.NodeMax)
 	}
-	if app, _, _, _ := gcp.PeakNodes(a, a.Envs[0]); app != 10 {
+	if app, _, _, _, _ := gcp.PeakNodes(a, a.Envs[0]); app != 10 {
 		t.Errorf("peak nodes = %d, want the override 10", app)
 	}
 }

@@ -345,11 +345,11 @@ func MaxNodes(block int) int {
 }
 
 // PeakNodes is the most nodes an env runs next to the system pool: its app nodes at peak, the
-// in-cluster database nodes and the extra nodes upgrades add.
-func PeakNodes(a plan.Answers, e plan.EnvAnswer) (app, db, upgrade int, err error) {
+// in-cluster database nodes and the extra nodes upgrades add. system is 0: MaxNodes leaves room for it.
+func PeakNodes(a plan.Answers, e plan.EnvAnswer) (app, db, system, upgrade int, err error) {
 	pool, err := appPool(a, e)
 	if err != nil {
-		return 0, 0, 0, err
+		return 0, 0, 0, 0, err
 	}
 
 	// An upgrade adds 1 node to each node pool, and there's one pool per zone.
@@ -358,7 +358,7 @@ func PeakNodes(a plan.Answers, e plan.EnvAnswer) (app, db, upgrade int, err erro
 		db = dbSize(e.Name, e.Prod, e.HA).Instances
 		pools *= 2
 	}
-	return pool.Max, db, pools, nil
+	return pool.Max, db, 0, pools, nil
 }
 
 // Blocks gives each env its pinned block, or the smallest one that holds Headroom times the
@@ -376,7 +376,7 @@ func Blocks(a plan.Answers) ([]netip.Prefix, error) {
 	envs := slices.Clone(a.Envs)
 	for i, e := range envs {
 		nodes, need := 1, 1 // the pods answer shows its own error
-		if app, db, upgrade, err := PeakNodes(a, e); err == nil {
+		if app, db, _, upgrade, err := PeakNodes(a, e); err == nil {
 			nodes, need = app+db, app+db+upgrade
 		}
 

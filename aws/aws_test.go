@@ -136,6 +136,50 @@ func TestSubnets(t *testing.T) {
 	}
 }
 
+// Spot nodes are tainted, so what must stay up lands on the on-demand system nodes. They take
+// IPs too, but don't change the suggested block: that would move an existing plan's network.
+func TestSpotSystemNodes(t *testing.T) {
+	a := answers()
+	a.Envs[0].Spot = true
+	files := render(t, a)
+	if steps := string(files["STEPS.md"]); !strings.Contains(steps, "app pods in dev need this") || !strings.Contains(steps, "key: spot") {
+		t.Error("STEPS.md doesn't give the Spot toleration")
+	}
+	for _, want := range []string{`resource "aws_eks_node_group" "system"`, `key    = "spot"`, "depends_on = [aws_eks_node_group.app, aws_eks_node_group.system]"} {
+		if !strings.Contains(string(moduleTF(files)), want) {
+			t.Errorf("module missing %s", want)
+		}
+	}
+
+	_, _, system, spotUpgrade, err := aws.PeakNodes(a, a.Envs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	spot, err := aws.Blocks(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a.Envs[0].Spot = false
+	if strings.Contains(string(render(t, a)["STEPS.md"]), "tolerations:") {
+		t.Error("no Spot, no toleration")
+	}
+	_, _, none, upgrade, err := aws.PeakNodes(a, a.Envs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if system != 1 || none != 0 || spotUpgrade <= upgrade {
+		t.Errorf("system nodes %d with Spot, %d without; upgrades +%d, +%d", system, none, spotUpgrade, upgrade)
+	}
+	regular, err := aws.Blocks(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spot[0] != regular[0] {
+		t.Errorf("Spot moved dev from %s to %s", regular[0], spot[0])
+	}
+}
+
 func TestAllocatable(t *testing.T) {
 	// m6a.xlarge: 4 vCPU, 16 GiB. EKS reserves 80m and 255+11*110 MiB, plus 100 MiB for eviction.
 	cpu, mem := aws.Allocatable(4, 16)

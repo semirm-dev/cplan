@@ -58,7 +58,7 @@ variable "node_disk_type" {
 }
 
 variable "node_spot" {
-  description = "true: app nodes are Spot VMs, cheaper but GCP can take them back at any time."
+  description = "true: app nodes are Spot VMs, cheaper but GCP can take them back at any time. Adds on-demand system nodes and taints the Spot ones."
   type        = bool
 }
 

@@ -207,6 +207,17 @@ func (p Plan) NATIPs() int {
 	return n
 }
 
+// SpotEnvs are the envs that run their app nodes on Spot.
+func (p Plan) SpotEnvs() []string {
+	var out []string
+	for _, e := range p.Envs {
+		if e.Spot {
+			out = append(out, e.Name)
+		}
+	}
+	return out
+}
+
 // Table is the per-env overview for a summary screen.
 func (p Plan) Table() (headers []string, rows [][]string) {
 	headers = []string{"ENV", "ACCOUNT", "HA", "ZONES", "NODES", "MACHINE", "PODS/NODE", "MAX PODS", "HOSTNAME"}
@@ -348,20 +359,25 @@ func MaxNodes(block int, ha bool) int {
 }
 
 // PeakNodes is the most nodes an env runs: its app nodes at peak, the in-cluster database
-// nodes and the extra nodes upgrades add. All take IPs from the private subnets.
-func PeakNodes(a plan.Answers, e plan.EnvAnswer) (app, db, upgrade int, err error) {
+// nodes, the system nodes next to Spot ones and the extra nodes upgrades add. All take IPs
+// from the private subnets.
+func PeakNodes(a plan.Answers, e plan.EnvAnswer) (app, db, system, upgrade int, err error) {
 	pool, err := appPool(a, e)
 	if err != nil {
-		return 0, 0, 0, err
+		return 0, 0, 0, 0, err
 	}
 
 	// An upgrade can add 2 nodes to each node group, and there's one group per zone.
 	groups := zones(e.HA)
 	if a.Database == plan.DatabaseCNPG || a.Database == plan.DatabaseMOCO {
 		db = dbSize(e.Name, e.Prod, e.HA).Instances
-		groups *= 2
+		groups += zones(e.HA)
 	}
-	return pool.Max, db, 2 * groups, nil
+	if e.Spot {
+		system = zones(e.HA)
+		groups += zones(e.HA)
+	}
+	return pool.Max, db, system, 2 * groups, nil
 }
 
 // Blocks gives each env its pinned block, or the smallest one that holds Headroom times the
@@ -376,8 +392,9 @@ func Blocks(a plan.Answers) ([]netip.Prefix, error) {
 	envs := slices.Clone(a.Envs)
 	for i, e := range envs {
 		nodes, need := 1, 1 // the pods answer shows its own error
-		if app, db, upgrade, err := PeakNodes(a, e); err == nil {
-			nodes, need = app+db, app+db+upgrade
+		if app, db, system, upgrade, err := PeakNodes(a, e); err == nil {
+			// The system nodes never grow, so they get no headroom.
+			nodes, need = app+db, app+db+system+upgrade
 		}
 
 		bits, what := e.Bits, fmt.Sprintf("/%d", e.Bits) // the user picked a size, or a whole block

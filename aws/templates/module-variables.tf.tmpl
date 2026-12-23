@@ -47,7 +47,7 @@ variable "node_machine_types" {
 }
 
 variable "node_spot" {
-  description = "true: app nodes run on Spot, cheaper but AWS can take them back at any time."
+  description = "true: app nodes run on Spot, cheaper but AWS can take them back at any time. Adds on-demand system nodes and taints the Spot ones."
   type        = bool
 }
 

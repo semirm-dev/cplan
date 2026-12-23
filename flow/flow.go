@@ -237,7 +237,7 @@ func (s *State) BlockReasons() map[string]string {
 	}
 	sug := s.Suggested()
 	for _, e := range a.Envs {
-		app, db, upgrade, err := s.Prov.PeakNodes(a, e)
+		app, db, system, upgrade, err := s.Prov.PeakNodes(a, e)
 		b, perr := netip.ParsePrefix(sug[e.Name])
 		if err != nil || perr != nil {
 			continue
@@ -246,6 +246,9 @@ func (s *State) BlockReasons() map[string]string {
 		nodes := fmt.Sprintf("needs %d nodes at peak", app)
 		if db > 0 {
 			nodes = fmt.Sprintf("needs %d app + %d database nodes at peak", app, db)
+		}
+		if system > 0 {
+			nodes += fmt.Sprintf(", +%d system", system)
 		}
 		nodes += fmt.Sprintf(", +%d during upgrades", upgrade)
 		// Slices are fixed fractions of the block, so only a smaller block puts them at other offsets.

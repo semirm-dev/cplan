@@ -33,6 +33,12 @@ func (t *Topology) addDBNodes(engine, name, machine string, ha bool) {
 	}
 }
 
+// addSystemNodes adds the on-demand nodes that run next to Spot app nodes.
+func (t *Topology) addSystemNodes(machine string) {
+	t.Pools = append(t.Pools, Pool{"system", machine, 1, 1})
+	t.Nodes.About += " The system nodes are on-demand: they run Kubernetes' own pods, so losing Spot nodes doesn't take those down."
+}
+
 // Piece is one box: Title and Sub are on it, About shows when it's picked.
 type Piece struct {
 	Title, Sub, About string
@@ -68,6 +74,9 @@ func gcpTopology(p gcp.Plan, e gcp.Env) Topology {
 		t.DB = managedDB("Cloud SQL", p.Engine(), c.PSA.String(), e.HA)
 		t.DB.About += " It runs in Google's own network and answers on an address from this range."
 	}
+	if e.Spot {
+		t.addSystemNodes("e2-standard-2")
+	}
 	if p.InCluster() {
 		t.addDBNodes(p.Engine(), p.Workload(), e.DB.MachineType, e.HA)
 	}
@@ -93,6 +102,9 @@ func awsTopology(p aws.Plan, e aws.Env) Topology {
 	}
 	if p.RDS() {
 		t.DB = managedDB("RDS", p.Engine(), c.DatabaseAll.String(), e.HA)
+	}
+	if e.Spot {
+		t.addSystemNodes("t3a.large")
 	}
 	if p.InCluster() {
 		t.addDBNodes(p.Engine(), p.Workload(), e.DB.MachineType, e.HA)

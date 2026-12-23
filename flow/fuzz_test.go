@@ -200,6 +200,9 @@ func checkNetwork(t *testing.T, p gcp.Plan) {
 			pools, db = 2, e.DB.Instances
 		}
 		vms := e.NodeMax + db + zones*pools
+		if e.Spot {
+			vms += 2 * zones // the system pool and its upgrade node
+		}
 		if podNodes := (1 << (32 - c.Pods.Bits())) / gcp.NodePodIPs(e.MaxPodsPerNode); vms > podNodes {
 			t.Fatalf("%s: %d VMs at peak, pod range %s holds %d", e.Name, vms, c.Pods, podNodes)
 		}
@@ -243,6 +246,9 @@ func checkAWSNetwork(t *testing.T, p aws.Plan) {
 		vms := e.NodeMax/e.Zones() + 2
 		if p.InCluster() {
 			vms += 1 + 2
+		}
+		if e.Spot {
+			vms += 1 + 2 // the system node
 		}
 		if ips := 1<<(32-c.Private[0].Bits()) - 5; vms*aws.NodeIPs > ips {
 			t.Fatalf("%s: %d nodes in a zone at peak, subnet %s has %d IPs", e.Name, vms, c.Private[0], ips)

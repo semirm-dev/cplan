@@ -65,8 +65,9 @@ func (s *State) Whys() map[string]Why {
 			"in another zone; CloudNativePG or MOCO run 3 instances, one per zone.\n\nCosts roughly 2-3x the nodes " +
 			"and database. Off: the env runs in the region's first zone.\n\nMost teams: on for prod and stg (so stg tests what prod runs), off for dev."},
 		"spot": {"Spot", "Spare cloud capacity at 60-91% off. The cloud can take a node back at any " +
-			"time with 30 seconds' warning; its pods restart on another node, so the app blips briefly. Same " +
-			"machines, one setting on the node pool.\n\nMost teams: on for dev, off for prod. Run at least 2 " +
+			"time with 30 seconds' warning; its pods restart on another node, so the app blips briefly. cplan " +
+			"adds a small on-demand node per zone for DNS and add-ons. Pods only land on Spot if they say they tolerate it: " +
+			"STEPS.md has the lines to add.\n\nMost teams: on for dev, off for prod. Run at least 2 " +
 			"replicas of anything that must stay up."},
 		"podSize": {"Typical pod", "What an average app pod asks for in resources.requests. It decides how many " +
 			"pods fit on a node, so the machine size and node count per env.\n\n" +
@@ -142,7 +143,9 @@ var awsWhys = map[string]Why{
 		"and database. Off: the nodes run in one zone.\n\nMost teams: on for prod and stg (so stg tests what prod runs), off for dev."},
 	"spot": {"Spot", "Spare cloud capacity at up to 90% off. AWS can take a node back at any " +
 		"time with 2 minutes' warning; its pods restart on another node, so the app blips briefly. cplan lets Spot nodes use " +
-		"several machine types of the same size, so one running out doesn't stop you.\n\nMost teams: on for dev, off for prod. " +
+		"several machine types of the same size, so one running out doesn't stop you, " +
+		"and adds a small on-demand node per zone for DNS and add-ons. Pods only land on Spot if they say they tolerate it: " +
+		"STEPS.md has the lines to add.\n\nMost teams: on for dev, off for prod. " +
 		"Run at least 2 replicas of anything that must stay up."},
 	"machines": {"Machines", "The machine family for the env's app nodes; cplan picks the size. Keep stg on " +
 		"prod's family, so it catches what prod would hit.\n\nMost teams: t3a for dev, m6a for stg and prod.\n\n" +

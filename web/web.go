@@ -85,6 +85,7 @@ type view struct {
 	Sizes      map[string][]size        `json:"sizes"`    // per env, block sizes the slider offers, largest first
 	MaxPods    []int                    `json:"maxPods"`  // max pods per node choices, the default first
 	Peaks      map[string]int           `json:"peaks"`    // per env, nodes it needs at peak (app + database)
+	Systems    map[string]int           `json:"systems"`  // per env, on-demand system nodes next to Spot ones, on top of the peak
 	Upgrades   map[string]int           `json:"upgrades"` // per env, extra nodes surge upgrades add on top of the peak
 	Headroom   int                      `json:"headroom"`
 	Fits       []size                   `json:"fits"` // block sizes and what they hold with HA at the default max pods
@@ -122,6 +123,7 @@ func newView(s *flow.State) view {
 		Suggested: s.Suggested(),
 		Reasons:   s.BlockReasons(),
 		Peaks:     map[string]int{},
+		Systems:   map[string]int{},
 		Upgrades:  map[string]int{},
 		Headroom:  s.Prov.Headroom,
 		Pools:     map[string]plan.NodePool{},
@@ -132,8 +134,8 @@ func newView(s *flow.State) view {
 	if a, err := s.Answers(); err == nil {
 		for _, e := range a.Envs {
 			maxPods[e.Name], ha[e.Name] = e.MaxPods, e.HA
-			if app, db, upgrade, err := s.Prov.PeakNodes(a, e); err == nil {
-				v.Peaks[e.Name], v.Upgrades[e.Name] = app+db, upgrade
+			if app, db, system, upgrade, err := s.Prov.PeakNodes(a, e); err == nil {
+				v.Peaks[e.Name], v.Systems[e.Name], v.Upgrades[e.Name] = app+db, system, upgrade
 			}
 		}
 	}

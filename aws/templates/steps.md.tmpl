@@ -33,7 +33,7 @@ The files in `k8s/` are a starting point. Adjust them to fit your setup and tool
 Nodes are sized for these peak app pods ({{.PodSize}} pods): {{range $i, $e := .Envs}}{{if $i}}, {{end}}{{$e.Name}} {{$e.PeakPods}} ({{$e.PodsPerNode}} per node){{end}}. The smallest machine in each env's family that fits peak load on {{maxPoolNodes}} nodes or fewer, plus 25% headroom; the cluster autoscaler moves between min and max.
 {{- range .Envs}}{{if .Spot}}
 
-{{.Name}} runs on Spot: much cheaper, but AWS can reclaim a node with 2 minutes' notice and its pods restart elsewhere. Its node groups may use several machine types of the same size, so there's nearly always capacity. Run at least 2 replicas of anything that must stay up, with a PodDisruptionBudget, and keep prod on regular nodes.
+{{.Name}} runs on Spot: much cheaper, but AWS can reclaim a node with 2 minutes' notice and its pods restart elsewhere. Its node groups may use several machine types of the same size, so there's nearly always capacity. Run at least 2 replicas of anything that must stay up, with a PodDisruptionBudget, and keep prod on regular nodes. Next to the Spot nodes runs one on-demand `t3a.large` per zone for DNS and add-ons. **App pods need a toleration to land on Spot nodes**, see "Cluster access" below.
 {{- break}}{{end}}{{end}}
 
 The EKS control plane always runs in several zones. HA means the nodes do too, in 3 zones with a node group and a NAT gateway each{{if .RDS}}, and RDS keeps a standby in another zone{{end}}{{if .InCluster}}, with 3 {{.Engine}} instances, one per zone, and automatic failover by the operator{{end}}. Non-HA envs run their nodes in one zone. Sizes are starting points; change them in `envs/<env>/main.tf`{{if .InCluster}} and `k8s/<env>/{{.Workload}}.yaml`{{end}}.
@@ -124,7 +124,7 @@ aws s3api put-public-access-block --bucket {{.StateBucket}} --profile {{.Ops}} \
 
 ```bash
 P=<account profile>
-# vCPUs of regular and Spot machines. You need node max × vCPUs per machine{{if .InCluster}}, plus the {{.Engine}} nodes{{end}}, with some spare
+# vCPUs of regular and Spot machines. You need node max × vCPUs per machine{{if .InCluster}}, plus the {{.Engine}} nodes{{end}}{{if .SpotEnvs}}, plus 2 regular vCPUs per zone for the system nodes of Spot envs{{end}}, with some spare
 aws service-quotas get-service-quota --service-code ec2 --quota-code L-1216C47A --query Quota.Value --region {{.Region}} --profile $P
 aws service-quotas get-service-quota --service-code ec2 --quota-code L-34B43A08 --query Quota.Value --region {{.Region}} --profile $P
 {{- if .SharedVPC}}
@@ -160,7 +160,7 @@ for P in {{if .SharedVPC}}{{.NetworkAccount}}{{else}}{{range $i, $e := .Envs}}{{
     --query 'AvailabilityZones[?!contains(`["use1-az3","cac1-az3"]`, ZoneId)].[ZoneName]' --output text | sort | head -3 | paste -sd, -)
   echo "$P: $ZONES"
   aws ec2 describe-instance-type-offerings --location-type availability-zone --region {{.Region}} --profile $P \
-    --filters Name=location,Values=$ZONES Name=instance-type,Values={{range $i, $e := .Envs}}{{if $i}},{{end}}{{$e.MachineType}}{{if $.InCluster}},{{$e.DB.MachineType}}{{end}}{{end}} \
+    --filters Name=location,Values=$ZONES Name=instance-type,Values={{range $i, $e := .Envs}}{{if $i}},{{end}}{{$e.MachineType}}{{if $.InCluster}},{{$e.DB.MachineType}}{{end}}{{if $e.Spot}},t3a.large{{end}}{{end}} \
     --query 'InstanceTypeOfferings[].[InstanceType,Location]' --output text | sort -u
 done
 ```
@@ -234,6 +234,19 @@ helm upgrade --install cluster-autoscaler autoscaler/cluster-autoscaler --versio
   --set rbac.serviceAccount.name=cluster-autoscaler \
   --set extraArgs.balance-similar-node-groups=true
 ```
+{{end}}
+{{- if .SpotEnvs}}
+**Spot nodes.** They're tainted, so app pods in {{range $i, $n := .SpotEnvs}}{{if $i}}, {{end}}{{$n}}{{end}} need this in their pod spec. It does nothing in envs without Spot, so it can stay in for all of them:
+
+```yaml
+tolerations:
+  - key: spot
+    operator: Equal
+    value: "true"
+    effect: NoSchedule
+```
+
+Pods without it run on the system nodes, which are meant for DNS and add-ons and fill up quickly. Already running an env on Spot? Add this to your apps before you apply, or they move to the system nodes as they restart.
 {{end}}
 To let a teammate in, give their IAM role an access entry. Change the policy to `AmazonEKSEditPolicy` or `AmazonEKSViewPolicy` for less than admin:
 

@@ -33,7 +33,7 @@ resource "aws_eks_addon" "coredns" {
   addon_version               = data.aws_eks_addon_version.this["coredns"].version
   resolve_conflicts_on_update = "OVERWRITE"
 
-  depends_on = [aws_eks_node_group.app]
+  depends_on = [aws_eks_node_group.app, aws_eks_node_group.system]
 }
 
 resource "aws_eks_addon" "ebs_csi" {
@@ -47,5 +47,5 @@ resource "aws_eks_addon" "ebs_csi" {
     service_account = "ebs-csi-controller-sa"
   }
 
-  depends_on = [aws_eks_node_group.app, aws_iam_role_policy_attachment.ebs_csi]
+  depends_on = [aws_eks_node_group.app, aws_eks_node_group.system, aws_iam_role_policy_attachment.ebs_csi]
 }

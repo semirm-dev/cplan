@@ -190,6 +190,17 @@ func (p Plan) Ingress() bool {
 	return slices.ContainsFunc(p.Envs, func(e Env) bool { return e.Hostname != "" })
 }
 
+// SpotEnvs are the envs that run their app nodes on Spot.
+func (p Plan) SpotEnvs() []string {
+	var out []string
+	for _, e := range p.Envs {
+		if e.Spot {
+			out = append(out, e.Name)
+		}
+	}
+	return out
+}
+
 // Table is the per-env overview for a summary screen.
 func (p Plan) Table() (headers []string, rows [][]string) {
 	headers = []string{"ENV", "PROJECT", "HA", "LOCATION", "NODES", "MACHINE", "PODS/NODE", "MAX PODS", "HOSTNAME"}
@@ -333,8 +344,8 @@ func New(a plan.Answers) (Plan, error) {
 			return Plan{}, fmt.Errorf("%s: %w", e.Name, err)
 		}
 		env.MachineType, env.NodeMin, env.NodeMax, env.PodsPerNode = pool.MachineType, pool.Min, pool.Max, pool.PodsPerNode
-		db, upgrade := extraNodes(a.Database, e)
-		env.NATIPs = natIPs(e.Prod, pool.Max+db+upgrade)
+		db, system, upgrade := extraNodes(a.Database, e)
+		env.NATIPs = natIPs(e.Prod, pool.Max+db+system+upgrade)
 
 		p.Envs = append(p.Envs, env)
 	}
@@ -397,23 +408,30 @@ func MaxNodes(block, maxPods int) int {
 func NodePodIPs(maxPods int) int { return 1 << bits.Len(uint(2*maxPods-1)) }
 
 // PeakNodes is the most nodes an env runs: its app pool at peak, the in-cluster
-// database pool and the extra nodes upgrades add. All take pod IPs and NAT ports.
-func PeakNodes(a plan.Answers, e plan.EnvAnswer) (app, db, upgrade int, err error) {
+// database pool, the system pool next to Spot nodes and the extra nodes upgrades add.
+// All take pod IPs and NAT ports.
+func PeakNodes(a plan.Answers, e plan.EnvAnswer) (app, db, system, upgrade int, err error) {
 	pool, err := appPool(a, e)
 	if err != nil {
-		return 0, 0, 0, err
+		return 0, 0, 0, 0, err
 	}
-	db, upgrade = extraNodes(a.Database, e)
-	return pool.Max, db, upgrade, nil
+	db, system, upgrade = extraNodes(a.Database, e)
+	return pool.Max, db, system, upgrade, nil
 }
 
-// extraNodes is env e's in-cluster database nodes and the nodes surge upgrades add:
+// extraNodes is env e's in-cluster database nodes, system nodes and the nodes surge upgrades add:
 // max_surge = 1 per pool, counted per zone in case GKE surges every zone at once.
-func extraNodes(d plan.Database, e plan.EnvAnswer) (db, upgrade int) {
+func extraNodes(d plan.Database, e plan.EnvAnswer) (db, system, upgrade int) {
+	upgrade = zones(e.HA)
 	if d == plan.DatabaseCNPG || d == plan.DatabaseMOCO {
-		return dbSize(e.Name, e.Prod, e.HA).Instances, 2 * zones(e.HA)
+		db = dbSize(e.Name, e.Prod, e.HA).Instances
+		upgrade += zones(e.HA)
 	}
-	return 0, zones(e.HA)
+	if e.Spot {
+		system = zones(e.HA)
+		upgrade += zones(e.HA)
+	}
+	return db, system, upgrade
 }
 
 func zones(ha bool) int {
@@ -429,11 +447,12 @@ func Blocks(a plan.Answers) ([]netip.Prefix, error) {
 	envs := slices.Clone(a.Envs)
 	for i, e := range envs {
 		nodes, need := 1, 1 // the pods answer shows its own error
-		if app, db, upgrade, err := PeakNodes(a, e); err == nil {
+		if app, db, system, upgrade, err := PeakNodes(a, e); err == nil {
 			if most := maxZoneNodes * zones(e.HA); app > most {
 				return nil, fmt.Errorf("%s: node max %d is more than a GKE node pool takes: %d per zone, so %d", e.Name, app, maxZoneNodes, most)
 			}
-			nodes, need = app+db, app+db+upgrade
+			// The system pool never grows, so it gets no headroom.
+			nodes, need = app+db, app+db+system+upgrade
 		}
 		bits, what := e.Bits, fmt.Sprintf("/%d", e.Bits) // the user picked a size, or a whole block
 		if b := e.Block; b.IsValid() {
