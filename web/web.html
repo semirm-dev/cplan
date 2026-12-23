@@ -543,7 +543,7 @@ function slicesHTML() {
 const cut = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
 const svgText = (x, y, s, c = '') => `<text x="${x}" y="${y}" class="${c}">${esc(s)}</text>`;
 const svgRect = (x, y, w, h, c = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" class="${c}"/>`;
-const svgArrow = (d, c = '') => `<path d="${d}" class="arrow ${c}" marker-end="url(#tip)"/>`;
+const svgArrow = (d, c = '', both) => `<path d="${d}" class="arrow ${c}"${both ? ' marker-start="url(#tip)"' : ''} marker-end="url(#tip)"/>`;
 // svgLabels is a box's two lines, cut to its width.
 const svgLabels = (x, y, w, title, sub) => svgText(x + 10, y + 19, cut(title, Math.floor((w - 12) / 7.2)), 'b') + svgText(x + 10, y + 36, cut(sub, Math.floor((w - 12) / 7.2)), 'dim');
 const svgPiece = (m, k, x, y, w, h, c = '', title = m[k].Title, sub = m[k].Sub) => `<g data-piece="${k}" tabindex="0" role="button" aria-pressed="${k === piece}" aria-label="${esc(m[k].Title)}">${svgRect(x, y, w, h, c)}${svgLabels(x, y, w, title, sub)}</g>`;
@@ -574,7 +574,7 @@ function mapHTML() {
   return `<div class="tabs" role="tablist">${['', ...envs()].map(n => `<button type="button" role="tab" data-menv="${esc(n)}" aria-selected="${n === menv}">${esc(n || 'all')}</button>`).join('')}</div>
     <div class="about"><p aria-live="polite"><strong>${esc(about[0])}</strong>${esc(about[1])}</p>
       ${piece ? '<button type="button" class="btn" data-unpick>overview</button>' : ''}</div>
-    <div class="scroll"><svg viewBox="0 0 880 ${h + 2}" role="group" aria-label="topology of ${esc(menv || 'all environments')}"><defs><marker id="tip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z"/></marker></defs>${svg}</svg></div>
+    <div class="scroll"><svg viewBox="0 0 880 ${h + 2}" role="group" aria-label="topology of ${esc(menv || 'all environments')}"><defs><marker id="tip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker></defs>${svg}</svg></div>
     <p class="hint">${menv ? 'Solid arrows: traffic in. Dashed: traffic out. Filled squares: nodes that always run. Outlined: added under load.'
       : `Arrows: container images. ${shared ? 'Green lines: the network each env uses. ' : ''}Dashed lines: connections you could add later.`}</p>`;
 }
@@ -650,7 +650,7 @@ function envMap(m) {
   out.push(svgOutside(694, 160, 'you (kubectl)'));
   arrow(`M774 32V${row - 4}`);
   box('ControlPlane', 684, row, 180, 48);
-  arrow(`M774 ${row + 48}V${zone + 62}H650`);
+  arrow(`M774 ${row + 52}V${zone + 62}H650`, '', true);
   if (m.DB) {
     for (let i = 0; i < used; i++) arrow(`M${col(i) + 95} ${zone + zh}V${db - 4}`);
     if (m.DBOutside) out.push(svgText(col(0) + 106, db - 12, 'VPC peering', 'dim'));
@@ -699,7 +699,7 @@ function zoneMap(m) {
   out.push(svgOutside(694, 160, 'you (kubectl)'));
   arrow(`M774 32V${nat - 4}`);
   box('ControlPlane', 684, nat, 180, 48);
-  arrow(`M774 ${nat + 48}V${nodes + 78}H${col(used - 1) + 198}`);
+  arrow(`M774 ${nat + 52}V${nodes + 78}H${col(used - 1) + 198}`, '', true);
   if (m.DB) {
     for (let i = 0; i < used; i++) arrow(`M${col(i) + 100} ${nodes + nh}V${db - 4}`);
     box('DB', 40, db, 592, 48);

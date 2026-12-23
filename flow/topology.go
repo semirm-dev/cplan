@@ -84,7 +84,7 @@ func gcpTopology(p gcp.Plan, e gcp.Env) Topology {
 		Zones: make([]string, zones),
 		Pools: []Pool{appPool(e.Machine(), e.NodeMin, e.NodeMax, zones)},
 		ControlPlane: Piece{"control plane", "run by Google",
-			"The Kubernetes API, outside your VPC. kubectl reaches it by its DNS name and signs in with your Google account, so no VPN."},
+			"The Kubernetes API, outside your VPC. kubectl reaches it by its DNS name and signs in with your Google account, so no VPN. Nodes reach it through a private address inside the VPC."},
 	}
 	t.NAT.About += " Cloud NAT is part of the network, not a machine in a subnet: it serves every zone and only lets connections start from inside."
 	if e.Hostname != "" {
@@ -116,7 +116,7 @@ func awsTopology(p aws.Plan, e aws.Env) Topology {
 		Nodes: Piece{"private subnets", "nodes and pods, one subnet per zone", nodesAbout(e.NodeMin, e.NodeMax) + " Pods take addresses from the same subnets. Each subnet's route table sends internet traffic to a NAT gateway."},
 		Pools: []Pool{appPool(e.Machine(), e.NodeMin, e.NodeMax, e.Zones())},
 		ControlPlane: Piece{"control plane", "run by AWS",
-			fmt.Sprintf("The Kubernetes API, outside your VPC. It reaches the nodes through small subnets in %s. kubectl signs in with IAM, so no VPN.", c.ControlPlaneAll)},
+			fmt.Sprintf("The Kubernetes API, outside your VPC. It and the nodes reach each other through small subnets in %s, not over the internet. kubectl signs in with IAM, so no VPN.", c.ControlPlaneAll)},
 	}
 	t.NAT.About += " It only lets connections start from inside."
 	if e.HA {
@@ -159,7 +159,7 @@ func azureTopology(p azure.Plan, e azure.Env) Topology {
 		Zones: make([]string, e.Zones()),
 		Pools: []Pool{appPool(e.Machine(), e.NodeMin, e.NodeMax, e.Zones()), {"system", "D4as_v5", 1, 1}},
 		ControlPlane: Piece{"control plane", "run by Azure",
-			"The Kubernetes API, outside your VNet. kubectl signs in with your Entra ID account, so no VPN."},
+			"The Kubernetes API, outside your VNet. kubectl signs in with your Entra ID account, so no VPN. Nodes reach it through the NAT gateway, so that address is on its list of allowed ones."},
 	}
 	t.NAT.About += " It's attached to the node subnet, runs in every zone and only lets connections start from inside."
 	if p.Ingress() {
