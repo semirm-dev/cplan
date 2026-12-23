@@ -205,3 +205,4 @@ module, Cluster.dev). No order.
 - **v0.34.5: the GCP steps name the cluster in every command that applies a file from `k8s/`**, so the dev database can't land in prod. They also say to delete the Gateway before tearing an env down, and the AWS steps say the backup buckets need free names too.
 - **v0.34.6: clearer notes in STEPS.md**: switch to the right cluster before the Helm installs, and which AWS bucket names must be free.
 - **v0.34.7: AWS is the default cloud**: first in the picker and no longer marked WIP. Azure still is.
+- **v0.34.8: the `app` namespace rejects pods that reach into the node**: `hostNetwork`, `hostPID`, `hostPath` and `privileged`, through the `baseline` Pod Security level. Already running an env? Check your apps before you apply the new `app.yaml`: running pods stay, but ones that use these can't start again.
