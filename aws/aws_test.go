@@ -300,6 +300,18 @@ func TestSteps(t *testing.T) {
 	}
 }
 
+// STEPS.md must name the file that really sets the flow logs bucket.
+func TestStepsFlowLogsFile(t *testing.T) {
+	for shared, path := range map[bool]string{false: "modules/platform/network.tf", true: "modules/shared-vpc/main.tf"} {
+		a := answers()
+		a.SharedVPC = shared
+		files := render(t, a)
+		if !strings.Contains(string(files["STEPS.md"]), "their name is set in `"+path+"`") || !strings.Contains(string(files[path]), `-flow-logs"`) {
+			t.Errorf("shared=%v: STEPS.md should point to %s for the flow logs bucket", shared, path)
+		}
+	}
+}
+
 // Nothing Google-specific may leak from the gcp templates these started from.
 func TestNoGCPLeftovers(t *testing.T) {
 	gcp := regexp.MustCompile(`(?i)gcloud|google|gke|gcs\b|cloud sql|pd-ssd|googleapis|workload identity`)

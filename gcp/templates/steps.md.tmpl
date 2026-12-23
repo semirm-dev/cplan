@@ -81,7 +81,7 @@ gcloud auth login
 gcloud auth application-default login
 ```
 
-Project IDs and bucket names are global, so someone else may already have one. If so, pick another name and change it in `envs/<env>/main.tf` too.
+Project IDs and bucket names are global, so someone else may already have one. If so, pick another name and replace the old one in every file here, this one too (`grep -rl <old name> .` lists them).
 
 {{- if .SharedVPC}}
 
@@ -139,7 +139,7 @@ terraform -chdir=billing apply tfplan
 ```
 {{- else}}None yet: set a monthly budget per env under advanced in cplan, and it generates a `billing/` root for them.{{end}}
 
-**Container images.** One Docker repository in `{{.Ops}}` serves every env, so the image you tested in stg is the exact one prod runs. Each env's apply gives its nodes read access to it:
+**Container images.** One Docker repository in `{{.Ops}}` serves every env, so prod runs the exact image you tested. Each env's apply gives its nodes read access to it:
 
 ```bash
 gcloud services enable artifactregistry.googleapis.com --project={{.Ops}}
@@ -404,11 +404,11 @@ Then in `{{.GitHubRepo}}`:
 - Terraform runs as you. For CI, create a service account in `{{.Ops}}` with access to the env projects, and let the pipeline use it through Workload Identity Federation (GitHub Actions, GitLab and others support it), so no key files exist.
 - VPC flow logs (every 5s, all metadata) and the logged deny-all firewall rule are billed per GB. If logging costs surprise you, lower `flow_sampling` or drop `log_config` in `{{if .SharedVPC}}modules/shared-vpc/main.tf{{else}}modules/platform/network.tf{{end}}` for non-prod envs.
 {{- range .Envs}}{{if and .Prod (eq .Family "e2-standard")}}
-- {{.Name}} runs `e2` machines: cheapest per hour, but CPU is shared less predictably and there's no sustained-use discount. Consider `n2d` (and stg on the same family), plus a committed-use discount once usage is steady.
+- {{.Name}} runs `e2` machines: cheapest per hour, but CPU is shared less predictably and there's no sustained-use discount. Consider `n2d` (and the same family where you test), plus a committed-use discount once usage is steady.
 {{- end}}{{end}}
 - All resources carry the labels `env`, `platform` and `managed-by` (`default_labels` in `envs/<env>/main.tf`). Add `team` or `cost-center` there for billing reports.
 - Check the maintenance windows (GKE 02:00-08:00 UTC: prod on weekends, other envs Tuesday and Wednesday{{if .CloudSQL}}, Cloud SQL: Sunday 03:00{{end}}) in `modules/platform/cluster.tf`{{if .CloudSQL}} and `cloudsql.tf`{{end}}.
-- Other admission webhooks (Istio, Kyverno) on ports other than 443/10250 need the same kind of firewall rule from the control plane.{{if not .InCluster}} Copy the source range from `gcloud compute firewall-rules list{{if .SharedVPC}} --project={{.HostProject}}{{end}} --filter="name~gke-<env>-gke.*master"`.{{end}}
+- Other admission webhooks (Istio, Kyverno) on ports other than 443/10250 need {{if .InCluster}}the same kind of{{else}}a{{end}} firewall rule that lets the control plane reach them.{{if not .InCluster}} Copy the source range from `gcloud compute firewall-rules list{{if .SharedVPC}} --project={{.HostProject}}{{end}} --filter="name~gke-<env>-gke.*master"`.{{end}}
 {{- if .Ingress}}
 - Only namespaces labelled `public-gateway=allowed` can attach routes to the public Gateway. Label a namespace on purpose, as a review step: anything in it can be published to the internet.
 - `k8s/<env>/app.yaml` is a placeholder for a Service `web` (80 -> 8080, `/healthz`). Change it to match your app.

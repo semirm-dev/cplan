@@ -109,7 +109,7 @@ resource "aws_eks_node_group" "app" {
   ]
 }
 
-# On-demand nodes next to Spot app nodes, so DNS, the autoscaler and the operators don't vanish with them.
+# On-demand nodes next to Spot app nodes, so DNS{{if .InCluster}}, the autoscaler and the database operator{{else}} and the autoscaler{{end}} don't vanish with them.
 # One per zone: 3 with HA, 1 without.
 resource "aws_eks_node_group" "system" {
   count           = var.node_spot ? local.node_zones : 0

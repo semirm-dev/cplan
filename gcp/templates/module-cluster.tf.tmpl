@@ -101,7 +101,9 @@ resource "google_container_node_pool" "default" {
   cluster  = google_container_cluster.gke.id
   location = google_container_cluster.gke.location
   # Zones for this pool's nodes, any of the region's. Default: the cluster's zones (all for HA, one otherwise).
+{{- if .InCluster}}
   # Set it here, not on the cluster, or the database pool gets it too.
+{{- end}}
   # node_locations = ["europe-west1-b", "europe-west1-c"]
 
   autoscaling {
@@ -154,7 +156,7 @@ resource "google_container_node_pool" "default" {
   depends_on = [google_project_iam_member.gke_nodes, google_artifact_registry_repository_iam_member.gke_nodes]
 }
 
-# On-demand nodes next to Spot app nodes, so DNS, cert-manager and the operators don't vanish with them.
+# On-demand nodes next to Spot app nodes, so DNS{{if .InCluster}}, cert-manager and the database operator{{else}} and the add-ons{{end}} don't vanish with them.
 # node_count is per zone: 3 nodes in a regional cluster, 1 in a zonal one.
 resource "google_container_node_pool" "system" {
   count      = var.node_spot ? 1 : 0

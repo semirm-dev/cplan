@@ -106,7 +106,7 @@ aws configure sso --profile {{.Account}}
 aws sts get-caller-identity --profile {{(index .Envs 0).Account}}   # check: the right account ID
 ```
 
-**Terraform state**, versioned so you can recover from a bad apply. Bucket names are global, so someone else may already have one. If so, pick another name and change it in `envs/<env>/main.tf`{{if .SharedVPC}} and `network/main.tf`{{end}} too. The same goes for the flow logs buckets, `{{if .SharedVPC}}{{.NetworkAccount}}{{else}}{{.Prefix}}{{end}}-<env>-flow-logs`: their name is set in `modules/{{if .SharedVPC}}shared-vpc{{else}}platform{{end}}/main.tf`.
+**Terraform state**, versioned so you can recover from a bad apply. Bucket names are global, so someone else may already have one. If so, pick another name and replace the old one in every file here, this one too (`grep -rl <old name> .` lists them). The flow logs buckets need free names too, `{{if .SharedVPC}}{{.NetworkAccount}}{{else}}{{.Prefix}}{{end}}-<env>-flow-logs`: their name is set in `modules/{{if .SharedVPC}}shared-vpc/main.tf{{else}}platform/network.tf{{end}}`.
 
 ```bash
 aws s3 mb s3://{{.StateBucket}} --region {{.Region}} --profile {{.Ops}}
@@ -133,7 +133,7 @@ aws service-quotas get-service-quota --service-code ec2 --quota-code L-0263D0A3 
 {{- end}}
 ```
 
-**Container images.** One registry in `{{.Ops}}` serves every env, so the image you tested in stg is the exact one prod runs. ECR has one repository per image; repeat this for each. The policy lets every account in your organization pull:
+**Container images.** One registry in `{{.Ops}}` serves every env, so prod runs the exact image you tested. ECR has one repository per image; repeat this for each. The policy lets every account in your organization pull:
 
 ```bash
 ORG=$(aws organizations describe-organization --query Organization.Id --output text --profile {{.Ops}})
@@ -463,7 +463,8 @@ Then in `{{.GitHubRepo}}`:
 ## Before you go live
 
 {{if .OpsEnv}}- Every env's Terraform state and the images live in the account `{{.Ops}}`, so whoever applies another env needs access to it there, and deleting `{{.Ops}}` loses them all. Want them apart? Pick their own `<prefix>-ops` in cplan.
-{{end}}- **Kubernetes upgrades are yours to start.** Raise `kubernetes_version` by one minor version in `envs/<env>/main.tf` and apply, least important env first. Terraform upgrades the control plane, then the nodes one by one, then the add-ons. Then raise the autoscaler's `image.tag` to match. EKS supports a version for 14 months. After that it upgrades the cluster by itself (`upgrade_policy`), so don't let it come to that in prod.
+{{end}}- **The cluster's API accepts connections from any IP**, though IAM still decides who gets in. Set `kubectl_cidrs` in `envs/<env>/main.tf` to your office or VPN ranges, for prod at least.
+- **Kubernetes upgrades are yours to start.** Raise `kubernetes_version` by one minor version in `envs/<env>/main.tf` and apply, least important env first. Terraform upgrades the control plane, then the nodes one by one, then the add-ons. Then raise the autoscaler's `image.tag` to match. EKS supports a version for 14 months. After that it upgrades the cluster by itself (`upgrade_policy`), so don't let it come to that in prod.
 - **Node images don't update by themselves either.** EKS releases patched ones every few weeks. Roll them out with `aws eks update-nodegroup-version --cluster-name <env>-eks --nodegroup-name app-1` (and the other groups), dev first.
 - Kubernetes Secrets are encrypted with the KMS key `<env>-eks-secrets` (rotated yearly). Don't disable or delete it: every Secret in the cluster becomes unreadable.
 - Every env uses the same local `modules/platform`, so a module change hits all envs at their next apply. Once you're live, pin each env to a tagged version (`source = "git::https://...//modules/platform?ref=v1.2.0"`) and promote changes dev → prod.
@@ -477,7 +478,7 @@ Then in `{{.GitHubRepo}}`:
 - NAT gateways and traffic between zones are billed per GB. If a service moves a lot of data, keep its calls inside a zone (`trafficDistribution: PreferClose` on the Service).
 - VPC flow logs go to `{{if .SharedVPC}}{{.NetworkAccount}}-<env>{{else}}{{.Prefix}}-<env>{{end}}-flow-logs` and the cluster's audit log to CloudWatch. Both expire: 90 days in prod, 30 elsewhere.
 {{- range .Envs}}{{if and .Prod (eq .Family "t3a")}}
-- {{.Name}} runs `t3a` machines: they're burstable, and steady CPU use above their baseline costs extra. Consider `m6a` (and stg on the same family), plus a Savings Plan once usage is steady.
+- {{.Name}} runs `t3a` machines: they're burstable, and steady CPU use above their baseline costs extra. Consider `m6a` (and the same family where you test), plus a Savings Plan once usage is steady.
 {{- end}}{{end}}
 - Resources carry the tags `env`, `platform` and `managed-by` (`default_tags` in `envs/<env>/main.tf`). Turn them on as cost allocation tags in the billing console, and add `team` or `cost-center` there if you need them.
 - The cluster has no default StorageClass. Name one in each PersistentVolumeClaim{{if .InCluster}} (the one in `k8s/<env>/{{.Workload}}.yaml` is for the database){{end}}, with provisioner `ebs.csi.aws.com`.

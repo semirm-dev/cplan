@@ -50,7 +50,7 @@ resource "azurerm_kubernetes_cluster" "aks" {
 
   # System pods (CoreDNS, metrics). AKS wants at least 4 vCPUs here and no Spot. App pods are
   # kept off it, except with Spot app nodes: there it's the only place for pods that don't
-  # tolerate Spot, like cert-manager and the operators.
+  # tolerate Spot, like {{if .InCluster}}cert-manager and the database operator{{else}}add-ons{{end}}.
   default_node_pool {
     name                         = "system"
     vm_size                      = "Standard_D4as_v5"

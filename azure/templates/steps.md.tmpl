@@ -91,7 +91,7 @@ cat subscriptions.json   # check: an ID for each, no null
 
 Commit the file. The IDs aren't secret.
 
-**Terraform state**, versioned so you can recover from a bad apply. Storage account names are global and take only letters and digits, so someone else may already have one. If so, pick another name and change it in `envs/<env>/main.tf` too. The same goes for `flow_logs_account`{{if .InCluster}} and `backup_account`{{end}}{{if .InCluster}} (also in `k8s/<env>/{{.Workload}}.yaml`){{end}}.
+**Terraform state**, versioned so you can recover from a bad apply. Storage account names are global and take only letters and digits, so someone else may already have one. If so, pick another name and replace the old one in every file here, this one too (`grep -rl <old name> .` lists them). The same goes for `flow_logs_account`{{if .InCluster}} and `backup_account`{{end}}, set in `envs/<env>/main.tf`.
 
 ```bash
 az group create --name ops --location {{.Region}} --subscription {{.Ops}}
@@ -106,7 +106,7 @@ az role assignment create --role "Storage Blob Data Contributor" --assignee "$(a
   --scope "$(az storage account show --name {{.StateAccount}} --resource-group ops --subscription {{.Ops}} --query id --output tsv)"
 ```
 
-**Container images.** One registry in `{{.Ops}}` serves every env, so the image you tested in stg is the exact one prod runs. Each env's apply lets its nodes pull from it. Its name is global too:
+**Container images.** One registry in `{{.Ops}}` serves every env, so prod runs the exact image you tested. Each env's apply lets its nodes pull from it. Its name is global too, so replace it the same way if it's taken:
 
 ```bash
 az acr create --name {{.Registry}} --resource-group ops --location {{.Region}} --sku Standard --admin-enabled false --subscription {{.Ops}}
@@ -391,7 +391,8 @@ Then in `{{.GitHubRepo}}`:
 ## Before you go live
 
 {{if .OpsEnv}}- Every env's Terraform state and the images live in the subscription `{{.Ops}}`, so whoever applies another env needs access to it there, and deleting `{{.Ops}}` loses them all. Want them apart? Pick their own `<prefix>-ops` in cplan.
-{{end}}- **Minor Kubernetes upgrades are yours to start.** Raise `kubernetes_version` by one minor version in `envs/<env>/main.tf` and apply, least important env first. Terraform upgrades the control plane, then the node pools. AKS supports a version for about a year. Don't let one run out: the cluster loses support, and Azure may upgrade it for you.
+{{end}}- **The cluster's API accepts connections from any IP**, though Entra ID still decides who gets in. Set `kubectl_cidrs` in `envs/<env>/main.tf` to your office or VPN ranges plus the env's NAT IP, for prod at least.
+- **Minor Kubernetes upgrades are yours to start.** Raise `kubernetes_version` by one minor version in `envs/<env>/main.tf` and apply, least important env first. Terraform upgrades the control plane, then the node pools. AKS supports a version for about a year. Don't let one run out: the cluster loses support, and Azure may upgrade it for you.
 - Patches and node images install themselves on Sundays 03:00-07:00 UTC. Change the `maintenance_window` blocks in `modules/platform/aks.tf` if that's your busy time.
 - Azure encrypts Kubernetes Secrets, disks and storage with keys it manages. If you must hold the keys yourself, look at `key_management_service` (etcd) and `disk_encryption_set_id` on the cluster.
 - Every env uses the same local `modules/platform`, so a module change hits all envs at their next apply. Once you're live, pin each env to a tagged version (`source = "git::https://...//modules/platform?ref=v1.2.0"`) and promote changes dev → prod.
