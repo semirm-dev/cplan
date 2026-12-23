@@ -203,3 +203,4 @@ module, Cluster.dev). No order.
 - **v0.34.3: on the GCP and Azure maps the control plane arrow stops at the node subnet**, instead of pointing at one zone's nodes.
 - **v0.34.4: STEPS.md says how to rename a taken project, bucket or account everywhere it appears**, not only in `envs/`, and names the right file for the AWS flow logs buckets. The go-live list for AWS and Azure now reminds you to limit who can reach the cluster's API.
 - **v0.34.5: the GCP steps name the cluster in every command that applies a file from `k8s/`**, so the dev database can't land in prod. They also say to delete the Gateway before tearing an env down, and the AWS steps say the backup buckets need free names too.
+- **v0.34.6: clearer notes in STEPS.md**: switch to the right cluster before the Helm installs, and which AWS bucket names must be free.
