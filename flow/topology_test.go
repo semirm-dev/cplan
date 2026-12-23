@@ -38,13 +38,17 @@ func TestTopology(t *testing.T) {
 				if (m.LB != nil) != (n == "prod") || (m.DB != nil) != (db == plan.DatabaseManaged) {
 					t.Errorf("%s %s %s: load balancer %v, database %v", p.Key, n, db, m.LB, m.DB)
 				}
+				// Only AWS splits the network into public and private subnets.
+				if aws := p.Key == "aws"; (m.Gateway != nil) != aws || (m.Public != nil) != aws {
+					t.Errorf("%s %s: internet gateway %v, public subnets %v", p.Key, n, m.Gateway, m.Public)
+				}
 				last := m.Pools[len(m.Pools)-1].Name
 				if inCluster := db == plan.DatabaseCNPG || db == plan.DatabaseMOCO; inCluster != (last == "postgres" || last == "mysql") {
 					t.Errorf("%s %s %s: last pool is %s", p.Key, n, db, last)
 				}
 
 				pieces := []flow.Piece{m.Network, m.NAT, m.Nodes, m.ControlPlane}
-				for _, o := range []*flow.Piece{m.LB, m.DB} {
+				for _, o := range []*flow.Piece{m.LB, m.DB, m.Gateway, m.Public} {
 					if o != nil {
 						pieces = append(pieces, *o)
 					}

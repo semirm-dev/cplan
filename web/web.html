@@ -606,23 +606,29 @@ function envMap(m) {
   const box = (...a) => out.push(svgPiece(m, ...a)), arrow = (...a) => out.push(svgArrow(...a));
   const outside = (x, w, s) => out.push(svgRect(x, 2, w, 30, 'out'), `<text x="${x + w / 2}" y="22" text-anchor="middle" class="inv">${s}</text>`);
 
-  const net = m.LB && m.LBOutside ? 156 : 92, row = net + 48, nodes = row + 80;
+  const net = m.Public ? 124 : m.LB && m.LBOutside ? 156 : 92, row = net + (m.Public ? 94 : 48), nodes = row + (m.Public ? 94 : 80);
   const zones = m.Zones.length, zw = (592 - 10 * (zones - 1)) / zones, zh = 26 + 60 * m.Pools.length, nh = 58 + zh;
   const db = nodes + nh + 34, netEnd = m.DB ? db + 64 : nodes + nh + 14, h = netEnd + 14;
 
   out.push(`<rect x="2" y="60" width="876" height="${h - 60}" class="owner"/>`, text(14, 80, m.Owner, 'b'));
   box('Network', 16, net, 640, netEnd - net, 'net');
+  if (m.Public) {
+    box('Gateway', 320, net - 24, 300, 48);
+    box('Public', 26, row - 46, 620, 106);
+  }
   if (m.LB) {
     const y = m.LBOutside ? 92 : row;
     outside(250, 190, 'users');
-    arrow(`M345 32V${y - 4}`);
+    if (m.Public) arrow(`M345 32V${net - 28}`);
+    arrow(`M345 ${m.Public ? net + 24 : 32}V${y - 4}`);
     box('LB', 220, y, 250, 48);
     arrow(`M345 ${y + 48}V${nodes - 4}`);
   }
   outside(530, 120, 'internet');
   arrow(`M590 ${nodes}V${row + 52}`, 'dash');
-  arrow(`M590 ${row}V36`, 'dash');
-  box('NAT', 500, row, 146, 48);
+  if (m.Public) arrow(`M590 ${row}V${net + 28}`, 'dash');
+  arrow(`M590 ${m.Public ? net - 24 : row}V36`, 'dash');
+  box('NAT', m.Public ? 486 : 500, row, 146, 48);
   outside(694, 160, 'you (kubectl)');
   arrow(`M774 32V${row - 4}`);
   box('ControlPlane', 684, row, 180, 48);

@@ -15,6 +15,8 @@ type Topology struct {
 	Network      Piece
 	LB           *Piece // nil without public HTTPS
 	LBOutside    bool   // the load balancer isn't in the env's network
+	Gateway      *Piece // the internet gateway, AWS only
+	Public       *Piece // the subnets LB and NAT sit in, AWS only
 	NAT          Piece
 	Nodes        Piece
 	Zones        []string // range of each zone the nodes run in, empty when zones share one
@@ -89,11 +91,16 @@ func awsTopology(p aws.Plan, e aws.Env) Topology {
 		Owner:   "account " + e.Account,
 		Network: network("VPC", c.Env.String(), "account", p.NetworkAccount),
 		NAT:     nat("NAT gateway", nats),
-		Nodes:   Piece{"nodes and pods", "a private subnet per zone", nodesAbout(e.NodeMin, e.NodeMax) + " Pods take addresses from the same subnets."},
-		Pools:   []Pool{appPool(e.Machine(), e.NodeMin, e.NodeMax, e.Zones())},
+		Gateway: &Piece{"internet gateway", "the VPC's door to the internet",
+			"Everything between the VPC and the internet passes here. Only the public subnets have a route to it, so nothing outside can reach the nodes directly."},
+		Public: &Piece{"public subnets " + c.PublicAll.String(), "one per zone",
+			"Only hold NAT gateways and load balancers, never nodes or pods."},
+		Nodes: Piece{"private subnets", "nodes and pods, one subnet per zone", nodesAbout(e.NodeMin, e.NodeMax) + " Pods take addresses from the same subnets. Each subnet's route table sends internet traffic to a NAT gateway in the public subnets."},
+		Pools: []Pool{appPool(e.Machine(), e.NodeMin, e.NodeMax, e.Zones())},
 		ControlPlane: Piece{"control plane", "run by AWS",
 			fmt.Sprintf("The Kubernetes API, outside your VPC. It reaches the nodes through small subnets in %s. kubectl signs in with IAM, so no VPN.", c.ControlPlaneAll)},
 	}
+	t.NAT.About += " It sits in the public subnets and only lets connections start from inside."
 	for _, r := range c.Private[:e.Zones()] {
 		t.Zones = append(t.Zones, r.String())
 	}
