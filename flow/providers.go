@@ -26,8 +26,8 @@ const (
 // Providers lists every cloud cplan offers, in picker order. To add one, write a
 // package like gcp/ and add an entry here; entries without Build show as coming soon.
 var Providers = []Provider{
-	gcpProvider(),
 	awsProvider(),
+	gcpProvider(),
 	azureProvider(),
 }
 
@@ -185,7 +185,7 @@ func gcpProvider() Provider {
 func awsProvider() Provider {
 	return Provider{
 		Key:           "aws",
-		Label:         "AWS (EKS) - WIP",
+		Label:         "AWS (EKS)",
 		DefaultRegion: aws.DefaultRegion,
 		RegionHelp:    "Closest to your users, with the services you need. All envs use the same one, so stg behaves like prod. e.g. eu-west-1, us-east-1.",
 		CheckRegion:   aws.CheckRegion,

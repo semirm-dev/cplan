@@ -101,7 +101,7 @@ func TestWebPlan(t *testing.T) {
 		t.Errorf("defaults should build a plan: %+v", v.Errors)
 	}
 	// The page reads these exact keys; env order is the apply order.
-	if strings.Join(v.EnvNames, ",") != "dev,stg,prod" || v.Providers[0].Value != "gcp" || v.Providers[0].Label == "" {
+	if strings.Join(v.EnvNames, ",") != "dev,stg,prod" || v.Providers[0].Value != "aws" || v.Providers[0].Label == "" {
 		t.Errorf("env names %v, providers %+v", v.EnvNames, v.Providers)
 	}
 	if d := v.Sizes["dev"]; len(d) == 0 || d[0].Nodes <= d[len(d)-1].Nodes || d[0].Pods == 0 || v.Peaks["prod"] == 0 {
@@ -122,7 +122,7 @@ func TestWebPlan(t *testing.T) {
 		t.Errorf("node max override: pool %+v, %s", v.Pools["dev"], v.BuildError)
 	}
 
-	rec = postJSON(h, "/api/plan", `{"maxPods":{"dev":"110"}}`, "application/json")
+	rec = postJSON(h, "/api/plan", `{"provider":"gcp","maxPods":{"dev":"110"}}`, "application/json")
 	v = view{}
 	json.Unmarshal(rec.Body.Bytes(), &v)
 	if last := v.Sizes["dev"][len(v.Sizes["dev"])-1]; last.Nodes != 16 || last.Pods != 1760 {

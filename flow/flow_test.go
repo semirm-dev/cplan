@@ -14,7 +14,7 @@ import (
 )
 
 func TestStateDefaults(t *testing.T) {
-	a, err := flow.New(flow.Providers[0]).Answers()
+	a, err := flow.New(flow.ByKey("gcp")).Answers()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestStateDefaults(t *testing.T) {
 }
 
 func TestStateEnvEdit(t *testing.T) {
-	s := flow.New(flow.Providers[0])
+	s := flow.New(flow.ByKey("gcp"))
 	*s.Pods["dev"] = "30"
 	s.HA = append(s.HA, "dev") // a choice the user made
 	s.Envs = "dev,prod,qa"
@@ -53,7 +53,7 @@ func TestStateEnvEdit(t *testing.T) {
 }
 
 func TestDomainOnlyWithHTTPS(t *testing.T) {
-	s := flow.New(flow.Providers[0])
+	s := flow.New(flow.ByKey("gcp"))
 	s.HTTPS = nil
 	if err := s.CheckDomain(""); err != nil {
 		t.Errorf("no HTTPS, empty domain: %v", err)
@@ -65,7 +65,7 @@ func TestDomainOnlyWithHTTPS(t *testing.T) {
 }
 
 func TestCIRepo(t *testing.T) {
-	s := flow.New(flow.Providers[0])
+	s := flow.New(flow.ByKey("gcp"))
 	s.Base.GitHubRepo = "acme/app"
 	if a, err := s.Answers(); err != nil || a.GitHubRepo != "" {
 		t.Errorf("CI off should drop the repo: %q, %v", a.GitHubRepo, err)
@@ -81,7 +81,7 @@ func TestCIRepo(t *testing.T) {
 }
 
 func TestNodeLimits(t *testing.T) {
-	s := flow.New(flow.Providers[0])
+	s := flow.New(flow.ByKey("gcp"))
 	s.NodeMax["dev"] = "10"
 	if pool, err := s.Size("dev"); err != nil || pool.Max != 10 {
 		t.Errorf("dev pool = %+v, %v; want max 10", pool, err)
@@ -104,7 +104,7 @@ func TestNodeLimits(t *testing.T) {
 }
 
 func TestMaxPods(t *testing.T) {
-	s := flow.New(flow.Providers[0])
+	s := flow.New(flow.ByKey("gcp"))
 	s.MaxPods["dev"] = "110"
 	// dev needs 32 nodes of room; at 110 pods a node takes a /24, so a /19 fits 16 and it grows to a /18.
 	if got := s.Suggested()["dev"]; !strings.HasSuffix(got, "/18") {
@@ -121,7 +121,7 @@ func TestMaxPods(t *testing.T) {
 }
 
 func TestStateBlocks(t *testing.T) {
-	s := flow.New(flow.Providers[0])
+	s := flow.New(flow.ByKey("gcp"))
 	if got := s.Suggested(); got["dev"] != "10.10.0.0/19" || got["prod"] != "10.30.0.0/18" {
 		t.Errorf("suggested = %v", got)
 	}
@@ -192,7 +192,7 @@ func TestStateBlocks(t *testing.T) {
 }
 
 func TestOtherRanges(t *testing.T) {
-	s := flow.New(flow.Providers[0])
+	s := flow.New(flow.ByKey("gcp"))
 	s.Avoid = nil
 	s.Other = " 192.168.1.7/16, none ,10.20.0.0/16 "
 	a, err := s.Answers()
@@ -210,7 +210,7 @@ func TestOtherRanges(t *testing.T) {
 }
 
 func TestAvoidOnlyOffered(t *testing.T) {
-	s := flow.New(flow.Providers[0])
+	s := flow.New(flow.ByKey("gcp"))
 	// Sent by a page: two offered ranges, one that isn't offered, and garbage.
 	s.Avoid = []string{"10.42.0.0/15", "not-a-cidr", "10.1.0.0/16", "10.128.0.0/9"}
 	a, err := s.Answers()
@@ -223,7 +223,7 @@ func TestAvoidOnlyOffered(t *testing.T) {
 }
 
 func TestErrors(t *testing.T) {
-	s := flow.New(flow.Providers[0])
+	s := flow.New(flow.ByKey("gcp"))
 	if errs := s.Errors(); len(errs) != 0 {
 		t.Errorf("defaults should be valid: %v", errs)
 	}
@@ -265,7 +265,7 @@ func TestProvidersComplete(t *testing.T) {
 }
 
 func TestWhys(t *testing.T) {
-	whys := flow.New(flow.Providers[0]).Whys()
+	whys := flow.New(flow.ByKey("gcp")).Whys()
 	for _, k := range []string{"prefix", "envs", "region", "database", "https", "domain", "sharedVpc", "prod", "ha", "spot", "podSize", "machines", "pods", "nodeMax", "budget", "email", "maxPods", "avoid", "other", "blocks", "ci", "githubRepo"} {
 		if w := whys[k]; w.Title == "" || w.Text == "" || unicode.IsLower(rune(w.Text[0])) {
 			t.Errorf("why for %s is missing or doesn't start a sentence: %+v", k, w)
@@ -277,7 +277,7 @@ func TestWhys(t *testing.T) {
 }
 
 func TestSlices(t *testing.T) {
-	res, err := flow.New(flow.Providers[0]).Build()
+	res, err := flow.New(flow.ByKey("gcp")).Build()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +293,7 @@ func TestSlices(t *testing.T) {
 }
 
 func TestChecks(t *testing.T) {
-	s := flow.New(flow.Providers[0])
+	s := flow.New(flow.ByKey("gcp"))
 	res, err := s.Build()
 	if err != nil {
 		t.Fatal(err)
@@ -337,9 +337,9 @@ func TestChecks(t *testing.T) {
 
 // The common explanations describe GCP; another cloud must replace every one that names it.
 func TestWhysOtherClouds(t *testing.T) {
-	for _, p := range flow.Providers[1:] {
-		if p.Build == nil {
-			continue // coming soon
+	for _, p := range flow.Providers {
+		if p.Key == "gcp" || p.Build == nil {
+			continue // the common ones, or coming soon
 		}
 		for k, w := range flow.New(p).Whys() {
 			for _, s := range []string{"GKE", "GCP", "Cloud SQL", "n2d", "cloud project", "host project"} {

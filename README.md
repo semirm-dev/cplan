@@ -2,7 +2,7 @@
 
 You answer a few questions about the Kubernetes platform you want, and cplan gives you a zip with the Terraform, some Kubernetes manifests and a `STEPS.md` that walks you through setting it all up, using your names. Think Spring Initializr, but for the platform under your apps.
 
-It works with GCP (GKE), AWS (EKS) and Azure (AKS). AWS and Azure are still WIP: their output passes `terraform validate` but nobody has applied it to a real account yet, so try a dev env first.
+It works with AWS (EKS), GCP (GKE) and Azure (AKS). Azure is still WIP. The AWS and Azure output passes `terraform validate`, but nobody has applied it to a real account yet, so try a dev env first.
 
 ![Planning an AWS platform in cplan: the topology map follows each answer, up to the downloaded zip](docs/demo.gif)
 
