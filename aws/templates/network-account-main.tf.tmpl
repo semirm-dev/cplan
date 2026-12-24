@@ -38,10 +38,12 @@ provider "aws" {
   profile = "{{.Account}}"
 }
 
+# The {{.Name}} account's ID, to share its subnets with it.
 data "aws_caller_identity" "{{.Name}}" {
   provider = aws.{{.Name}}
 }
 
+# The {{.Name}} env's network, built here and shared with that env's account.
 module "{{.Name}}" {
   source = "../modules/shared-vpc"
 

@@ -42,17 +42,20 @@ locals {
   channels = merge([for env, b in local.budgets : { for e in b.emails : "${env}/${e}" => { env = env, email = e } }]...)
 }
 
+# The Google APIs used here. New projects have them switched off.
 resource "google_project_service" "apis" {
   for_each           = toset(["billingbudgets.googleapis.com", "monitoring.googleapis.com"])
   service            = each.value
   disable_on_destroy = false
 }
 
+# Looks up each env's project number and billing account.
 data "google_project" "env" {
   for_each   = local.budgets
   project_id = each.value.project
 }
 
+# Who gets the budget emails, one channel per address.
 resource "google_monitoring_notification_channel" "budget" {
   for_each     = local.channels
   display_name = "${each.value.env} budget: ${each.value.email}"
@@ -62,6 +65,7 @@ resource "google_monitoring_notification_channel" "budget" {
   depends_on = [google_project_service.apis]
 }
 
+# Emails them at 50, 90 and 100% of the monthly budget. It only warns, nothing is stopped.
 resource "google_billing_budget" "env" {
   for_each        = local.budgets
   billing_account = data.google_project.env[each.key].billing_account

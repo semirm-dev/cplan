@@ -28,11 +28,13 @@ provider "google" {
   }
 }
 
+# The Cloud KMS API. New projects have it switched off.
 resource "google_project_service" "cloudkms" {
   service            = "cloudkms.googleapis.com"
   disable_on_destroy = false
 }
 
+# Every KMS key lives in a key ring. This one holds the key below.
 resource "google_kms_key_ring" "gke" {
   name     = "{{.Env.Name}}-gke"
   location = "{{.Plan.Region}}"
@@ -40,6 +42,7 @@ resource "google_kms_key_ring" "gke" {
   depends_on = [google_project_service.cloudkms]
 }
 
+# Encrypts the cluster's Kubernetes Secrets, on top of Google's own disk encryption.
 resource "google_kms_crypto_key" "gke_secrets" {
   name            = "gke-secrets"
   key_ring        = google_kms_key_ring.gke.id

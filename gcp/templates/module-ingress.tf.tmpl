@@ -1,3 +1,4 @@
+# The fixed public IP visitors reach. Your DNS record points at it.
 resource "google_compute_global_address" "ingress" {
   count = var.domain == null ? 0 : 1
 
@@ -10,6 +11,7 @@ resource "google_compute_global_address" "ingress" {
   depends_on = [google_project_service.apis]
 }
 
+# Proves to Google that you own the domain, through a DNS record you add once.
 resource "google_certificate_manager_dns_authorization" "app" {
   count = var.domain == null ? 0 : 1
 
@@ -19,6 +21,7 @@ resource "google_certificate_manager_dns_authorization" "app" {
   depends_on = [google_project_service.apis]
 }
 
+# The HTTPS certificate for the domain. Google issues and renews it.
 resource "google_certificate_manager_certificate" "app" {
   count = var.domain == null ? 0 : 1
 
@@ -30,6 +33,7 @@ resource "google_certificate_manager_certificate" "app" {
   }
 }
 
+# How the load balancer gets its certificates: the Gateway names this map.
 resource "google_certificate_manager_certificate_map" "app" {
   count = var.domain == null ? 0 : 1
 
@@ -38,6 +42,7 @@ resource "google_certificate_manager_certificate_map" "app" {
   depends_on = [google_project_service.apis]
 }
 
+# Says which certificate the map serves for the domain.
 resource "google_certificate_manager_certificate_map_entry" "app" {
   count = var.domain == null ? 0 : 1
 

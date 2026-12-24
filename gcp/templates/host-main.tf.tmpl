@@ -26,6 +26,7 @@ provider "google" {
   }
 }
 
+# The Google APIs used here. New projects have them switched off.
 resource "google_project_service" "apis" {
   for_each = toset([
     "compute.googleapis.com",
@@ -38,12 +39,14 @@ resource "google_project_service" "apis" {
   disable_on_destroy = false
 }
 
+# Lets this project share its networks with the env projects.
 resource "google_compute_shared_vpc_host_project" "host" {
   project = "{{.HostProject}}"
 
   depends_on = [google_project_service.apis]
 }
 {{range .Envs}}
+# The {{.Name}} env's network, built here and shared with that env's project.
 module "{{.Name}}" {
   source = "../modules/shared-vpc"
 

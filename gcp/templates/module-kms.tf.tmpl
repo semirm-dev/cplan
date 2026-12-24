@@ -1,3 +1,4 @@
+# Looks up the project's number, which is part of GKE's account name below.
 data "google_project" "this" {
   project_id = var.project_id
 }
@@ -8,6 +9,7 @@ data "google_kms_crypto_key" "gke_secrets" {
   key_ring = "projects/${var.project_id}/locations/${var.region}/keyRings/${var.env}-gke"
 }
 
+# Lets GKE encrypt and decrypt Secrets with the key.
 resource "google_kms_crypto_key_iam_member" "gke_secrets" {
   crypto_key_id = data.google_kms_crypto_key.gke_secrets.id
   role          = "roles/cloudkms.cryptoKeyEncrypterDecrypter"

@@ -9,12 +9,14 @@ locals {
   }
 }
 
+# The folder in Azure that holds the env's network, apart from the cluster.
 resource "azurerm_resource_group" "network" {
   name     = "${var.env}-network"
   location = var.region
   tags     = var.tags
 }
 
+# The env's private network. The subnets below split it up.
 resource "azurerm_virtual_network" "vnet" {
   name                = "${var.env}-vnet"
   location            = var.region
@@ -122,6 +124,7 @@ resource "azurerm_network_security_group" "database" {
   }
 }
 
+# Puts those rules on the database subnet.
 resource "azurerm_subnet_network_security_group_association" "database" {
   subnet_id                 = azurerm_subnet.database.id
   network_security_group_id = azurerm_network_security_group.database.id
@@ -130,6 +133,7 @@ resource "azurerm_subnet_network_security_group_association" "database" {
 
 # ---------------------------------------------------------------- NAT
 
+# The one address the env's outgoing traffic comes from.
 resource "azurerm_public_ip" "nat" {
   name                = "${var.env}-nat"
   location            = var.region
@@ -152,11 +156,13 @@ resource "azurerm_nat_gateway" "nat" {
   tags                = var.tags
 }
 
+# Gives the NAT gateway that address.
 resource "azurerm_nat_gateway_public_ip_association" "nat" {
   nat_gateway_id       = azurerm_nat_gateway.nat.id
   public_ip_address_id = azurerm_public_ip.nat.id
 }
 
+# Sends the nodes' internet traffic out through NAT.
 resource "azurerm_subnet_nat_gateway_association" "nodes" {
   subnet_id      = azurerm_subnet.nodes.id
   nat_gateway_id = azurerm_nat_gateway.nat.id

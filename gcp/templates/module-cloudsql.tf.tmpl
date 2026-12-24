@@ -1,3 +1,4 @@
+# The {{if .MySQL}}MySQL{{else}}PostgreSQL{{end}} database, run by Google: backups and patches are taken care of. Private IP only.
 resource "google_sql_database_instance" "{{.DB}}" {
   name                = "${var.env}-{{.DB}}"
   region              = var.region

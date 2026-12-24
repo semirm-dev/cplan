@@ -27,6 +27,8 @@ resource "aws_eks_addon" "vpc_cni" {
   depends_on = [aws_eks_addon.before_nodes, aws_iam_role_policy_attachment.vpc_cni] # the Pod Identity agent hands it the role
 }
 
+# kube-proxy routes Service traffic on each node; the Pod Identity agent hands pods their IAM
+# role.
 resource "aws_eks_addon" "before_nodes" {
   for_each                    = toset(["kube-proxy", "eks-pod-identity-agent"])
   addon_name                  = each.value
@@ -35,6 +37,7 @@ resource "aws_eks_addon" "before_nodes" {
   resolve_conflicts_on_update = "OVERWRITE"
 }
 
+# DNS inside the cluster, so pods find Services by name. It runs as pods, so it needs nodes first.
 resource "aws_eks_addon" "coredns" {
   addon_name                  = "coredns"
   cluster_name                = aws_eks_cluster.eks.name
@@ -44,6 +47,7 @@ resource "aws_eks_addon" "coredns" {
   depends_on = [aws_eks_node_group.app, aws_eks_node_group.system]
 }
 
+# Creates and attaches EBS disks for pods that ask for a persistent volume.
 resource "aws_eks_addon" "ebs_csi" {
   addon_name                  = "aws-ebs-csi-driver"
   cluster_name                = aws_eks_cluster.eks.name

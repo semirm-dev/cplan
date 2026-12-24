@@ -27,6 +27,7 @@ provider "google" {
   }
 }
 
+# Everything in this env comes from the shared module. Envs differ only in the values here.
 module "platform" {
   source = "../../modules/platform"
 

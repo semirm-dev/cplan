@@ -45,6 +45,7 @@ variable "nat_ip_count" {
 
 # ---------------------------------------------------------------- Attach the env project
 
+# Looks up the env project's number, for the accounts below.
 data "google_project" "service" {
   project_id = var.service_project
 }
@@ -57,6 +58,7 @@ resource "google_project_service" "service" {
   disable_on_destroy = false
 }
 
+# Lets the env's project use networks from this one.
 resource "google_compute_shared_vpc_service_project" "env" {
   host_project    = google_compute_network.vpc.project
   service_project = var.service_project

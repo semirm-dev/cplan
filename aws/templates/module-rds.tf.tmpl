@@ -1,8 +1,10 @@
+# The subnets RDS may use. They span the zones, so a standby can run in another one.
 resource "aws_db_subnet_group" "{{.DB}}" {
   name       = "${var.env}-{{.DB}}"
   subnet_ids = local.database_subnets
 }
 
+# The database's firewall. Closed, except for the rule below.
 resource "aws_security_group" "{{.DB}}" {
   name_prefix = "${var.env}-{{.DB}}-"
   description = "{{.Engine}}, reachable from the cluster only"
@@ -13,6 +15,7 @@ resource "aws_security_group" "{{.DB}}" {
   }
 }
 
+# Only the cluster can connect, and only on the database port.
 resource "aws_vpc_security_group_ingress_rule" "{{.DB}}" {
   security_group_id            = aws_security_group.{{.DB}}.id
   referenced_security_group_id = aws_eks_cluster.eks.vpc_config[0].cluster_security_group_id
@@ -21,6 +24,7 @@ resource "aws_vpc_security_group_ingress_rule" "{{.DB}}" {
   to_port                      = {{if .MySQL}}3306{{else}}5432{{end}}
 }
 
+# Database settings: refuses connections that aren't encrypted.
 resource "aws_db_parameter_group" "{{.DB}}" {
   name_prefix = "${var.env}-{{.DB}}-"
   family      = "{{if .MySQL}}mysql8.4{{else}}postgres16{{end}}"
@@ -40,6 +44,7 @@ resource "random_id" "{{.DB}}_snapshot" {
   byte_length = 4
 }
 
+# The {{.Engine}} database, run by AWS: backups and patches are taken care of.
 resource "aws_db_instance" "{{.DB}}" {
   identifier     = "${var.env}-{{.DB}}"
   engine         = "{{if .MySQL}}mysql{{else}}postgres{{end}}"

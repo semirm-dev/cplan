@@ -1,3 +1,5 @@
+# The account every node runs as, in place of Google's default one, which can often edit the whole
+# project.
 resource "google_service_account" "gke_nodes" {
   account_id   = "${var.env}-gke-nodes"
   display_name = "GKE nodes (${var.env})"
@@ -5,6 +7,7 @@ resource "google_service_account" "gke_nodes" {
   depends_on = [google_project_service.apis]
 }
 
+# Just enough for a node to send its logs and metrics.
 resource "google_project_iam_member" "gke_nodes" {
   project = var.project_id
   role    = "roles/container.defaultNodeServiceAccount"
@@ -20,6 +23,7 @@ resource "google_artifact_registry_repository_iam_member" "gke_nodes" {
   member     = "serviceAccount:${google_service_account.gke_nodes.email}"
 }
 
+# The Kubernetes control plane, run by Google. Your apps run on the node pools below.
 resource "google_container_cluster" "gke" {
   name     = "${var.env}-gke"
   location = var.location
@@ -96,6 +100,7 @@ resource "google_container_cluster" "gke" {
   depends_on = [google_kms_crypto_key_iam_member.gke_secrets]
 }
 
+# The machines your apps run on. The pool grows and shrinks with what the pods need.
 resource "google_container_node_pool" "default" {
   name     = "default"
   cluster  = google_container_cluster.gke.id

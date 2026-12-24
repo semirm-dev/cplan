@@ -12,6 +12,7 @@ resource "aws_s3_bucket" "{{.DB}}_backups" {
   bucket = "${var.account}-{{.DB}}-backups"
 }
 
+# Keeps the backups private, even if someone later adds a public policy or ACL.
 resource "aws_s3_bucket_public_access_block" "{{.DB}}_backups" {
   bucket                  = aws_s3_bucket.{{.DB}}_backups.id
   block_public_acls       = true
@@ -20,6 +21,7 @@ resource "aws_s3_bucket_public_access_block" "{{.DB}}_backups" {
   restrict_public_buckets = true
 }
 
+# Keeps old versions, so a backup that's overwritten or deleted by mistake can be recovered.
 resource "aws_s3_bucket_versioning" "{{.DB}}_backups" {
   bucket = aws_s3_bucket.{{.DB}}_backups.id
 
@@ -28,6 +30,7 @@ resource "aws_s3_bucket_versioning" "{{.DB}}_backups" {
   }
 }
 
+# Cleans up old files by itself, so storage costs don't grow forever.
 resource "aws_s3_bucket_lifecycle_configuration" "{{.DB}}_backups" {
   bucket = aws_s3_bucket.{{.DB}}_backups.id
 
@@ -51,6 +54,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "{{.DB}}_backups" {
   depends_on = [aws_s3_bucket_versioning.{{.DB}}_backups]
 }
 
+# What the backup job may do: work with files in this one bucket, nothing else.
 data "aws_iam_policy_document" "{{.DB}}_backup" {
   statement {
     actions   = ["s3:ListBucket"]
@@ -62,6 +66,7 @@ data "aws_iam_policy_document" "{{.DB}}_backup" {
   }
 }
 
+# Gives those permissions to the backup pods' role.
 resource "aws_iam_role_policy" "{{.DB}}_backup" {
   name   = "backups"
   role   = aws_iam_role.pod["{{.DB}}-backup"].name

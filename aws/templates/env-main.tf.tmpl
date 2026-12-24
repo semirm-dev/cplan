@@ -32,6 +32,7 @@ provider "aws" {
   }
 }
 
+# Everything in this env comes from the shared module. Envs differ only in the values here.
 module "platform" {
   source = "../../modules/platform"
 
@@ -44,9 +45,7 @@ module "platform" {
   ha                 = {{.Env.HA}}
   prod               = {{.Env.Prod}}
   kubernetes_version = "1.36"
-{{- if .Plan.KubectlCIDRs}}
-  kubectl_cidrs      = [{{range $i, $c := .Plan.KubectlCIDRs}}{{if $i}}, {{end}}"{{$c}}"{{end}}]
-{{- end}}
+  kubectl_cidrs      = [{{range $i, $c := .Plan.KubectlCIDRs}}{{if $i}}, {{end}}"{{$c}}"{{end}}]{{if not .Plan.KubectlCIDRs}} # Required, Terraform stops while it's empty: the public ranges of your office or VPN, like "203.0.113.0/24"{{end}}
   node_machine_types = [{{range $i, $t := .Env.InstanceTypes}}{{if $i}}, {{end}}"{{$t}}"{{end}}]
   node_spot          = {{.Env.Spot}}
   node_min           = {{.Env.NodeMin}}
@@ -60,11 +59,6 @@ module "platform" {
 {{- if .Env.Budget}}
   budget_amount      = {{.Env.Budget}}
   alert_emails       = [{{range $i, $e := .Env.AlertEmails}}{{if $i}}, {{end}}"{{$e}}"{{end}}]
-{{- end}}
-{{- if not .Plan.KubectlCIDRs}}
-
-  # Required, Terraform stops without it: the public ranges of your office or VPN.
-  # kubectl_cidrs = ["203.0.113.0/24"]
 {{- end}}
 }
 

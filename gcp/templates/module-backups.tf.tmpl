@@ -20,6 +20,7 @@ resource "google_storage_bucket" "mysql_backups" {
   depends_on = [google_project_service.apis]
 }
 
+# The account the MySQL backup pods act as, without keys.
 resource "google_service_account" "mysql_backup" {
   account_id   = "${var.env}-mysql-backup"
   display_name = "MOCO backups (${var.env})"
@@ -27,6 +28,7 @@ resource "google_service_account" "mysql_backup" {
   depends_on = [google_project_service.apis]
 }
 
+# Lets it add and read backups in this one bucket, but not delete or overwrite them.
 resource "google_storage_bucket_iam_member" "mysql_backup" {
   for_each = toset([
     "roles/storage.objectCreator",
@@ -65,6 +67,7 @@ resource "google_storage_bucket" "pg_backups" {
   depends_on = [google_project_service.apis]
 }
 
+# The account the PostgreSQL backup pods act as, without keys.
 resource "google_service_account" "pg_backup" {
   account_id   = "${var.env}-pg-backup"
   display_name = "CloudNativePG backups (${var.env})"
@@ -72,6 +75,7 @@ resource "google_service_account" "pg_backup" {
   depends_on = [google_project_service.apis]
 }
 
+# Lets it read, write and clean up backups in this one bucket.
 resource "google_storage_bucket_iam_member" "pg_backup" {
   for_each = toset([
     "roles/storage.objectAdmin",

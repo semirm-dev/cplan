@@ -5,6 +5,7 @@ resource "azurerm_private_dns_zone" "{{.DB}}" {
   tags                = var.tags
 }
 
+# Lets the env's network look up names in that zone, so pods find the database.
 resource "azurerm_private_dns_zone_virtual_network_link" "{{.DB}}" {
   name                = "${var.env}-vnet"
   private_dns_zone_id = azurerm_private_dns_zone.{{.DB}}.id
@@ -22,6 +23,7 @@ ephemeral "random_password" "{{.DB}}" {
   min_numeric      = 1
 }
 
+# The {{if .MySQL}}MySQL{{else}}PostgreSQL{{end}} database, run by Azure: backups and patches are taken care of.
 resource "azurerm_{{if .MySQL}}mysql{{else}}postgresql{{end}}_flexible_server" "{{.DB}}" {
   name                = "${var.name}-{{.DB}}" # global, across every Azure customer
   location            = var.region

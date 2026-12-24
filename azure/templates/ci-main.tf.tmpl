@@ -41,8 +41,10 @@ variable "github_subject" {
   }
 }
 
+# Looks up your Azure tenant's ID, for the output below.
 data "azurerm_client_config" "current" {}
 
+# The identity GitHub Actions signs in as to push images. It has no password or key.
 resource "azurerm_user_assigned_identity" "ci" {
   name                = "github-ci"
   location            = "{{.Region}}"

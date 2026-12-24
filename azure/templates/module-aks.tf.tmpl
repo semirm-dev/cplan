@@ -4,6 +4,7 @@ locals {
   zones = var.ha ? ["1", "2", "3"] : ["1"]
 }
 
+# The identity the control plane acts as when it manages Azure resources for the cluster.
 resource "azurerm_user_assigned_identity" "aks" {
   name                = local.cluster
   location            = var.region
@@ -19,6 +20,8 @@ resource "azurerm_role_assignment" "aks_nodes_subnet" {
   principal_type       = "ServicePrincipal"
 }
 
+# The Kubernetes cluster: a control plane run by Azure, plus the system node pool. Your apps run
+# on the pools below.
 resource "azurerm_kubernetes_cluster" "aks" {
   name                = local.cluster
   location            = var.region
@@ -196,6 +199,7 @@ resource "azurerm_kubernetes_cluster_node_pool" "{{.Workload}}" {
 
 # ---------------------------------------------------------------- Audit log
 
+# Where the audit log below is stored and searched.
 resource "azurerm_log_analytics_workspace" "aks" {
   name                = local.cluster
   location            = var.region

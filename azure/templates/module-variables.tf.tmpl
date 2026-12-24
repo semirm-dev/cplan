@@ -46,6 +46,11 @@ variable "kubernetes_version" {
 variable "kubectl_cidrs" {
   description = "Public ranges kubectl may connect from, such as your office or VPN. Entra ID still decides who gets in."
   type        = list(string)
+
+  validation {
+    condition     = length(var.kubectl_cidrs) > 0
+    error_message = "Set kubectl_cidrs in envs/<env>/main.tf to the public ranges of your office or VPN, like [\"203.0.113.0/24\"]."
+  }
 }
 
 variable "node_machine_type" {

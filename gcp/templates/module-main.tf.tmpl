@@ -22,6 +22,7 @@ locals {
 }
 {{- end}}
 
+# The Google APIs used here. New projects have them switched off.
 resource "google_project_service" "apis" {
   for_each = toset([
     "compute.googleapis.com",

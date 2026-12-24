@@ -8,6 +8,7 @@ resource "azurerm_application_load_balancer" "gateway" {
   tags                = var.tags
 }
 
+# The public hostname visitors reach. Your DNS record points at it.
 resource "azurerm_application_load_balancer_frontend" "gateway" {
   count                        = var.https ? 1 : 0
   name                         = "public"
@@ -19,6 +20,7 @@ resource "azurerm_application_load_balancer_frontend" "gateway" {
   }
 }
 
+# Connects the load balancer to the env's network, so it can reach the pods.
 resource "azurerm_application_load_balancer_subnet_association" "gateway" {
   count                        = var.https ? 1 : 0
   name                         = "${var.env}-gateway"
@@ -36,6 +38,8 @@ resource "azurerm_user_assigned_identity" "alb" {
   tags                = var.tags
 }
 
+# Lets only the controller's service account in this cluster sign in as that identity, without
+# keys.
 resource "azurerm_federated_identity_credential" "alb" {
   count                     = var.https ? 1 : 0
   name                      = "alb-controller"
@@ -45,6 +49,8 @@ resource "azurerm_federated_identity_credential" "alb" {
   subject                   = "system:serviceaccount:azure-alb-system:alb-controller-sa"
 }
 
+# What the controller may do: configure the load balancer, join its subnet and read the cluster's
+# own resource group.
 resource "azurerm_role_assignment" "alb" {
   for_each = var.https ? {
     "AppGw for Containers Configuration Manager" = azurerm_resource_group.env.id

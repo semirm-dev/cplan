@@ -22,12 +22,14 @@ data "aws_subnet" "private" {
   cidr_block = local.cidr.private[count.index]
 }
 
+# Where EKS puts its network interfaces to reach the nodes, one subnet per zone.
 data "aws_subnet" "control_plane" {
   count      = 3
   cidr_block = local.cidr.control_plane[count.index]
 }
 {{- if .RDS}}
 
+# Where RDS runs, one subnet per zone.
 data "aws_subnet" "database" {
   count      = 3
   cidr_block = local.cidr.database[count.index]
@@ -35,6 +37,7 @@ data "aws_subnet" "database" {
 {{- end}}
 {{- if .Ingress}}
 
+# Where internet-facing load balancers go, one subnet per zone.
 data "aws_subnet" "public" {
   count      = 3
   cidr_block = local.cidr.public[count.index]
@@ -61,6 +64,7 @@ locals {
 }
 {{- end}}
 
+# Emails you at 50, 90 and 100% of the monthly budget. It only warns, nothing is stopped.
 resource "aws_budgets_budget" "env" {
   count        = var.budget_amount == null ? 0 : 1
   name         = "${var.env}-monthly"

@@ -11,11 +11,13 @@ resource "aws_kms_key" "eks_secrets" {
   enable_key_rotation = true
 }
 
+# A readable name for the key, so you can find it in the console.
 resource "aws_kms_alias" "eks_secrets" {
   name          = "alias/${local.cluster}-secrets"
   target_key_id = aws_kms_key.eks_secrets.id
 }
 
+# Only the EKS service may use the cluster's role.
 data "aws_iam_policy_document" "eks_assume" {
   statement {
     actions = ["sts:AssumeRole"]
@@ -26,16 +28,19 @@ data "aws_iam_policy_document" "eks_assume" {
   }
 }
 
+# The role the control plane acts as when it manages AWS resources for the cluster.
 resource "aws_iam_role" "eks" {
   name               = local.cluster
   assume_role_policy = data.aws_iam_policy_document.eks_assume.json
 }
 
+# AWS's standard permissions for an EKS control plane.
 resource "aws_iam_role_policy_attachment" "eks" {
   role       = aws_iam_role.eks.name
   policy_arn = "arn:aws:iam::aws:policy/AmazonEKSClusterPolicy"
 }
 
+# Lets the control plane encrypt and decrypt Kubernetes Secrets with the key above.
 data "aws_iam_policy_document" "eks_secrets" {
   statement {
     actions   = ["kms:Encrypt", "kms:Decrypt", "kms:ListGrants", "kms:DescribeKey"]
@@ -43,6 +48,7 @@ data "aws_iam_policy_document" "eks_secrets" {
   }
 }
 
+# Gives the key permissions to the cluster's role.
 resource "aws_iam_role_policy" "eks_secrets" {
   name   = "secrets-encryption"
   role   = aws_iam_role.eks.name
@@ -55,6 +61,7 @@ resource "aws_cloudwatch_log_group" "eks" {
   retention_in_days = var.prod ? 90 : 30
 }
 
+# The Kubernetes control plane, run by AWS. Your apps run on the node groups in nodes.tf.
 resource "aws_eks_cluster" "eks" {
   name                          = local.cluster
   role_arn                      = aws_iam_role.eks.arn

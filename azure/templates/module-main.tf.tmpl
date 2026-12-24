@@ -13,14 +13,18 @@ terraform {
   }
 }
 
+# The folder in Azure that holds the env's cluster and what belongs to it. The network has its
+# own.
 resource "azurerm_resource_group" "env" {
   name     = var.env
   location = var.region
   tags     = var.tags
 }
 
+# The env's subscription, which the budget watches.
 data "azurerm_subscription" "current" {}
 
+# Emails you at 50, 90 and 100% of the monthly budget. It only warns, nothing is stopped.
 resource "azurerm_consumption_budget_subscription" "env" {
   count           = var.budget_amount == null ? 0 : 1
   name            = "${var.env}-monthly"

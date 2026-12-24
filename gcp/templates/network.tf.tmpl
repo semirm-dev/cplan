@@ -12,6 +12,7 @@
 
 {{define "network"}}# ---------------------------------------------------------------- VPC + subnets
 
+# The env's private network. Everything below lives in it; other envs have their own.
 resource "google_compute_network" "vpc" {
   name                    = "${var.env}-vpc"
   routing_mode            = "REGIONAL" # switch to GLOBAL for a second region or hybrid connectivity
@@ -22,6 +23,8 @@ resource "google_compute_network" "vpc" {
 {{- end}}
 }
 
+# The cluster's addresses: one range each for nodes, pods and Services. Its flow logs record a
+# sample of who talked to whom.
 resource "google_compute_subnetwork" "gke" {
   name                     = "${var.env}-gke-${var.region}"
   region                   = var.region
@@ -58,12 +61,14 @@ resource "google_compute_subnetwork" "proxy_only" {
 
 # ---------------------------------------------------------------- Cloud NAT
 
+# Cloud NAT needs a router to run on.
 resource "google_compute_router" "router" {
   name    = "${var.env}-router-${var.region}"
   region  = var.region
   network = google_compute_network.vpc.id
 }
 
+# The fixed addresses the env's outgoing traffic comes from.
 resource "google_compute_address" "nat" {
   count  = var.nat_ip_count
   name   = "${var.env}-nat-${var.region}-${count.index}"
@@ -78,6 +83,7 @@ resource "google_compute_address" "nat" {
 {{- end}}
 }
 
+# Lets nodes and pods reach the internet while nothing outside can connect to them.
 resource "google_compute_router_nat" "nat" {
   name                                = "${var.env}-nat-${var.region}"
   region                              = var.region
@@ -103,6 +109,7 @@ resource "google_compute_router_nat" "nat" {
 
 # ---------------------------------------------------------------- Firewall
 
+# Lets nodes and pods talk to each other.
 resource "google_compute_firewall" "allow_internal" {
   name          = "${var.env}-allow-internal"
   network       = google_compute_network.vpc.id
@@ -115,6 +122,7 @@ resource "google_compute_firewall" "allow_internal" {
   }
 }
 
+# Lets Google's load balancers reach the nodes. These two ranges are Google's own.
 resource "google_compute_firewall" "allow_lb_health_checks" {
   name          = "${var.env}-allow-lb-health-checks"
   network       = google_compute_network.vpc.id
@@ -148,6 +156,7 @@ resource "google_compute_firewall" "deny_all_ingress" {
 
 # ---------------------------------------------------------------- Private Service Access
 
+# Sets a range aside for Google's managed services, here Cloud SQL.
 resource "google_compute_global_address" "psa" {
   name          = "${var.env}-psa-range"
   network       = google_compute_network.vpc.id
@@ -157,6 +166,7 @@ resource "google_compute_global_address" "psa" {
   prefix_length = tonumber(split("/", local.cidr.psa)[1])
 }
 
+# Connects the VPC to Google's managed services, so Cloud SQL gets a private IP in that range.
 resource "google_service_networking_connection" "psa" {
   network                 = google_compute_network.vpc.id
   service                 = "servicenetworking.googleapis.com"

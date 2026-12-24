@@ -43,6 +43,7 @@ variable "github_subject" {
   }
 }
 
+# The {{.Ops}} account's ID, for the repository ARN below.
 data "aws_caller_identity" "ops" {}
 
 # An account has one provider per URL: if {{.Ops}} already has it, import it instead (see STEPS.md)
@@ -82,6 +83,7 @@ data "aws_iam_policy_document" "ci_trust" {
   }
 }
 
+# The role GitHub Actions takes on to push images. Its sessions last an hour at most.
 resource "aws_iam_role" "ci" {
   name                 = "github-ci"
   assume_role_policy   = data.aws_iam_policy_document.ci_trust.json

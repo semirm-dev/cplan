@@ -57,11 +57,13 @@ resource "aws_ram_resource_share" "env" {
   allow_external_principals = false # only accounts in your organization
 }
 
+# Who gets the share: the env's account.
 resource "aws_ram_principal_association" "env" {
   principal          = var.account_id
   resource_share_arn = aws_ram_resource_share.env.arn
 }
 
+# What's in the share: the env's subnets. The rest of the network stays with this account.
 resource "aws_ram_resource_association" "subnets" {
   for_each = merge(
     { for i, s in aws_subnet.private : "private-${i}" => s.arn },

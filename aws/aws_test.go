@@ -616,11 +616,14 @@ func TestKubectlCIDRs(t *testing.T) {
 		t.Error("STEPS.md asks for ranges that are already set")
 	}
 
-	// Left empty, the user has to fill it in: Terraform stops on the missing argument.
+	// Left empty, the user has to fill it in: the module refuses an empty list.
 	a.KubectlCIDRs = nil
 	files = render(t, a)
-	if main := string(files["envs/prod/main.tf"]); !strings.Contains(main, "# kubectl_cidrs = [") || strings.Contains(main, "  kubectl_cidrs ") {
+	if main := string(files["envs/prod/main.tf"]); !strings.Contains(main, "kubectl_cidrs      = [] # Required") {
 		t.Error("prod should leave kubectl_cidrs to the user")
+	}
+	if vars := string(files["modules/platform/variables.tf"]); !strings.Contains(vars, "length(var.kubectl_cidrs) > 0") {
+		t.Error("the module accepts an empty kubectl_cidrs")
 	}
 	if !strings.Contains(string(files["STEPS.md"]), "First set `kubectl_cidrs`") {
 		t.Error("STEPS.md doesn't say to set kubectl_cidrs")
