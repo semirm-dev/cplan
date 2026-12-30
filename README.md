@@ -35,7 +35,17 @@ The topology tab shows all your envs on one map: what each one has, what they sh
 
 ## How addresses get picked
 
-Envs get blocks out of `10.0.0.0/8`, starting at `10.10`, then `10.20`, `10.30` and so on. Each block is the smallest one that fits 8x the nodes the env needs at peak, DB nodes included. A small dev env ends up with a `/19` (32 nodes), a busy prod with a `/16` (256 nodes) or more, up to `/12`.
+Envs get blocks out of `10.0.0.0/8`, starting at `10.10`, then `10.20`, `10.30` and so on. Each block is the smallest one that fits 8x the nodes the env needs at peak, DB nodes included.
+
+How many nodes a block holds depends on the cloud:
+
+| Cloud | Suggested blocks | Smallest holds | Largest holds |
+|---|---|---|---|
+| GCP | `/19` to `/12` | 32 nodes | 4,096 nodes |
+| AWS | `/19` to `/16` | 14 nodes, 42 with HA | 113 nodes, 339 with HA |
+| Azure | `/22` or `/21` | 503 nodes | 1,000 nodes |
+
+On AWS a `/16` is the most a VPC takes, so big envs get less than 8x there.
 
 The same-size block right after each env stays free in case you add a second region, and `10.0.0.0/16` is saved for a hub or VPN. Nothing overlaps, so you can peer or VPN things together later without renumbering anything.
 
