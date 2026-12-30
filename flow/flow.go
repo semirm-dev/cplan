@@ -268,7 +268,8 @@ func (s *State) BlockReasons() map[string]string {
 		if e.Block.IsValid() || e.Bits != 0 {
 			out[e.Name] = fmt.Sprintf("%s · your /%d fits %d%s", nodes, b.Bits(), fits, shape)
 		} else {
-			out[e.Name] = fmt.Sprintf("%s · sized for %d nodes (%d× peak) · /%d fits %d%s", nodes, (app+db)*s.Prov.Headroom, s.Prov.Headroom, b.Bits(), fits, shape)
+			why := cmp.Or(s.Prov.BlockWhy, fmt.Sprintf("sized for %d nodes (%d× peak)", (app+db)*s.Prov.Headroom, s.Prov.Headroom))
+			out[e.Name] = fmt.Sprintf("%s · %s · /%d fits %d%s", nodes, why, b.Bits(), fits, shape)
 		}
 	}
 	return out

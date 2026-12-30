@@ -120,6 +120,18 @@ func TestMaxPods(t *testing.T) {
 	}
 }
 
+// Azure suggests one size whatever the load, so the reason can't be 8 times the peak.
+func TestAzureBlockReason(t *testing.T) {
+	s := flow.New(flow.ByKey("azure"))
+	if got := s.BlockReasons()["dev"]; !strings.HasSuffix(got, " · default size, leaves room for more subnets · /21 fits 1000") {
+		t.Errorf("reason = %q", got)
+	}
+	*s.Blocks["dev"] = "10.60.0.0/22"
+	if got := s.BlockReasons()["dev"]; !strings.Contains(got, " · your /22 fits 503") {
+		t.Errorf("pinned reason = %q", got)
+	}
+}
+
 func TestStateBlocks(t *testing.T) {
 	s := flow.New(flow.ByKey("gcp"))
 	if got := s.Suggested(); got["dev"] != "10.10.0.0/19" || got["prod"] != "10.30.0.0/18" {

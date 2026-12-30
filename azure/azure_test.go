@@ -145,9 +145,9 @@ func TestSubnets(t *testing.T) {
 	}
 }
 
-// The suggestion grows with the load, but not past the size where AKS is the limit.
+// Every load gets a /21: it reaches the AKS limit and leaves room for more subnets.
 func TestSuggestedBlock(t *testing.T) {
-	for nodeMax, want := range map[int]int{6: 22, 60: 22, 66: 21, 900: 21} {
+	for nodeMax, want := range map[int]int{6: 21, 60: 21, 66: 21, 900: 21} {
 		a := answers()
 		a.Envs[2].NodeMax = nodeMax
 		p, err := azure.New(a)

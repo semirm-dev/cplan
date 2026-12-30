@@ -198,6 +198,21 @@ func TestWebSwitchCloud(t *testing.T) {
 	}
 }
 
+// The size dialog marks the same size the server suggests, also for an env with a pinned block.
+func TestWebBestBlock(t *testing.T) {
+	rec := postJSON(web.Handler(), "/api/plan", `{"provider":"azure","envs":"dev","blocks":{"dev":"10.50.0.0/22"}}`, "application/json")
+	var v struct {
+		Suggested map[string]string `json:"suggested"`
+		Best      map[string]int    `json:"best"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+		t.Fatal(err)
+	}
+	if v.Suggested["dev"] != "10.50.0.0/22" || v.Best["dev"] != 21 {
+		t.Errorf("block %q, best /%d, want the pinned /22 and /21", v.Suggested["dev"], v.Best["dev"])
+	}
+}
+
 func TestWebDownload(t *testing.T) {
 	h := web.Handler()
 

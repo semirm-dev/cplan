@@ -16,6 +16,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/netip"
 	"slices"
 	"time"
 
@@ -88,6 +89,7 @@ type view struct {
 	Peaks      map[string]int           `json:"peaks"`    // per env, nodes it needs at peak (app + database)
 	Systems    map[string]int           `json:"systems"`  // per env, on-demand system nodes next to Spot ones, on top of the peak
 	Upgrades   map[string]int           `json:"upgrades"` // per env, extra nodes surge upgrades add on top of the peak
+	Best       map[string]int           `json:"best"`     // per env, the suggested block size even if one is pinned
 	Headroom   int                      `json:"headroom"`
 	Fits       []size                   `json:"fits"` // block sizes and what they hold with HA at the default max pods
 	FitsHelp   string                   `json:"fitsHelp"`
@@ -126,6 +128,7 @@ func newView(s *flow.State) view {
 		Peaks:     map[string]int{},
 		Systems:   map[string]int{},
 		Upgrades:  map[string]int{},
+		Best:      map[string]int{},
 		Headroom:  s.Prov.Headroom,
 		Pools:     map[string]plan.NodePool{},
 
@@ -137,6 +140,12 @@ func newView(s *flow.State) view {
 			maxPods[e.Name], ha[e.Name] = e.MaxPods, e.HA
 			if app, db, system, upgrade, err := s.Prov.PeakNodes(a, e); err == nil {
 				v.Peaks[e.Name], v.Systems[e.Name], v.Upgrades[e.Name] = app+db, system, upgrade
+			}
+			one := a
+			e.Block, e.Bits = netip.Prefix{}, 0
+			one.Envs = []plan.EnvAnswer{e}
+			if blocks, err := s.Prov.Blocks(one); err == nil {
+				v.Best[e.Name] = blocks[0].Bits()
 			}
 		}
 	}

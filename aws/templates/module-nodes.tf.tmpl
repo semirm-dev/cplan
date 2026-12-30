@@ -107,6 +107,7 @@ resource "aws_eks_node_group" "app" {
 {{- if not .SharedVPC}}
     aws_route.private, # nodes need the NAT route to pull images and join
     aws_route_table_association.private,
+    aws_ec2_subnet_cidr_reservation.pods, # before node IPs spread over the subnet
 {{- end}}
   ]
 }
@@ -149,6 +150,7 @@ resource "aws_eks_node_group" "system" {
 {{- if not .SharedVPC}}
     aws_route.private, # nodes need the NAT route to pull images and join
     aws_route_table_association.private,
+    aws_ec2_subnet_cidr_reservation.pods, # before node IPs spread over the subnet
 {{- end}}
   ]
 }
@@ -202,6 +204,7 @@ resource "aws_eks_node_group" "{{.Workload}}" {
 {{- if not .SharedVPC}}
     aws_route.private, # nodes need the NAT route to pull images and join
     aws_route_table_association.private,
+    aws_ec2_subnet_cidr_reservation.pods, # before node IPs spread over the subnet
 {{- end}}
   ]
 }

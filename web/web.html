@@ -474,10 +474,10 @@ const bitsOf = n => { const b = +(S.blocks[n] || V.suggested[n] || '').split('/'
 // built slices scale to any size, even while the plan has an error.
 function picker() {
   const n = benv, sizes = V.sizes[n], z = sizes.find(x => x.bits === vbits), peak = V.peaks[n] || 0, sys = V.systems[n] || 0, up = V.upgrades[n] || 0;
-  const best = sizes.findLast(x => x.nodes >= V.headroom * peak) || sizes[0], ips = 2 ** (32 - vbits);
+  const best = V.best[n], ips = 2 ** (32 - vbits);
   $('#benvs').innerHTML = envs().map(e => `<button type="button" role="tab" data-benv="${esc(e)}" aria-selected="${e === n}">${esc(e)} · ${esc(V.suggested[e] || S.blocks[e] || '?')}</button>`).join('');
   $('#size').value = vbits;
-  $('#ticks').innerHTML = sizes.map(x => `<span class="${x.bits === vbits ? 'on' : ''} ${x === best ? 'sug' : ''}">/${x.bits}</span>`).join('');
+  $('#ticks').innerHTML = sizes.map(x => `<span class="${x.bits === vbits ? 'on' : ''} ${x.bits === best ? 'sug' : ''}">/${x.bits}</span>`).join('');
 
   $('#carvetitle').textContent = `IPs per part of a /${vbits}`;
   if (V.slices) lastSlices = V.slices;
@@ -496,7 +496,7 @@ function picker() {
   $('#stats').innerHTML = `<div><b>${ips.toLocaleString('en-US')}</b>IPs in a /${vbits}</div>
     <div><b>${peak + sys} nodes</b>the most you'll run, +${up} during upgrades · block limit ${z.nodes.toLocaleString('en-US')}</div>
     <div><b>${esc(S.pods[n])} pods</b>your peak · block limit ${z.pods.toLocaleString('en-US')}</div>
-    <div><b class="${fit[0]}">${fit[1]}</b>suggested /${best.bits}</div>`;
+    <div><b class="${fit[0]}">${fit[1]}</b>suggested /${best || '?'}</div>`;
   $('#use').textContent = `use /${vbits} for ${n}`;
 }
 const SLICE_COLOR = { nodes: 'var(--ink)', 'proxy-only': 'var(--muted)', 'private services': 'var(--rule)', Services: 'var(--green)', pods: 'var(--accent)', free: 'var(--paper)',

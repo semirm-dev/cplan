@@ -39,7 +39,7 @@ HA means nodes in 3 zones, with a node pool each{{if .FlexibleServer}}, and a st
 
 ## Address plan
 
-Each env gets its own block from `10.0.0.0/8`, sized for its load: the smallest from `/22` up that holds 8 times the nodes it needs at peak. Every block is cut up the same way. Nothing overlaps, so you can peer the VNets or add a VPN later without renumbering.
+Each env gets its own block from `10.0.0.0/8`, a `/21` unless you picked another: room for 1,000 nodes, with space left for more subnets. Every block is cut up the same way. Nothing overlaps, so you can peer the VNets or add a VPN later without renumbering.
 
 Only nodes get an IP from the block, one each. Pods live in an overlay, `{{podsRange}}`, that exists inside each cluster. They reach the outside with their node's IP.
 

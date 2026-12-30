@@ -25,7 +25,11 @@ const (
 	LargestBlock  = 16
 	SmallestBlock = 22
 
-	// Headroom is how many times the peak node count a suggested block holds.
+	// SuggestedBlock is what an env without a pinned block gets: the smallest that reaches
+	// maxAppNodes, with room left for more subnets, e.g. private endpoints or a VPN.
+	SuggestedBlock = 21
+
+	// Headroom is how many times the peak node count makes a block roomy.
 	Headroom = 8
 
 	// SystemNodes is the most nodes the system pool runs: 3 with HA, and 1 more in an upgrade.
@@ -363,8 +367,7 @@ func PeakNodes(a plan.Answers, e plan.EnvAnswer) (app, db, system, upgrade int, 
 	return pool.Max, db, 0, pools, nil
 }
 
-// Blocks gives each env its pinned block, or the smallest one that holds Headroom times the
-// nodes it needs at peak.
+// Blocks gives each env its pinned block, or the next free SuggestedBlock.
 func Blocks(a plan.Answers) ([]netip.Prefix, error) {
 	for _, r := range a.Reserved {
 		if r.Overlaps(PodsRange) {
@@ -377,9 +380,9 @@ func Blocks(a plan.Answers) ([]netip.Prefix, error) {
 
 	envs := slices.Clone(a.Envs)
 	for i, e := range envs {
-		nodes, need := 1, 1 // the pods answer shows its own error
+		need := 1 // the pods answer shows its own error
 		if app, db, _, upgrade, err := PeakNodes(a, e); err == nil {
-			nodes, need = app+db, app+db+upgrade
+			need = app + db + upgrade
 		}
 
 		bits, what := e.Bits, fmt.Sprintf("/%d", e.Bits) // the user picked a size, or a whole block
@@ -399,11 +402,7 @@ func Blocks(a plan.Answers) ([]netip.Prefix, error) {
 		if need > maxAppNodes {
 			return nil, fmt.Errorf("%s: needs up to %d nodes during upgrades, more than one cluster holds: %d", e.Name, need, maxAppNodes)
 		}
-		// A bigger block than the one that reaches AKS's own limit adds nothing.
-		envs[i].Bits = SmallestBlock
-		for MaxNodes(envs[i].Bits) < min(Headroom*nodes, maxAppNodes) {
-			envs[i].Bits--
-		}
+		envs[i].Bits = SuggestedBlock
 	}
 	return plan.Assign(envs, a.Reserved)
 }

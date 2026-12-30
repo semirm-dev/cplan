@@ -137,6 +137,32 @@ func TestSubnets(t *testing.T) {
 	}
 }
 
+// Pod prefixes come only from the reserved 15/16 of a private subnet, so that part has to hold
+// 8 of them for every node MaxNodes promises, and the rest the nodes' own addresses.
+func TestPodReservations(t *testing.T) {
+	for bits := aws.LargestBlock; bits <= aws.SmallestBlock; bits++ {
+		nodes, subnet := aws.MaxNodes(bits, false), 1<<(30-bits)
+		if prefixes := subnet*15/16/16 - 1; nodes*8 > prefixes { // AWS keeps the subnet's last IP, which spoils a prefix
+			t.Errorf("/%d: %d nodes need %d prefixes, %d are reserved", bits, nodes, nodes*8, prefixes)
+		}
+		if own := subnet/16 - 4; nodes*4 > own {
+			t.Errorf("/%d: %d nodes share %d addresses of their own", bits, nodes, own)
+		}
+	}
+
+	for shared, path := range map[bool]string{false: "modules/platform/network.tf", true: "modules/shared-vpc/main.tf"} {
+		a := answers()
+		a.SharedVPC = shared
+		files := render(t, a)
+		if !strings.Contains(string(files[path]), `resource "aws_ec2_subnet_cidr_reservation" "pods"`) {
+			t.Errorf("%s doesn't reserve pod prefixes", path)
+		}
+		if nodes := string(files["modules/platform/nodes.tf"]); strings.Contains(nodes, "aws_ec2_subnet_cidr_reservation.pods") == shared {
+			t.Errorf("shared=%v: nodes must wait for the reservation only when it's in the same module", shared)
+		}
+	}
+}
+
 // Spot nodes are tainted, so what must stay up lands on the on-demand system nodes. They take
 // IPs too, but don't change the suggested block: that would move an existing plan's network.
 func TestSpotSystemNodes(t *testing.T) {

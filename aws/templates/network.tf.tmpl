@@ -47,6 +47,15 @@ resource "aws_subnet" "private" {
   }
 }
 
+# Pods get IPs in blocks of 16. This keeps 15/16 of each private subnet for those blocks (a half,
+# a quarter, an eighth and a sixteenth), so node IPs can't land in between and break them up.
+resource "aws_ec2_subnet_cidr_reservation" "pods" {
+  count            = 12 # 4 in each of the 3 subnets
+  subnet_id        = aws_subnet.private[floor(count.index / 4)].id
+  cidr_block       = cidrsubnet(local.cidr.private[floor(count.index / 4)], count.index % 4 + 1, 1)
+  reservation_type = "prefix"
+}
+
 # Load balancers and NAT gateways only.
 resource "aws_subnet" "public" {
   count             = 3

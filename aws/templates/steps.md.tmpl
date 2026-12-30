@@ -42,7 +42,7 @@ The EKS control plane always runs in several zones. HA means the nodes do too, i
 
 Each env gets its own block from `10.0.0.0/8`, sized for its load: the smallest from `/19` up that holds 8 times the nodes it needs at peak, or a `/16`, the most a VPC takes. Every block is cut up the same way. Nothing overlaps, so you can peer the VPCs or add a VPN later without renumbering.
 
-Pods get their IPs from the same subnets as the nodes. Each zone's private subnet is a quarter of the block, and a node takes at most 144 IPs from it: 110 pods, a spare block of 16 and its own addresses. The last quarter holds the small subnets, and part of it stays free.
+Pods get their IPs from the same subnets as the nodes. Each zone's private subnet is a quarter of the block, and a node takes at most 144 IPs from it: 110 pods, a spare block of 16 and its own addresses. 15/16 of the subnet is reserved for pods, which get IPs in blocks of 16; the rest is for the nodes' own addresses and internal load balancers. The last quarter holds the small subnets, and part of it stays free.
 
 | Env | Env block | Max nodes | Private, one per zone (nodes + pods) | Public |{{if .RDS}} Database |{{end}} Control plane | Kept free for a 2nd region |
 |---|---|---|---|---|{{if .RDS}}---|{{end}}---|---|

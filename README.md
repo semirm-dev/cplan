@@ -2,7 +2,7 @@
 
 You answer a few questions about the Kubernetes platform you want, and cplan gives you a zip with the Terraform, some Kubernetes manifests and a `STEPS.md` that walks you through setting it all up, using your names. Think Spring Initializr, but for the platform under your apps.
 
-It works with AWS (EKS), GCP (GKE) and Azure (AKS). Azure is still WIP. The AWS and Azure output passes `terraform validate`, but nobody has applied it to a real account yet, so try a dev env first.
+It works with AWS (EKS), Azure (AKS) and GCP (GKE).
 
 ![Planning an AWS platform in cplan: the topology map follows each answer, up to the downloaded zip](docs/demo.gif)
 
@@ -17,7 +17,7 @@ make          # list all targets
 
 ## The questions
 
-- **Cloud.** GCP, AWS or Azure. You can switch later and keep most answers. Only the cloud-specific ones (region, machines, ranges) reset.
+- **Cloud.** AWS, Azure or GCP. You can switch later and keep most answers. Only the cloud-specific ones (region, machines, ranges) reset.
 - **Prefix, envs, region.** Each env gets its own project (an account on AWS, a subscription on Azure) called `<prefix>-<env>`. There's also an operations project for shared things like container images and Terraform state: a new `<prefix>-ops` by default, or one of your envs (say prod) if you'd rather not create another. The state bucket is `<prefix>-tfstate` (no hyphens on Azure).
 - **Database.** Postgres, MySQL or none. Managed (Cloud SQL, RDS, Flexible Server) or in the cluster (CloudNativePG for Postgres, MOCO for MySQL).
 - **Public HTTPS, per env.** A load balancer, a managed cert and a Gateway (plus a static IP on GCP). If you turn it on anywhere, it'll ask for your domain too.
@@ -35,7 +35,7 @@ The topology tab shows all your envs on one map: what each one has, what they sh
 
 ## How addresses get picked
 
-Envs get blocks out of `10.0.0.0/8`, starting at `10.10`, then `10.20`, `10.30` and so on. Each block is the smallest one that fits 8x the nodes the env needs at peak, DB nodes included.
+Envs get blocks out of `10.0.0.0/8`, starting at `10.10`, then `10.20`, `10.30` and so on. On GCP and AWS each block is the smallest one that fits 8x the nodes the env needs at peak, DB nodes included. On Azure it's a `/21`, which leaves room for more subnets.
 
 How many nodes a block holds depends on the cloud:
 
@@ -43,7 +43,7 @@ How many nodes a block holds depends on the cloud:
 |---|---|---|---|
 | GCP | `/19` to `/12` | 32 nodes | 4,096 nodes |
 | AWS | `/19` to `/16` | 14 nodes, 42 with HA | 113 nodes, 339 with HA |
-| Azure | `/22` or `/21` | 503 nodes | 1,000 nodes |
+| Azure | always `/21` | 1,000 nodes | 1,000 nodes |
 
 On AWS a `/16` is the most a VPC takes, so big envs get less than 8x there.
 
@@ -52,7 +52,7 @@ The same-size block right after each env stays free in case you add a second reg
 How a block gets split depends on the cloud:
 
 - **GCP.** Half goes to pods (128 pod IPs per node), small slices go to nodes, Services, proxy-only and private services, and about a third stays free.
-- **AWS.** Pods and nodes share subnets. Each of the 3 zones gets a quarter, and the last quarter holds the public, DB and control plane subnets. A VPC tops out at `/16`, which is 339 nodes with HA or 113 without.
+- **AWS.** Pods and nodes share subnets. Each of the 3 zones gets a quarter, with 15/16 of it reserved for pod IPs, and the last quarter holds the public, DB and control plane subnets. A VPC tops out at `/16`, which is 339 nodes with HA or 113 without.
 - **Azure.** Pods get IPs from a range inside the cluster (`100.64.0.0/14`), so the block only needs room for nodes and can be much smaller. Even a `/22` fits 503 nodes. Half is for nodes, the rest is load balancer and DB subnets plus free space.
 
 You can see the slices and their IP counts in the plan tab and in `STEPS.md`.

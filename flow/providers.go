@@ -27,8 +27,8 @@ const (
 // package like gcp/ and add an entry here; entries without Build show as coming soon.
 var Providers = []Provider{
 	awsProvider(),
-	gcpProvider(),
 	azureProvider(),
+	gcpProvider(),
 }
 
 // Provider is everything the questions and the summary need to know about one cloud.
@@ -48,8 +48,9 @@ type Provider struct {
 	Blocks        func(plan.Answers) ([]netip.Prefix, error) // each env's block, pinned or suggested
 	MaxNodes      func(block, maxPods int, ha bool) int      // nodes an env block of that size holds at that max pods per node
 	PeakNodes     func(plan.Answers, plan.EnvAnswer) (app, db, system, upgrade int, err error)
-	Headroom      int // a suggested block holds this many times an env's peak nodes
-	LargestBlock  int // env blocks go from /LargestBlock to /SmallestBlock
+	Headroom      int    // a suggested block holds this many times an env's peak nodes
+	BlockWhy      string // why a suggested block has its size, empty when Headroom decides it
+	LargestBlock  int    // env blocks go from /LargestBlock to /SmallestBlock
 	SmallestBlock int
 	MaxPods       int            // default max pods per node
 	MaxPodsChoice []int          // max pods per node a user can pick, smallest first; one means no choice
@@ -275,13 +276,13 @@ func azureProvider() Provider {
 	return Provider{
 		Key:           "azure",
 		PublicAPI:     true,
-		Label:         "Azure (AKS) - WIP",
+		Label:         "Azure (AKS)",
 		DefaultRegion: azure.DefaultRegion,
 		RegionHelp:    "Closest to your users, with the services you need. All envs use the same one, so stg behaves like prod. e.g. northeurope, eastus2.",
 		CheckRegion:   azure.CheckRegion,
 		RegionInfo:    azure.RegionInfo,
 		ManagedDB:     "Flexible Server",
-		SplitHelp:     fmt.Sprintf("Suggested: the smallest block with room for %d times the nodes this env needs at peak. Pods don't count, they have their own range.", azure.Headroom),
+		SplitHelp:     fmt.Sprintf("Suggested: a /%d. It holds 1,000 nodes, the most cplan plans for, and leaves room for more subnets. Pods don't count, they have their own range.", azure.SuggestedBlock),
 		SizingHelp: fmt.Sprintf("From that, cplan picks the smallest machine in your family that fits peak on %d nodes or fewer "+
 			"with 25%% spare, and the node range the autoscaler moves between. HA nodes come in threes, one per zone.", plan.MaxPoolNodes),
 		Families: []Option{
@@ -296,6 +297,7 @@ func azureProvider() Provider {
 		MaxNodes:      func(block, _ int, _ bool) int { return azure.MaxNodes(block) },
 		PeakNodes:     azure.PeakNodes,
 		Headroom:      azure.Headroom,
+		BlockWhy:      "default size, leaves room for more subnets",
 		LargestBlock:  azure.LargestBlock,
 		SmallestBlock: azure.SmallestBlock,
 		MaxPods:       azure.MaxPodsPerNode,
